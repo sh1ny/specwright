@@ -56,7 +56,7 @@
 
 ## 5. Release
 
-- [ ] 5.1 Run `<sw> release bump --to 0.42.0`; verify matching versions with `<sw> release check` and validate the proposal's release notes with `<sw> release notes --proposal <proposal.md>`.
+- [x] 5.1 Run `<sw> release bump --to 0.42.0`; verify matching versions with `<sw> release check` and validate the proposal's release notes with `<sw> release notes --proposal <proposal.md>`.
 
 ## Workflow follow-up
 

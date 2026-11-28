@@ -53,7 +53,7 @@ DECISION_MAKING: important
 
 ## Release Notes
 
-Specwright 0.42.0 adds Antigravity as a host for the OpenSpec workflow.
+Specwright 0.42.0 supports Antigravity as an OpenSpec host. Install its native agents, delegate apply work within Antigravity, and use the existing review routes or the native fallback reviewer.
 
 ### Added
 
