@@ -13,11 +13,11 @@
 | agent-delegation → Delegated agents can load named skills | Named skill is not installed | `evals/git-workflow/test_instructions.py` | `test_agents_report_unloaded_skills` | green |
 | agent-delegation → Delegated agents can load named skills | Packet names no skills | `evals/git-workflow/test_instructions.py` | `test_schema_packets_and_review_requests_name_skills_or_none` | green |
 | agent-delegation → Delegated agents can load named skills | Antigravity agents load skills from the supplied paths | `evals/git-workflow/test_instructions.py`, `evidence/native.md` | `test_antigravity_agents_read_the_given_skill_path`, native implementer and reviewer smoke | green |
-| agent-delegation → Antigravity apply delegates only to native subagents | Antigravity can spawn its implementer | `evals/git-workflow/test_instructions.py`, `evidence/native.md` | `test_antigravity_delegation_uses_native_names`, native named invocation | red |
-| agent-delegation → Antigravity apply delegates only to native subagents | Only the full Antigravity implementer is available | `evals/git-workflow/test_instructions.py` | `test_antigravity_delegation_uses_native_names`, `test_delegation_light_missing_falls_back` | red |
-| agent-delegation → Antigravity apply delegates only to native subagents | Only another harness has agent definitions | `evals/git-workflow/test_instructions.py` | `test_antigravity_delegation_uses_native_names` | red |
-| agent-delegation → Antigravity apply delegates only to native subagents | Only the light Antigravity implementer is available | `evals/git-workflow/test_instructions.py` | `test_antigravity_delegation_uses_native_names` | red |
-| agent-delegation → Antigravity apply delegates only to native subagents | A native worker exits after a partial edit | `evals/git-workflow/test_instructions.py`, `evidence/native.md` | `test_antigravity_delegation_stops_after_failed_dispatch`, A4 cancellation evidence | red |
+| agent-delegation → Antigravity apply delegates only to native subagents | Antigravity can spawn its implementer | `evals/git-workflow/test_instructions.py`, `evidence/native.md` | `test_antigravity_delegation_uses_native_names`, native named invocation | green |
+| agent-delegation → Antigravity apply delegates only to native subagents | Only the full Antigravity implementer is available | `evals/git-workflow/test_instructions.py` | `test_antigravity_delegation_uses_native_names`, `test_delegation_light_missing_falls_back` | green |
+| agent-delegation → Antigravity apply delegates only to native subagents | Only another harness has agent definitions | `evals/git-workflow/test_instructions.py` | `test_antigravity_delegation_uses_native_names` | green |
+| agent-delegation → Antigravity apply delegates only to native subagents | Only the light Antigravity implementer is available | `evals/git-workflow/test_instructions.py` | `test_antigravity_delegation_uses_native_names` | green |
+| agent-delegation → Antigravity apply delegates only to native subagents | A native worker exits after a partial edit | `evals/git-workflow/test_instructions.py`, `evidence/native.md` | `test_antigravity_delegation_stops_after_failed_dispatch`, A4 cancellation evidence | green |
 | cost-tiers → The light implementer is a pinned copy of the implementer | Light implementer matches the implementer | `evals/git-workflow/test_instructions.py` | `test_light_implementer_matches_implementer` | green |
 | cost-tiers → The light implementer is a pinned copy of the implementer | The instructions drift apart | `evals/git-workflow/test_instructions.py` | `test_light_implementer_drift_names_both_files` | green |
 | cost-tiers → The light implementer is a pinned copy of the implementer | Antigravity ships distinct full and light model tiers | `evals/git-workflow/test_instructions.py`, `evidence/native.md` | `test_light_implementer_matches_implementer`, A1 native model evidence | green |
@@ -25,7 +25,7 @@
 | cost-tiers → A LIGHT change's groups go to the cheap implementer | LIGHT change with the tier on | `evals/git-workflow/test_instructions.py` | `test_delegation_light_tier_on_uses_light_implementer` | green |
 | cost-tiers → A LIGHT change's groups go to the cheap implementer | FULL change with the tier on | `evals/git-workflow/test_instructions.py` | `test_delegation_full_keeps_implementer` | green |
 | cost-tiers → A LIGHT change's groups go to the cheap implementer | Light implementer not installed | `evals/git-workflow/test_instructions.py` | `test_delegation_light_missing_falls_back` | green |
-| cost-tiers → A LIGHT change's groups go to the cheap implementer | Full Antigravity implementer not installed | `evals/git-workflow/test_instructions.py` | `test_antigravity_delegation_uses_native_names` | red |
+| cost-tiers → A LIGHT change's groups go to the cheap implementer | Full Antigravity implementer not installed | `evals/git-workflow/test_instructions.py` | `test_antigravity_delegation_uses_native_names` | green |
 | review-routes → Antigravity can select a reviewer as the host | An existing reviewer CLI is available | `evals/review-routes/test_review_run.py` | `test_antigravity_runtime_selects_existing_route` | red |
 | review-routes → Antigravity can select a reviewer as the host | No reviewer CLI is available to Antigravity | `evals/review-routes/test_review_run.py`, `evidence/native.md` | `test_antigravity_runtime_falls_back`, native reviewer smoke | red |
 | review-routes → Antigravity can select a reviewer as the host | Antigravity opts out of cross-model review | `evals/review-routes/test_review_run.py` | `test_antigravity_runtime_respects_cross_model_opt_out` | red |
@@ -46,8 +46,8 @@
 
 ## 3. Native apply delegation
 
-- [ ] 3.1 Add and run failing native delegation instruction checks for available, missing and unsuccessful implementers.
-- [ ] 3.2 Make Antigravity apply delegate only to available native names, retain the existing cheap-tier rule and stop after an unconfirmed invocation. Verify C2, cheap-tier checks and `openspec schema validate specwright` against the source schema.
+- [x] 3.1 Add and run failing native delegation instruction checks for available, missing and unsuccessful implementers.
+- [x] 3.2 Make Antigravity apply delegate only to available native names, retain the existing cheap-tier rule and stop after an unconfirmed invocation. Verify C2, cheap-tier checks and `openspec schema validate specwright` against the source schema.
 
 ## 4. Select reviews from Antigravity
 

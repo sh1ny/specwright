@@ -61,4 +61,4 @@ Specwright 0.42.0 adds Antigravity as a host for the OpenSpec workflow.
 
 ### Changed
 
-- Apply in Antigravity delegates only to Specwright implementers that Antigravity can spawn by name (#264).
+- Apply in Antigravity delegates only to native Specwright implementers. If it cannot spawn the full implementer by name, it applies the change inline (#264).

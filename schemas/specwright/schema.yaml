@@ -756,7 +756,16 @@ apply:
 
     Work through pending tasks in order and mark each complete as you go.
 
-    DELEGATION. If a `specwright-implementer` agent is available, you are the
+    DELEGATION. In Antigravity (`agy`), check the native subagent names
+    available to this session. If Antigravity cannot invoke
+    `specwright-implementer` by name, implement inline even if the light
+    implementer is available. Never use another harness's agent definition
+    or launch another CLI as a substitute. Dispatch through
+    `invoke_subagent` in the same workspace. Check
+    `specwright-implementer-light` for native availability before selecting
+    it; use the full agent with the note below only if light is unavailable
+    before work starts.
+    If a `specwright-implementer` agent is available, you are the
     orchestrator: dispatch one task group at a time to it with a packet -
     the group's tasks and test map rows, the requirement and scenario blocks
     those rows cover, the design decisions and bounds that govern them
@@ -781,6 +790,10 @@ apply:
     available, use `specwright-implementer` and say so once. With the tier
     off, or for a FULL change, keep `specwright-implementer` and this rule:
     small groups (one or two trivial edits) you may implement directly.
+    If an Antigravity invocation fails or returns no complete result, stop
+    the group: do not tick, commit or start another implementer. If it
+    stalls, cancel it through Antigravity and stop the group. Before resuming,
+    confirm the original worker has stopped and inspect its partial edits.
 
     USER TASKS. A task marked `[user]` is the user's. Never tick, implement
     or dispatch a `[user]` task, to a `specwright-implementer` or any other

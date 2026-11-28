@@ -2209,6 +2209,20 @@ class TestCheapTier(unittest.TestCase):
                          "a failed or field-less tier call is not treated as off")
         self.assertRegex(d, r"(?i)say once that the setting could not be read", "the unreadable setting is not reported once")
 
+    def test_antigravity_delegation_uses_native_names(self):
+        rule = apply_delegation()
+        self.assertRegex(rule, r"Antigravity.*?`specwright-implementer`.*?by name")
+        self.assertRegex(rule, r"inline even if the light implementer is available")
+        self.assertRegex(rule, r"other harness.*?definition.*?another CLI")
+        self.assertRegex(rule, r"`invoke_subagent`.*?same workspace")
+        self.assertRegex(rule, r"`specwright-implementer-light`.*?native availability")
+
+    def test_antigravity_delegation_stops_after_failed_dispatch(self):
+        rule = apply_delegation()
+        self.assertRegex(rule, r"Antigravity invocation.*?(fails|no complete).*?stop the group")
+        self.assertRegex(rule, r"do not tick, commit or start another implementer")
+        self.assertRegex(rule, r"confirm.*?has stopped.*?inspect.*?partial edits")
+
 
 def flat(text):
     return re.sub(r"\s+", " ", text)
