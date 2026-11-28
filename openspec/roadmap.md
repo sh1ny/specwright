@@ -6,13 +6,15 @@ Specwright already exists (0.1.8), so M1 is not a walking skeleton: it closes th
 
 ## Now: M9 - Adoption and configuration
 
-**Outcome:** a team other than the maintainer can adopt Specwright without editing shipped files: SSH and GitHub Enterprise remotes, fork workflows, their own reviewer CLIs and round caps, their own branch and commit conventions, and agent defaults that fit each harness all work through settings, and the main specs describe `sw` commands instead of retired scripts. The gaps the M8 ports kept or found are fixed first.
+**Outcome:** a team other than the maintainer can adopt Specwright without editing shipped files: SSH and GitHub Enterprise remotes, fork workflows, their own reviewer CLIs and round caps, their own branch and commit conventions, and agent defaults that fit each harness all work through settings, and the main specs describe `sw` commands instead of retired scripts. Antigravity (`agy`) joins Claude Code, Codex and OMP as a harness and as a reviewer route. The gaps the M8 ports kept or found are fixed first.
 
 **Exit criteria:**
 - The defects kept or found by the M8 ports (#206, #209, #214, #215, #223, #224, #227, #231, #232, #235) are fixed or closed with a reason, with evals on the three CI platforms. (agent)
 - The main specs name `sw` commands instead of retired scripts, apart from the name-map requirement, the history it records and the five requirements deferred to #244 to #248, as listed in the Allowlist inventory of the archived `spec-wording-sweep` design (#234), and the README install prompt no longer stops, asks or fails a correct install on its Step 6 user-data list, its Step 7 file check or its Step 8 interface line (#242). (agent)
 - A push, fetch and PR flow works with an SSH GitHub remote, a GitHub Enterprise host, a token-only environment and a configurable remote name, covered by evals on the three CI platforms (#167, #168). (agent)
+- The install offers Antigravity targets (in-repo `.agents/skills/` and `.agents/agents/`, user-level `~/.gemini/config/skills/` and `~/.gemini/config/agents/`), `agents/agy/` ships the implementer, light implementer and reviewer under the twin rule, `sw review select --runtime agy` is accepted, and apply in agy delegates only to agy's own implementer (#264). (agent)
 - Reviewer routes accept a configured custom CLI and an opt-in user codex config, the OMP route runs on current OMP, and the pre-ship and design-review round caps are settings (#169, #172, #222). (agent)
+- `review.order` accepts an `agy` route that runs read-only with its prompt on stdin, counts empty output or denied actions as a failed review, warns when its model is not a Gemini model, and passes the "Reviewer tries to write" scenario, with evals on the three CI platforms; an ADR records that the route still runs the user's agy hooks and global rules (#265). (agent)
 - Branch prefixes, the commit subject format and limit, and the version scheme are settings whose defaults keep today's behaviour (#171). (agent)
 - The OMP full implementer uses OMP's default model, Codex apply has its own implementer, the ADR task placement rule no longer conflicts with verify-first assumptions, and shipped examples name no maintainer setup (#170, #208, #201, #173). (agent)
 - All M9 changes are archived on main and their releases are published. (agent)
@@ -21,9 +23,10 @@ Specwright already exists (0.1.8), so M1 is not a walking skeleton: it closes th
 1. `fix-sw-port-gaps` - fix the defects the M8 ports kept for parity or found: #206, #209, #214, #215, #223, #224, #232 and #235, and the Windows eval flakes #227 and #231.
 2. `spec-wording-sweep` - replace retired script names in the main specs with their `sw` commands, wording only (#234), and fix the install prompt wording that can derail a correct install, plus its stale wording (#242). It runs early so later M9 changes edit the new wording.
 3. `github-connection-options` - SSH remotes, GitHub Enterprise hosts and token-only environments (#167), a configurable remote name for fork workflows (#168), and code PR shipping with a local-only planning store (#260).
-4. `reviewer-settings` - custom reviewer routes and an opt-in user codex config (#169), round-cap settings (#172), and the OMP route's missing `find` tool (#222).
-5. `project-conventions` - configurable branch prefixes, commit subject format and limit, and version scheme, with today's values as defaults (#171).
-6. `agent-defaults` - the OMP full implementer's model (#170), a Codex implementer and a clear DELEGATION rule (#208), ADR task placement (#201), and neutral shipped examples (#173).
+4. `agy-runtime` - Antigravity (`agy`) as a harness (#264): install targets for its skills and agents, `agents/agy/` implementer, light implementer and reviewer, `--runtime agy`, and a harness-local DELEGATION rule for agy, so it does not wait for `agent-defaults`.
+5. `reviewer-settings` - custom reviewer routes and an opt-in user codex config (#169), round-cap settings (#172), the OMP route's missing `find` tool (#222), and an `agy` reviewer route (#265): the prompt on stdin through `--input-format stream-json`, read-only through `--settings` deny rules plus `--add-dir`, an exit-0 `SUCCESS` with empty output or denied actions counted as a failed review, agy's default model unless `review.models.agy` is set, a warning for a non-Gemini model, minimum agy 1.5.19, and an ADR recording that the route still runs the user's agy hooks and global rules.
+6. `project-conventions` - configurable branch prefixes, commit subject format and limit, and version scheme, with today's values as defaults (#171).
+7. `agent-defaults` - the OMP full implementer's model (#170), a Codex implementer and a clear DELEGATION rule (#208; `agy-runtime` already covers agy), ADR task placement (#201), and neutral shipped examples (#173).
 
 ## Next: M10 - Pack reach
 
