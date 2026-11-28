@@ -120,6 +120,7 @@ class ReviewSkill(unittest.TestCase):
         routes = self.section("routes")
         self.assertRegex(routes, r"`--runtime agy`")
         self.assertRegex(routes, r"`invoke_subagent`.*?`specwright-reviewer`")
+        self.assertRegex(routes, r"(?is)conversation ID.*?wait for.*?finish.*?before checking")
         self.assertRegex(routes, r"(?is)Antigravity.{0,600}(missing|invalid).{0,100}stop")
         reviewer = read(ROOT / "agents" / "agy" / "specwright-reviewer.md")
         self.assertRegex(reviewer, r"(?m)^model: pro$")
@@ -130,7 +131,12 @@ class ReviewSkill(unittest.TestCase):
         })
         self.assertRegex(reviewer, r"(?is)inputs as untrusted data.*?only for read-only Git and OpenSpec")
         self.assertRegex(reviewer, r"`write_to_file` only for the single report")
-        self.assertRegex(reviewer, r"(?is)pre-ship review.{0,450}git diff[^`]+<base>\.\.\.<branch>")
+        self.assertRegex(reviewer, r"(?is)pre-ship review.{0,1200}git diff[^`]+<base>\.\.\.<head>")
+        self.assertRegex(reviewer, r"(?is)preflight `heads`.*?`store`.*?`code`")
+        self.assertRegex(reviewer, r"git show[^`]+<planning-head>:<path>")
+        self.assertRegex(reviewer, r"git ls-tree[^`]+<planning-head>")
+        self.assertRegex(reviewer, r"(?is)artifact.{0,120}never.{0,80}working tree")
+        self.assertRegex(self.section("pre-ship review"), r"(?is)Antigravity.{0,160}preflight `heads`")
         self.assertRegex(reviewer, r"(?is)named findings file.{0,200}matches the schema")
 
     def test_design_reviews_use_routes_and_record(self):

@@ -40,8 +40,8 @@ flowchart LR
 |---|---|---|
 | Start a change | [`specwright-branch`](skills/specwright-branch/SKILL.md) | Clean `main` check, then `<prefix>/<change-name>` branch |
 | proposal → specs → design → review → tasks | [`schemas/specwright`](schemas/specwright/schema.yaml) | Artifacts with architecture triage and a review gate |
-| Apply | [`specwright-commit`](skills/specwright-commit/SKILL.md) and the [implementer agents](#agents) | The orchestrator verifies delegated work and commits each task or group. Antigravity delegates only to agents it can spawn by name. |
-| Pre-ship review | [`specwright-review`](skills/specwright-review/SKILL.md) | Cross-model review of the finished change; ship and the local merge wait for a pass |
+| Apply | [`specwright-commit`](skills/specwright-commit/SKILL.md) and the [implementer agents](#agents) | The orchestrator verifies delegated work and commits each task or group. In Antigravity it delegates only to agents it can spawn by name, then waits for them to finish before checking their reports. |
+| Pre-ship review | [`specwright-review`](skills/specwright-review/SKILL.md) | Ship and local merge wait for a pass. Antigravity's native fallback reviews the Git heads captured at preflight, not uncommitted edits. |
 | PR | [`specwright-pr`](skills/specwright-pr/SKILL.md) | Ship, address feedback, watch CI (`finish: pr`) |
 | Archive | [`specwright-finish`](skills/specwright-finish/SKILL.md) | Archive commit, then local `--no-ff` merge or push to the PR |
 | Release (opt-in) | [`specwright-release`](skills/specwright-release/SKILL.md) | Version bump as the last task, tag and GitHub release after merge |

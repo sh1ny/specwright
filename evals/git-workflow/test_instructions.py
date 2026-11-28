@@ -2219,6 +2219,8 @@ class TestCheapTier(unittest.TestCase):
 
     def test_antigravity_delegation_stops_after_failed_dispatch(self):
         rule = apply_delegation()
+        self.assertRegex(rule, r"conversation ID.*?wait for the worker to finish.*?before checking")
+        self.assertRegex(rule, r"launch receipt.*?not a completion result")
         self.assertRegex(rule, r"Antigravity invocation.*?(fails|no complete).*?stop the group")
         self.assertRegex(rule, r"do not tick, commit or start another implementer")
         self.assertRegex(rule, r"confirm.*?has stopped.*?inspect.*?partial edits")

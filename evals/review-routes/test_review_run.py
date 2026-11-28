@@ -1218,11 +1218,17 @@ class ArtifactPathTests(Base):
     def test_preflight_lists_archived_artifacts(self):
         self.plan(self.code)
         self.archive(self.code)
+        active = self.code / "openspec" / "changes" / CHANGE
+        active.mkdir()
+        (active / "proposal.md").write_text("Uncommitted active proposal\n", encoding="utf-8")
         self.assertEqual(self.preflight_artifacts(), self.named(self.code, f"archive/2026-10-14-{CHANGE}"))
 
     def test_preflight_lists_archived_artifacts_store_backed(self):
         self.plan(self.store)
         self.archive(self.store)
+        active = self.store / "openspec" / "changes" / CHANGE
+        active.mkdir()
+        (active / "proposal.md").write_text("Uncommitted store proposal\n", encoding="utf-8")
         self.assertEqual(self.preflight_artifacts(store=True), self.named(self.store, f"archive/2026-10-14-{CHANGE}"))
 
     def test_preflight_lists_active_artifacts(self):

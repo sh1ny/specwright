@@ -1217,9 +1217,9 @@ class _ReviewOperations {
     String tip,
   ) async {
     prefix = prefix.replaceAll(RegExp(r'^/+|/+$'), '');
-    final active = p.join(root, prefix, 'changes', change);
-    var top = active;
-    if (baseRef != null && !Directory(active).existsSync()) {
+    final active = '$prefix/changes/$change';
+    var top = p.join(root, active);
+    if (baseRef != null && !await _isTreeAt(root, tip, active)) {
       final added = await git.run(root, [
         'diff',
         '--no-renames',
@@ -1252,6 +1252,11 @@ class _ReviewOperations {
       ])
         _normal(p.join(top, name)),
     ];
+  }
+
+  Future<bool> _isTreeAt(String root, String tip, String path) async {
+    final result = await git.run(root, ['cat-file', '-t', '$tip:$path']);
+    return result.exitCode == 0 && _decodeText(result.stdout).trim() == 'tree';
   }
 
   Future<String> _buildPrompt({
