@@ -4,15 +4,15 @@
 
 | Requirement | Scenario | Test file or check | Test name | State |
 |---|---|---|---|---|
-| install-update → Antigravity users can install skills and agents in either scope | Project install with Codex and Antigravity | `evals/git-workflow/test_instructions.py`, `evals/update/test_update.py` | `test_antigravity_install_prompt_targets`, `test_antigravity_targets` | red |
-| install-update → Antigravity users can install skills and agents in either scope | User install with a project skill of the same name | `evals/update/test_update.py`, `evidence/native.md` | `test_antigravity_targets`, A2 fresh-session precedence | red |
+| install-update → Antigravity users can install skills and agents in either scope | Project install with Codex and Antigravity | `evals/git-workflow/test_instructions.py`, `evals/update/test_update.py` | `test_antigravity_install_prompt_targets`, `test_antigravity_targets` | green |
+| install-update → Antigravity users can install skills and agents in either scope | User install with a project skill of the same name | `evals/update/test_update.py`, `evidence/native.md` | `test_antigravity_targets`, A2 fresh-session precedence | green |
 | install-update → Antigravity users can install skills and agents in either scope | Enabled packs with a user-level Antigravity skills target | `evals/update/test_packs.py` | `test_user_level_skills_refused` | green |
 | agent-delegation → Delegated agents can load named skills | Claude implementer loads a named skill | `evals/git-workflow/test_instructions.py` | `test_claude_agents_list_skill_and_load_named_skills` | green |
 | agent-delegation → Delegated agents can load named skills | OMP reviewer loads a named skill | `evals/git-workflow/test_instructions.py` | `test_omp_agents_read_the_given_skill_path`, `test_reviewer_agents_have_preship_mode` | green |
 | agent-delegation → Delegated agents can load named skills | Workflow skills stay with the orchestrator | `evals/git-workflow/test_instructions.py` | `test_agents_never_invoke_specwright_skills` | green |
 | agent-delegation → Delegated agents can load named skills | Named skill is not installed | `evals/git-workflow/test_instructions.py` | `test_agents_report_unloaded_skills` | green |
 | agent-delegation → Delegated agents can load named skills | Packet names no skills | `evals/git-workflow/test_instructions.py` | `test_schema_packets_and_review_requests_name_skills_or_none` | green |
-| agent-delegation → Delegated agents can load named skills | Antigravity agents load skills from the supplied paths | `evals/git-workflow/test_instructions.py`, `evidence/native.md` | `test_antigravity_agents_read_the_given_skill_path`, native implementer and reviewer smoke | red |
+| agent-delegation → Delegated agents can load named skills | Antigravity agents load skills from the supplied paths | `evals/git-workflow/test_instructions.py`, `evidence/native.md` | `test_antigravity_agents_read_the_given_skill_path`, native implementer and reviewer smoke | green |
 | agent-delegation → Antigravity apply delegates only to native subagents | Antigravity can spawn its implementer | `evals/git-workflow/test_instructions.py`, `evidence/native.md` | `test_antigravity_delegation_uses_native_names`, native named invocation | red |
 | agent-delegation → Antigravity apply delegates only to native subagents | Only the full Antigravity implementer is available | `evals/git-workflow/test_instructions.py` | `test_antigravity_delegation_uses_native_names`, `test_delegation_light_missing_falls_back` | red |
 | agent-delegation → Antigravity apply delegates only to native subagents | Only another harness has agent definitions | `evals/git-workflow/test_instructions.py` | `test_antigravity_delegation_uses_native_names` | red |
@@ -20,8 +20,8 @@
 | agent-delegation → Antigravity apply delegates only to native subagents | A native worker exits after a partial edit | `evals/git-workflow/test_instructions.py`, `evidence/native.md` | `test_antigravity_delegation_stops_after_failed_dispatch`, A4 cancellation evidence | red |
 | cost-tiers → The light implementer is a pinned copy of the implementer | Light implementer matches the implementer | `evals/git-workflow/test_instructions.py` | `test_light_implementer_matches_implementer` | green |
 | cost-tiers → The light implementer is a pinned copy of the implementer | The instructions drift apart | `evals/git-workflow/test_instructions.py` | `test_light_implementer_drift_names_both_files` | green |
-| cost-tiers → The light implementer is a pinned copy of the implementer | Antigravity ships distinct full and light model tiers | `evals/git-workflow/test_instructions.py`, `evidence/native.md` | `test_light_implementer_matches_implementer`, A1 native model evidence | red |
-| cost-tiers → The light implementer is a pinned copy of the implementer | An Antigravity definition drifts from the shipped pair | `evals/git-workflow/test_instructions.py` | `test_light_implementer_matches_implementer`, `test_light_implementer_drift_names_both_files` | red |
+| cost-tiers → The light implementer is a pinned copy of the implementer | Antigravity ships distinct full and light model tiers | `evals/git-workflow/test_instructions.py`, `evidence/native.md` | `test_light_implementer_matches_implementer`, A1 native model evidence | green |
+| cost-tiers → The light implementer is a pinned copy of the implementer | An Antigravity definition drifts from the shipped pair | `evals/git-workflow/test_instructions.py` | `test_light_implementer_matches_implementer`, `test_light_implementer_drift_names_both_files` | green |
 | cost-tiers → A LIGHT change's groups go to the cheap implementer | LIGHT change with the tier on | `evals/git-workflow/test_instructions.py` | `test_delegation_light_tier_on_uses_light_implementer` | green |
 | cost-tiers → A LIGHT change's groups go to the cheap implementer | FULL change with the tier on | `evals/git-workflow/test_instructions.py` | `test_delegation_full_keeps_implementer` | green |
 | cost-tiers → A LIGHT change's groups go to the cheap implementer | Light implementer not installed | `evals/git-workflow/test_instructions.py` | `test_delegation_light_missing_falls_back` | green |
@@ -40,9 +40,9 @@
 
 ## 2. Install and agent definitions
 
-- [ ] 2.1 Add and run the failing Antigravity install, named-skill and twin checks in `test_update.py` and `test_instructions.py`.
-- [ ] 2.2 Ship the three native agents and document the install paths, support floor, OpenSpec setup, model defaults and pack restriction. Verify C3–C8 and C10, green install and agent checks, the existing pack refusal, and the suite map.
-- [ ] 2.3 Exercise the installed agents with a named-skill task and a named-branch pre-ship review in a disposable native session; append the host tool, model, report and checkout evidence to `evidence/native.md`.
+- [x] 2.1 Add and run the failing Antigravity install, named-skill and twin checks in `test_update.py` and `test_instructions.py`.
+- [x] 2.2 Ship the three native agents and document the install paths, support floor, OpenSpec setup, model defaults and pack restriction. Verify C3–C8 and C10, green install and agent checks, the existing pack refusal, and the suite map.
+- [x] 2.3 Exercise the installed agents with a named-skill task and a named-branch pre-ship review in a disposable native session; append the host tool, model, report and checkout evidence to `evidence/native.md`.
 
 ## 3. Native apply delegation
 

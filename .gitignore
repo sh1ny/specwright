@@ -6,6 +6,7 @@ __pycache__/
 /.claude/skills/specwright-*/
 /.claude/agents/specwright-*.md
 /.omp/agents/specwright-*.md
+/.agents/agents/specwright-*.md
 /.agents/skills/specwright-*/
 /openspec/schemas/specwright/
 /openspec/.specwright/

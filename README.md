@@ -7,7 +7,7 @@
 <p align="center">
   <img alt="version" src="https://img.shields.io/badge/version-0.41.0-blue">
   <img alt="OpenSpec" src="https://img.shields.io/badge/OpenSpec-1.16.0-8A2BE2">
-  <img alt="agents" src="https://img.shields.io/badge/agents-Claude%20Code%20%7C%20Codex%20%7C%20OMP-555">
+  <img alt="agents" src="https://img.shields.io/badge/agents-Claude%20Code%20%7C%20Codex%20%7C%20OMP%20%7C%20Antigravity-555">
   <a href="./LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green"></a>
 </p>
 
@@ -116,10 +116,17 @@ Ask which agents this project uses (several may apply) and confirm the paths:
 - Claude Code: skills → `.claude/skills/`, agents → `.claude/agents/`
 - OMP: skills → `.claude/skills/` (OMP reads it), agents → `.omp/agents/`
 - Codex: skills → `.agents/skills/`
+- Antigravity CLI 1.5.19 or later: skills → `.agents/skills/`, agents →
+  `.agents/agents/`. Codex and Antigravity share `.agents/skills/`; pass it
+  once if the user selects both. For OpenSpec's own skills and workflows,
+  run `openspec init --tools antigravity` in the project.
 - Other: ask for the skills directory.
 - On every backend, offer the in-repo directories above or the user-level ones:
   `~/.claude/skills/` and `~/.claude/agents/` (Claude Code; OMP skills),
-  `~/.agents/skills/` (Codex), `~/.omp/agents/` (OMP agents). Warn once that a
+  `~/.agents/skills/` (Codex), `~/.omp/agents/` (OMP agents), and
+  `~/.gemini/config/skills/` and `~/.gemini/config/agents/` (Antigravity).
+  Antigravity loads an in-repo skill before a user-level copy of the same
+  name in `~/.gemini/config/skills/`. Warn once that a
   user-level install is shared by every project on the machine (one Specwright
   version; an update from one project updates all) and that Claude Code runs a
   user-level `specwright-*` skill instead of an in-repo one of the same name.
@@ -298,8 +305,9 @@ Step 4 - Install files (`sw update` stages, then swaps)
 downloaded version (or built from `main`), never an `sw` found on `PATH` or one
 of another version. Every call takes the same
 options: `--code <code checkout>`, `--root <root.path>`, `--skills <dir>` for
-each chosen skills directory, `--agents claude=<dir>` and `--agents omp=<dir>`
-for each chosen agents directory, `--download <download>` and `--ref <ref>`.
+each distinct skills directory, and `--agents claude=<dir>`,
+`--agents omp=<dir>` or `--agents agy=<dir>` for each chosen agents directory,
+followed by `--download <download>` and `--ref <ref>`.
 Pass each pack that `packs:` enables as `--pack <name>`, and each of its
 documents as `--pack-doc <pack>.<id>=<path>`, where `<path>` is the
 `packs.<name>.documents.<id>` override in `openspec/specwright.yaml`, else the
@@ -500,8 +508,9 @@ Step 7 - Verify, stamp the version, finish, clean up
   directory, and `sw update` `pack-verify` passes. Skip the `pack-verify`
   check when Step 5 was skipped (no pack is enabled on a store, and the
   config.yaml is another project's).
-- Every downloaded agent file exists in each chosen agents directory (the
-  `model:` line may differ, per Step 4).
+- For each `--agents <kind>=<dir>` target, every file from the downloaded
+  `agents/<kind>/` exists in that directory. The `model:` line may differ,
+  per Step 4.
 - `<root>/openspec/config.yaml` has `schema: specwright` (or the schema the user
   chose to keep - then report "installed, but not the default schema"),
   every downloaded context line exactly once, and no other managed line.
@@ -589,11 +598,16 @@ Treat `openspec/.specwright/packs.json` like `VERSION`: commit both or ignore bo
 
 ### Where the skills live
 
-Step 2 offers the repo (`.claude/skills/`, `.agents/skills/`) or your user directory (`~/.claude/skills/`, `~/.agents/skills/`, and the matching agents directories), on every backend. Specwright installs where you choose and never refuses to run because of it. It is a warning, not a check: Specwright neither detects nor refuses a mixed install.
+Step 2 offers in-repo and user-level targets on every backend. Antigravity and
+Codex share the in-repo `.agents/skills/` directory. Antigravity reads native
+agents from `.agents/agents/`; its user-level targets are `~/.gemini/config/skills/`
+and `~/.gemini/config/agents/`. Packs still require in-repo skills targets.
+Specwright neither detects nor refuses a mixed install.
 
 - **User level.** A user-level install is shared by every project on the machine: one Specwright version, and an update from one project updates all. In Claude Code a user-level `specwright-*` skill overrides an in-repo skill of the same name (personal over project), while agents resolve project over user. For Claude Code the skills' location is in effect a per-machine choice, and a mixed install runs the user-level skills.
+- **Antigravity.** A project skill takes precedence over a skill of the same name in `~/.gemini/config/skills/`. Restart Antigravity after installing or updating the agent definitions.
 - **Moving to an in-repo install.** Update the user-level `specwright-*` copies to 0.14.0 or newer, or remove them once no other project on the machine relies on them, then restart your agent sessions. An older user-level copy stops every `vcs.sh` call with `scripts_in_workspace` once in-repo copies exist; that message is the symptom. Such a copy is from before 0.14.0, a version that still had `vcs.sh`.
-- **OpenSpec's own files.** OpenSpec's `openspec-*` skills and `/opsx:*` commands are always in the repo: `openspec init` has no user-level option.
+- **OpenSpec's own files.** The `openspec-*` skills and `/opsx:*` commands are always in the repo. Run `openspec init` to install them. In Antigravity, use `openspec init --tools antigravity`; OpenSpec prints the command syntax for that target, such as `/opsx-propose`.
 - **GitButler.** Every applied branch shares the work tree, so a branch that changes in-repo skills changes them for every applied branch, and keeping them consistent is your job. An in-repo install leaves its files as unassigned changes in that tree: commit them through a GitButler branch of your own. The branch gate's "commit on main" offer does not apply there.
 
 ## ⚡ First Steps After Install
@@ -656,13 +670,15 @@ How much **init**, **close** and **pack** ask you is set by `project.decision_ma
 
 ### Agents
 
-| Agent | Claude Code | OMP | Role |
-|---|---|---|---|
-| `specwright-implementer` | [`sonnet`](agents/claude/specwright-implementer.md) | [`pi/smol`](agents/omp/specwright-implementer.md) | Implements one task group test-first from a packet; never commits |
-| `specwright-implementer-light` | [`haiku`](agents/claude/specwright-implementer-light.md) | [`pi/smol`](agents/omp/specwright-implementer-light.md) | The implementer word for word on a cheaper model; with `cheap_tier.enabled: true` it gets every group of a LIGHT change (ADR 0013). Never used for reviews, watch or FULL changes |
-| `specwright-reviewer` | [`inherit`](agents/claude/specwright-reviewer.md) | [`pi/slow`](agents/omp/specwright-reviewer.md) | Read-only reviewer for design and pre-ship reviews; used when no reviewer CLI is available or `review.cross_model: false` |
+| Agent | Claude Code | OMP | Antigravity | Role |
+|---|---|---|---|---|
+| `specwright-implementer` | [`sonnet`](agents/claude/specwright-implementer.md) | [`pi/smol`](agents/omp/specwright-implementer.md) | [`pro`](agents/agy/specwright-implementer.md) | Implements one task group test-first from a packet; never commits |
+| `specwright-implementer-light` | [`haiku`](agents/claude/specwright-implementer-light.md) | [`pi/smol`](agents/omp/specwright-implementer-light.md) | [`flash`](agents/agy/specwright-implementer-light.md) | Same tools and instructions as the full implementer. Gets each delegated LIGHT group with `cheap_tier.enabled: true` (ADR 0013) |
+| `specwright-reviewer` | [`inherit`](agents/claude/specwright-reviewer.md) | [`pi/slow`](agents/omp/specwright-reviewer.md) | [`pro`](agents/agy/specwright-reviewer.md) | Reviews designs and pre-ship changes when no reviewer CLI is available or `review.cross_model: false` |
 
-Change the model in each file's `model:` line (Claude Code), or map the role aliases in `~/.omp/agent/config.yml` (OMP). On OMP both implementers use the `pi/smol` role, so the cheap tier changes nothing there unless you point the installed `specwright-implementer.md`'s `model:` line at a stronger role (remapping `pi/smol` would move both); update keeps that edit.
+The Antigravity fallback reviewer can write its named report and run read-only Git and OpenSpec commands. Its instructions and Antigravity's permissions limit that access; it does not have Specwright's CLI reviewer isolation.
+
+Edit the installed `model:` line to override a default. Update keeps the edit. OMP maps model roles in `~/.omp/agent/config.yml`. Both OMP implementers use `pi/smol`, so the cheap tier changes nothing there unless the full implementer uses a different role.
 
 ### Commands
 
@@ -977,14 +993,17 @@ Store evals (`eval-store-*`) need two repos, so the fixture is a directory, not 
 
 CI ([`.github/workflows/evals.yml`](.github/workflows/evals.yml)) runs every suite on Linux, Windows and macOS for each pull request, so do not run a whole suite locally. Run only the test module you are writing (`python -m unittest evals/<suite>/test_<x>.py`), and after adding a tracked file the map test (`python -m unittest evals/runner/test_suite_map.py`). The suites cover the fake `gh` (`evals/pr-pair`), the reviewer routes (`evals/review-routes`, against fake `codex`, `claude` and `omp` executables), `sw release` (`evals/release`, against scratch repos and the fake `gh`) and `sw update` (`evals/update`, run directly: the staged swap, journal and recovery, against scratch repos). At a milestone close, rely on a green `gh workflow run evals.yml --ref main` run on the closing head of `main`. [`evals/suites.json`](evals/suites.json) maps each tracked path to its suites. `evals/run.py` runs the suites in parallel, one process per test file; CI uses it. [`evals/timings.md`](evals/timings.md) records the suite wall times before and after the runner.
 
-To check that delegated agents can load skills, start a new session after the install, dispatch `specwright-implementer` (and `specwright-implementer-light`, if you use the cheap tier) with a small packet that names one installed skill (with its `SKILL.md` path) and look for its `Skill` call before any edit. A session that was already running before the install still has the old agent definitions, so a check there proves nothing: start a new session and run it again.
+To check that delegated agents can load skills, start a new session after install. A session started before the install cannot verify the new definitions. Dispatch `specwright-implementer` (and `specwright-implementer-light` if you use it) with a small task that names an installed skill and its `SKILL.md` path. Before any edit, look for a `Skill` call in Claude Code, a `read` in OMP or a `view_file` in Antigravity.
 
 ---
 
 ## 🔧 Manual Installation
 
 1. `git clone --depth 1 https://github.com/sh1ny/specwright.git /tmp/specwright`
-2. Copy `skills/specwright-*` into your agent's skills directory, and `agents/claude/*` into `.claude/agents/` and/or `agents/omp/*` into `.omp/agents/`.
+2. Copy `skills/specwright-*` into the skills directory from Step 2. Copy the
+   matching `agents/claude/`, `agents/omp/` or `agents/agy/` definitions into the
+   selected harness's agents directory. For Antigravity's OpenSpec workflows,
+   run `openspec init --tools antigravity`.
 3. Copy `schemas/specwright/` to `openspec/schemas/specwright/` and `VERSION` to `openspec/.specwright/VERSION`.
 4. Set `schema: specwright` and append the `context:` lines from [`templates/openspec/config.yaml`](templates/openspec/config.yaml) to your `openspec/config.yaml`; copy [`templates/openspec/specwright.yaml`](templates/openspec/specwright.yaml) to `openspec/specwright.yaml` and fill it in.
 5. `openspec schema validate specwright`, then restart your agent.

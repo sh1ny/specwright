@@ -13,6 +13,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CLAUDE_AGENTS = [ROOT / "agents" / "claude" / f"specwright-{n}.md" for n in ("implementer", "reviewer")]
 OMP_AGENTS = [ROOT / "agents" / "omp" / f"specwright-{n}.md" for n in ("implementer", "reviewer")]
+AGY_AGENTS = [ROOT / "agents" / "agy" / f"specwright-{n}.md"
+              for n in ("implementer", "implementer-light", "reviewer")]
 SCHEMA = ROOT / "schemas" / "specwright" / "schema.yaml"
 ROADMAP = ROOT / "skills" / "specwright-roadmap" / "SKILL.md"
 README = ROOT / "README.md"
@@ -92,8 +94,19 @@ class AgentDelegation(unittest.TestCase):
             self.assertTrue(block, f"{p.name}: no rule to `read` the SKILL.md path each named skill comes with")
             self.assertNotRegex(block, r"\.claude/skills/<", f"{p.name}: reads a fixed skills path, not the given one")
 
+    def test_antigravity_agents_read_the_given_skill_path(self):
+        for path in AGY_AGENTS:
+            with self.subTest(agent=path.name):
+                self.assertTrue(path.is_file(), f"{path} is missing")
+                fm, body = frontmatter(read(path))
+                self.assertRegex(fm, r"(?m)^tools:.*\bview_file\b")
+                block = find_block(body, LOAD_NAMED, r"`view_file`", r"`SKILL\.md`", r"\bpath\b")
+                self.assertTrue(block, f"{path.name}: no rule to read the named skill path")
+                self.assertRegex(block, r"(?i)\bbefore\b")
+                self.assertNotRegex(block, r"\.agents/skills|\.gemini/config/skills")
+
     def test_agents_never_invoke_specwright_skills(self):
-        for p in CLAUDE_AGENTS + OMP_AGENTS:
+        for p in CLAUDE_AGENTS + OMP_AGENTS + AGY_AGENTS:
             _, body = frontmatter(read(p))
             self.assertTrue(find_block(body, r"\bonly\b.{0,60}\bskills?\b.{0,80}\bnames?\b|\bonly the skills\b"),
                             f"{p.name}: does not limit loading to the named skills")
@@ -101,7 +114,7 @@ class AgentDelegation(unittest.TestCase):
                             f"{p.name}: does not forbid invoking `specwright-*` workflow skills")
 
     def test_agents_report_unloaded_skills(self):
-        for p in CLAUDE_AGENTS + OMP_AGENTS:
+        for p in CLAUDE_AGENTS + OMP_AGENTS + AGY_AGENTS:
             _, body = frontmatter(read(p))
             self.assertTrue(find_block(body, r"\breport\w*\b.{0,120}\bskill.{0,80}\b(could not|couldn't|not) (be )?load",
                                        ) or find_block(body, r"\bskill.{0,80}\b(could not|couldn't|not) (be )?load.{0,120}\breport"),
@@ -143,6 +156,17 @@ class AgentDelegation(unittest.TestCase):
             self.assertRegex(text, r"(?m)^description:.*pre-ship", f"{p.name}: description has no pre-ship mode")
             self.assertRegex(text, r"(?i)for a pre-ship review", f"{p.name}: no pre-ship mode")
             self.assertRegex(text, r"(?is)pre-ship review.{0,900}findings file.{0,400}schema", f"{p.name}: no findings file output")
+
+    def test_antigravity_install_prompt_targets(self):
+        text = read(README)
+        targets = flat(step(text, "Step 2") or "")
+        update = flat(step(text, "Step 4") or "")
+        self.assertRegex(targets, r"Antigravity.{0,100}`\.agents/skills/`.{0,50}`\.agents/agents/`")
+        self.assertRegex(targets, r"`~/\.gemini/config/skills/`.{0,40}`~/\.gemini/config/agents/`")
+        self.assertRegex(targets, r"(?i)Antigravity.{0,220}in-repo.{0,65}skill.{0,65}user-level")
+        self.assertRegex(targets, r"(?i)(once|one target).{0,80}\.agents/skills/|\.agents/skills/.{0,80}(once|one target)")
+        self.assertIn("openspec init --tools antigravity", targets)
+        self.assertIn("--agents agy=<dir>", update)
 
     def test_install_report_requires_new_session_for_agents(self):
         s8 = step(read(README), "Step 8")
@@ -1292,8 +1316,8 @@ def pin_drift(readme, contributing, pin, extra=(), badge=True):
                              r"(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)(?=[\s,)])", text):
             if m.group(1) != pin:
                 name(fname, text, m.start(1))
-        # Python 3.8 and gh 2.40 are two-part; an OpenSpec version is three-part.
-        for m in re.finditer(r"\d+\.\d+\.\d+\s+or\s+later", text):
+        # OpenSpec uses an exact pin. A version floor for another tool is valid.
+        for m in re.finditer(r"\bOpenSpec(?: CLI)?(?: version)?[ \t]+\d+\.\d+\.\d+\s+or\s+later", text):
             name(fname, text, m.start())
     if badge:
         b = re.search(r"badge/OpenSpec-([^-]+)-", readme)
@@ -2106,7 +2130,7 @@ def light_drift(light, base):
 
 
 class TestCheapTier(unittest.TestCase):
-    HARNESSES = (("claude", "model: haiku"), ("omp", "model: pi/smol"))
+    HARNESSES = (("claude", "model: haiku"), ("omp", "model: pi/smol"), ("agy", "model: flash"))
 
     def pair(self, harness):
         d = ROOT / "agents" / harness
@@ -2124,24 +2148,35 @@ class TestCheapTier(unittest.TestCase):
                 self.assertRegex(fm, r"(?m)^" + re.escape(model) + "$", f"{harness}: model is not pinned to {model}")
                 tools = lambda p: re.search(r"(?m)^tools:.*$", frontmatter(read(p))[0])
                 self.assertEqual(tools(light).group(0), tools(base).group(0), f"{harness}: tools line differs")
+                if harness == "agy":
+                    self.assertRegex(frontmatter(read(base))[0], r"(?m)^model: pro$")
         omp_light, omp_base = self.pair("omp")
         self.assertRegex(frontmatter(read(omp_light))[0], r"(?m)^spawns: \[\]$", "the OMP light implementer lacks the same spawns")
 
     def test_light_implementer_drift_names_both_files(self):
         import shutil
         import tempfile
-        light, base = self.pair("omp")
-        self.assertTrue(light.is_file(), f"{light} is missing")
-        with tempfile.TemporaryDirectory() as tmp:
-            tl, tb = Path(tmp) / light.name, Path(tmp) / base.name
-            shutil.copy(light, tl)
-            shutil.copy(base, tb)
-            self.assertEqual(light_drift(tl, tb), [], "the copies already differ")
-            tb.write_text(read(tb).replace("exactly one task group", "exactly two task groups"), encoding="utf-8")
-            problems = light_drift(tl, tb)
-            self.assertTrue(problems, "an edited body is not reported as drift")
-            self.assertIn(light.name, problems[0])
-            self.assertIn(base.name, problems[0])
+        for harness in ("omp", "agy"):
+            with self.subTest(harness):
+                light, base = self.pair(harness)
+                self.assertTrue(light.is_file(), f"{light} is missing")
+                with tempfile.TemporaryDirectory() as tmp:
+                    tl, tb = Path(tmp) / light.name, Path(tmp) / base.name
+                    shutil.copy(light, tl)
+                    shutil.copy(base, tb)
+                    self.assertEqual(light_drift(tl, tb), [], "the copies already differ")
+                    text = read(base)
+                    changes = [
+                        text + "\nExtra instruction.\n",
+                        text.replace("tools:", "other_tools:", 1),
+                        text.replace("\nmodel:", "\nextra: value\nmodel:", 1),
+                    ]
+                    for changed in changes:
+                        tb.write_text(changed, encoding="utf-8")
+                        problems = light_drift(tl, tb)
+                        self.assertTrue(problems, "drift outside the allowed keys was ignored")
+                        self.assertIn(light.name, problems[0])
+                        self.assertIn(base.name, problems[0])
 
     def test_delegation_light_tier_on_uses_light_implementer(self):
         d = apply_delegation()
