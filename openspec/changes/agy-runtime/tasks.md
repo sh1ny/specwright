@@ -36,7 +36,7 @@
 
 ## 1. Verify native contracts
 
-- [ ] 1.1 [evidence] Verify A1 and A4 with Antigravity 1.5.19 tool, dispatch, model and cancellation output; verify A2 with fresh project and isolated user discovery; verify A3 with OpenSpec 1.16.0 init and file checks. Record exact outcomes → evidence/native.md.
+- [x] 1.1 [evidence] Verify A1 and A4 with Antigravity 1.5.19 tool, dispatch, model and cancellation output; verify A2 with fresh project and isolated user discovery; verify A3 with OpenSpec 1.16.0 init and file checks. Record exact outcomes → evidence/native.md.
 
 ## 2. Install and agent definitions
 
