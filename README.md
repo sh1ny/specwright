@@ -16,7 +16,7 @@ A lightweight spec-driven development bundle for AI coding agents, built on [Ope
 ## ✨ What it adds
 
 - 🏗️ **Architecture reasoning, scaled to the change.** Every design starts with a six-trigger triage. No trigger → a few lines. Any trigger → state ownership, failure visibility, resource bounds, flow gaps and a mechanism ledger, then a fresh-context, ideally cross-model review that gates the tasks.
-- 🔍 **Pre-ship review.** Before the first PR or a local merge, a reviewer CLI other than the harness you run in (Codex, Claude Code or OMP, read-only and isolated) reviews the finished change. Blocking findings are fixed, or waived by you, before anything ships.
+- 🔍 **Pre-ship review.** Before the first PR or a local merge, Specwright selects an isolated reviewer CLI (Codex, Claude Code or OMP), or uses the current harness's native reviewer as a fallback. Fix blocking findings or waive them before shipping.
 - 🧪 **Test discipline.** Every requirement needs a failure scenario; every scenario maps to a named test that goes red → green during apply.
 - 📜 **Durable decisions.** Immutable, supersedable ADRs, indexed in the project's architecture file.
 - 🌿 **Git workflow.** A branch per change, one commit per task (or per task group with `commit_granularity: group`), and a finish step that merges locally or goes through a GitHub PR.
@@ -662,6 +662,8 @@ How much **init**, **close** and **pack** ask you is set by `project.decision_ma
 
 `review.routes` is validated before any CLI probe: malformed controls stop with `bad_route_setting`, known unsafe tools/flags with `route_setting_unsafe`. Unsupported YAML stops with `bad_settings`, naming its line. Extra `args` never override fixed isolation. Receipts expose effective `tools`, `disabled`, `extra_args` and `overlay`; OMP adds `policy_id` and `policy_sha256`.
 
+Antigravity passes `--runtime agy` to `sw review select`. It can use any of the configured CLI reviewers below. Do not put `agy` in `review.order`; it is a host name, not a reviewer CLI.
+
 | Route | Fixed/default controls | Optional settings |
 |---|---|---|
 | `codex` | Fixed read-only isolation; disables `apps`, `browser_use`, `browser_use_external`, `computer_use`, `in_app_browser`, `image_generation`, `memories`, `hooks`, `plugins`, `remote_plugin`, `tool_suggest`, `skill_search`, `skill_mcp_dependency_install`, `goals`, `sleep_tool` | `disable` adds features; `args` adds unprotected tokens. `profile`/`profiles` sources, `model_provider`/`model_providers` auth sources and out-of-sandbox `notify` commands are refused. No `tools` key. |
@@ -720,6 +722,7 @@ github:
 review:
   cross_model: true             # false = design and pre-ship reviews use the specwright-reviewer agent, never another model's CLI
   order: [codex, claude, omp]   # reviewer CLIs tried in order; the harness you run in is skipped
+  # Antigravity is a host, not a reviewer CLI to add to order.
   models: { omp: "@slow" }      # per route; omit = the CLI's default (OMP: @default)
   thinking: { codex: high }     # per route; omp only with a provider/id model
   timeout: 20m                  # a review still running after this fails

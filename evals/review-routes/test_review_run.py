@@ -249,6 +249,33 @@ class SelectTests(Base):
         self.assertEqual(out["route"], "codex")
         self.assertEqual(self.by_route(out), {"claude": "current runtime"})
 
+    def test_antigravity_runtime_selects_existing_route(self):
+        self.install("codex")
+        out = self.select("agy")
+        self.assertEqual(out["route"], "codex")
+        self.assertEqual(out["skipped"], [])
+
+    def test_antigravity_runtime_falls_back(self):
+        self.set_settings("review:\n  order: [codex]\n")
+        out = self.select("agy")
+        self.assertEqual(out["route"], "subagent")
+        self.assertEqual(self.by_route(out), {"codex": "not installed"})
+
+    def test_antigravity_runtime_respects_cross_model_opt_out(self):
+        self.install("codex")
+        self.set_settings("review:\n  cross_model: false\n  order: [codex]\n")
+        out = self.select("agy")
+        self.assertEqual(out["route"], "subagent")
+        self.assertEqual(self.calls("codex"), [])
+
+    def test_antigravity_runtime_is_not_a_reviewer_route(self):
+        self.install("codex")
+        self.set_settings("review:\n  order: [codex, agy]\n")
+        out = self.select("agy", expect=1)
+        self.assertEqual(out["error"], "unknown_route")
+        self.assertEqual(out["unknown"], ["agy"])
+        self.assertEqual(self.calls("codex"), [])
+
     def test_select_missing_first_route_takes_omp(self):
         self.install("claude", "omp")
         out = self.select("claude")
@@ -1328,6 +1355,18 @@ class RecordGateTests(Base):
     def test_record_preship_invalid_exit_3_no_record(self):
         out = self.record({"summary": "x"}, expect=3)
         self.assertEqual(out["status"], "invalid")
+        self.assertEqual(self.record_files(), [])
+
+    def test_missing_native_report_is_not_published(self):
+        absent = self.tmp / "missing-result.md"
+        published = self.put("published-review.md", VERDICT_OK)
+        out = self.record_out(absent, published, expect=2)
+        self.assertIn("does not exist", out["message"])
+        self.assertEqual(published.read_text(encoding="utf-8"), VERDICT_OK)
+        out = self.script("record", "--kind", "preship", "--change", CHANGE, "--result", absent,
+                          "--route", "subagent", "--settings", self.settings, "--preflight", self.preflight_file(),
+                          expect=2)
+        self.assertIn("does not exist", out["message"])
         self.assertEqual(self.record_files(), [])
 
     def test_record_preship_prose_exit_3_no_record(self):

@@ -29,7 +29,10 @@ part 'design_inputs.dart';
 part 'design_progress.dart';
 
 const List<String> _acceptedRoutes = ['codex', 'claude', 'omp'];
-const List<String> _runtimes = ['claude', 'codex', 'omp', 'other'];
+
+/// Host names supplied by the caller. Selecting from Antigravity does not
+/// detect or probe `agy`; reviewer CLI names are validated separately.
+const List<String> _runtimes = ['claude', 'codex', 'omp', 'agy', 'other'];
 const int _maxAnswer = 2 * 1024 * 1024;
 const int _maxEventLine = 16 * 1024 * 1024;
 const int _maxStdout = 64 * 1024 * 1024;

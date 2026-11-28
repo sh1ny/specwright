@@ -57,7 +57,8 @@ Specwright 0.42.0 adds Antigravity as a host for the OpenSpec workflow.
 
 ### Added
 
-- Project and user install targets for Antigravity CLI 1.5.19 or newer, with Pro implementer and reviewer agents, a Flash implementer for the cheap tier, and `sw review select --runtime agy` (#264).
+- Project and user install targets for Antigravity CLI 1.5.19 or newer, with Pro implementer and reviewer agents and a Flash implementer for the cheap tier (#264).
+- `sw review select --runtime agy` selects an existing reviewer CLI or Antigravity's native reviewer. It does not add an Antigravity CLI route (#264).
 
 ### Changed
 

@@ -42,6 +42,7 @@ review:
   cross_model: true
   # Reviewer CLIs tried in order; the current harness is skipped, and the
   # first one installed (OMP: whose model resolves) runs the review.
+  # Antigravity is a host. Do not add agy to this list.
   order: [codex, claude, omp]
   # Optional criteria for FULL designs only. Create and commit your own UTF-8
   # rules file, then list its path relative to the code repository root.
@@ -180,7 +181,8 @@ pr:
 
 # Cheap tier. Off by default. true = apply sends every task
 # group of a TIER: LIGHT change to specwright-implementer-light, a pinned copy
-# of the implementer on the cheaper model (Claude Code: haiku, OMP: pi/smol).
+# of the implementer on the cheaper model (Claude Code: haiku, OMP: pi/smol,
+# Antigravity: flash).
 # FULL changes, reviews, watch and the orchestrator never change.
 # Backend for this repository's branch state and version-control writes:
 # git (default) | jj | gitbutler. Selection is explicit and never inferred from .jj/

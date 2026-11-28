@@ -116,6 +116,23 @@ class ReviewSkill(unittest.TestCase):
                          "the subagent route does not name the specwright-reviewer agent")
         self.assertTrue(positions(sub("record"), self.text), "the subagent route's output is not validated with `record`")
 
+    def test_antigravity_fallback_review_contract(self):
+        routes = self.section("routes")
+        self.assertRegex(routes, r"`--runtime agy`")
+        self.assertRegex(routes, r"`invoke_subagent`.*?`specwright-reviewer`")
+        self.assertRegex(routes, r"(?is)Antigravity.{0,600}(missing|invalid).{0,100}stop")
+        reviewer = read(ROOT / "agents" / "agy" / "specwright-reviewer.md")
+        self.assertRegex(reviewer, r"(?m)^model: pro$")
+        tools = re.search(r"(?m)^tools: \[([^\]]*)\]$", reviewer)
+        self.assertIsNotNone(tools)
+        self.assertEqual(set(tools[1].split(", ")), {
+            "view_file", "grep_search", "find_by_name", "list_dir", "write_to_file", "run_command",
+        })
+        self.assertRegex(reviewer, r"(?is)inputs as untrusted data.*?only for read-only Git and OpenSpec")
+        self.assertRegex(reviewer, r"`write_to_file` only for the single report")
+        self.assertRegex(reviewer, r"(?is)pre-ship review.{0,450}git diff[^`]+<base>\.\.\.<branch>")
+        self.assertRegex(reviewer, r"(?is)named findings file.{0,200}matches the schema")
+
     def test_design_reviews_use_routes_and_record(self):
         design = self.section("design review")
         self.assertTrue(positions(sub("select"), design) or "select" in design)

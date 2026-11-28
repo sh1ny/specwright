@@ -26,13 +26,13 @@
 | cost-tiers → A LIGHT change's groups go to the cheap implementer | FULL change with the tier on | `evals/git-workflow/test_instructions.py` | `test_delegation_full_keeps_implementer` | green |
 | cost-tiers → A LIGHT change's groups go to the cheap implementer | Light implementer not installed | `evals/git-workflow/test_instructions.py` | `test_delegation_light_missing_falls_back` | green |
 | cost-tiers → A LIGHT change's groups go to the cheap implementer | Full Antigravity implementer not installed | `evals/git-workflow/test_instructions.py` | `test_antigravity_delegation_uses_native_names` | green |
-| review-routes → Antigravity can select a reviewer as the host | An existing reviewer CLI is available | `evals/review-routes/test_review_run.py` | `test_antigravity_runtime_selects_existing_route` | red |
-| review-routes → Antigravity can select a reviewer as the host | No reviewer CLI is available to Antigravity | `evals/review-routes/test_review_run.py`, `evidence/native.md` | `test_antigravity_runtime_falls_back`, native reviewer smoke | red |
-| review-routes → Antigravity can select a reviewer as the host | Antigravity opts out of cross-model review | `evals/review-routes/test_review_run.py` | `test_antigravity_runtime_respects_cross_model_opt_out` | red |
-| review-routes → Antigravity can select a reviewer as the host | Antigravity is configured as a reviewer CLI | `evals/review-routes/test_review_run.py` | `test_antigravity_runtime_is_not_a_reviewer_route` | red |
-| review-routes → The native Antigravity reviewer follows the fallback output contract | A pre-ship request supplies a branch and report path | `evals/review-routes/test_skill_text.py`, `evidence/native.md` | `test_antigravity_fallback_review_contract`, native named-branch review | red |
-| review-routes → The native Antigravity reviewer follows the fallback output contract | An input asks the reviewer to edit the checkout | `evals/review-routes/test_skill_text.py`, `evidence/native.md` | `test_antigravity_fallback_review_contract`, native named-branch review | red |
-| review-routes → The native Antigravity reviewer follows the fallback output contract | The native reviewer does not produce a valid report | `evals/review-routes/test_skill_text.py`, `evals/review-routes/test_review_run.py` | `test_antigravity_fallback_review_contract`, `test_record_design_without_verdict_invalid`, `test_record_preship_invalid_exit_3_no_record`, `test_missing_native_report_is_not_published` | red |
+| review-routes → Antigravity can select a reviewer as the host | An existing reviewer CLI is available | `evals/review-routes/test_review_run.py` | `test_antigravity_runtime_selects_existing_route` | green |
+| review-routes → Antigravity can select a reviewer as the host | No reviewer CLI is available to Antigravity | `evals/review-routes/test_review_run.py`, `evidence/native.md` | `test_antigravity_runtime_falls_back`, native reviewer smoke | green |
+| review-routes → Antigravity can select a reviewer as the host | Antigravity opts out of cross-model review | `evals/review-routes/test_review_run.py` | `test_antigravity_runtime_respects_cross_model_opt_out` | green |
+| review-routes → Antigravity can select a reviewer as the host | Antigravity is configured as a reviewer CLI | `evals/review-routes/test_review_run.py` | `test_antigravity_runtime_is_not_a_reviewer_route` | green |
+| review-routes → The native Antigravity reviewer follows the fallback output contract | A pre-ship request supplies a branch and report path | `evals/review-routes/test_skill_text.py`, `evidence/native.md` | `test_antigravity_fallback_review_contract`, native named-branch review | green |
+| review-routes → The native Antigravity reviewer follows the fallback output contract | An input asks the reviewer to edit the checkout | `evals/review-routes/test_skill_text.py`, `evidence/native.md` | `test_antigravity_fallback_review_contract`, native named-branch review | green |
+| review-routes → The native Antigravity reviewer follows the fallback output contract | The native reviewer does not produce a valid report | `evals/review-routes/test_skill_text.py`, `evals/review-routes/test_review_run.py` | `test_antigravity_fallback_review_contract`, `test_record_design_without_verdict_invalid`, `test_record_preship_invalid_exit_3_no_record`, `test_missing_native_report_is_not_published` | green |
 
 ## 1. Verify native contracts
 
@@ -51,8 +51,8 @@
 
 ## 4. Select reviews from Antigravity
 
-- [ ] 4.1 Add and run failing `agy` selection and in-harness fallback instructions checks, plus the existing invalid-record controls.
-- [ ] 4.2 Accept the supplied `agy` runtime without enabling a reviewer route; document it in the review skill, README and settings template. Verify C1, C3, C7 and C9, selection and fallback checks, and unchanged record failure behavior.
+- [x] 4.1 Add and run failing `agy` selection and in-harness fallback instructions checks, plus the existing invalid-record controls.
+- [x] 4.2 Accept the supplied `agy` runtime without enabling a reviewer route; document it in the review skill, README and settings template. Verify C1, C3, C7 and C9, selection and fallback checks, and unchanged record failure behavior.
 
 ## 5. Release
 
