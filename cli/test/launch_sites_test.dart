@@ -5,12 +5,11 @@
 //   * a launch site missing from [launchAllowlist] (or a count that moved);
 //   * a `Process.start` / `Process.run` inside a function that is not a listed
 //     runner (the runner list is closed);
-//   * a self-launch (`Platform.resolvedExecutable`) other than the process
-//     helper (`'__exec'`) and the reviewer evaluator (`'pr', 'reviewers'`
-//     under `PrContext.bounded`), including a changed head, a list that is not
-//     a literal, or an evaluator run without its bound. The one other read of
-//     the running path is `running ?? Platform.resolvedExecutable)` in
-//     `update/place.dart`, listed in `selfReferences`; it starts nothing;
+//   * a self-launch other than the `__exec` process helper, the `pr reviewers`
+//     evaluator under `PrContext.bounded`, or the Linux updater's private
+//     executable copy from `/proc/self/exe` into its stage. The process and
+//     evaluator heads must stay literal; the copy has its own shape check.
+//     `selfReferences` lists reads of the running path that start nothing;
 //   * a binary check (`sw update` placing a download) that runs anything but
 //     `version --json`;
 //   * a shipped script name (`as.sh`, `vcs.sh`, ..., or any `.py`) in a launch's
@@ -25,13 +24,12 @@
 //
 // Registering a new launch (constraints C1 and C2): add the file and runner
 // symbol to `calls` in [launchAllowlist] with its count and one of the kinds
-// (external tool, process helper, reviewer evaluator, binary check). A
-// `Process.start` / `Process.run` also names its enclosing `function`. A launch
-// of `sw`'s own binary is never added for a shipped script or Python: only the
-// two self-launches below exist. A new site that writes a shipped script's name
-// in a message, a printed command or a label is added to `scriptNames` with its
-// reason and count. The scanner is a pure function over a map of path to
-// source, so the negative fixtures below run it on in-memory sources.
+// (external tool, process helper, reviewer evaluator, executable copy helper
+// or binary check). `Process.start` / `Process.run` also name their enclosing
+// `function`. A launch of `sw` itself is never added for a script or Python.
+// A shipped script name written in a message, printed command or label is
+// added to `scriptNames` with its reason and count. The scanner is pure; the
+// negative fixtures below run it on in-memory sources.
 import 'dart:io';
 
 import 'package:test/test.dart';
@@ -41,6 +39,7 @@ enum LaunchKind {
   externalTool('external tool'),
   processHelper('process helper'),
   reviewerEvaluator('reviewer evaluator'),
+  executableCopyHelper('executable copy helper'),
   binaryCheck('binary check');
 
   const LaunchKind(this.label);
@@ -63,7 +62,7 @@ class Call {
   /// only ones the launch may pass (`version --json` for `sw update`).
   final List<String>? binaryArgs;
 
-  /// For `Process.start` and `Process.run`: the function that holds the call.
+  /// An enclosing function required by a runner or a site-specific permit.
   final String? function;
 
   /// Script names a call's arguments may hold as a label (the `$0` of the
@@ -277,6 +276,7 @@ final Map<String, RegExp> _symbols = {
   'Process.start': RegExp(r'\bProcess\.start\('),
   'Process.run': RegExp(r'\bProcess\.run(?:Sync)?\('),
   'launch': _fn('launch'),
+  'copyExecutable': _fn('copyExecutable'),
   'runWithCommandLine': _fn('runWithCommandLine'),
   'runTool': _fn('runTool'),
   'runToolCapped': _fn('runToolCapped'),
@@ -294,6 +294,33 @@ final Map<String, RegExp> _symbols = {
 
 final RegExp _selfToken = RegExp(
   r'\bPlatform\.(?:resolvedExecutable|executable)\b',
+);
+
+final _copyImageLiteral = RegExp(r"""(['"])/proc/self/exe\1""");
+final _copyImageDefinition = RegExp(
+  r"""^const\s+_runningImage\s*=\s*(['"])/proc/self/exe\1\s*;""",
+  multiLine: true,
+);
+final _copyCommandDefinition = RegExp(
+  r"""^const\s+executableCopyCommand\s*=\s*(['"])__copy-executable\1\s*;""",
+  multiLine: true,
+);
+final _copyLinuxGate = RegExp(
+  r'^  Future<void>\s+copyExecutable\(\s*String\s+source\s*,\s*String\s+destDir\s*,?\s*\)\s*async\s*\{\s*'
+  r'if\s*\(\s*!Platform\.isLinux\s*\)\s*\{\s*copy\(source\s*,\s*destDir\);\s*return;\s*\}',
+  multiLine: true,
+);
+final _copyTarget = RegExp(
+  r"""^\s*final\s+target\s*=\s*(['"])\$destDir/\$\{_basename\(source\)\}\1\s*;""",
+  multiLine: true,
+);
+final _copyArgv = RegExp(
+  r'^\s*\[\s*_runningImage\s*,\s*executableCopyCommand\s*,\s*source\s*,\s*target\s*,?\s*\]\s*,',
+);
+final _copyIntoStage = RegExp(r'^\s*build\s*,\s*stage\s*,?\s*$');
+final _copyStage = RegExp(
+  r"""^\s*final\s+stage\s*=\s*(['"])\$vdir/\.sw-\$\{_token\(\)\}\.stage\1\s*;""",
+  multiLine: true,
 );
 
 final RegExp _scriptName = RegExp(
@@ -394,7 +421,7 @@ List<String> scanLaunchSites(Map<String, String> sources, Allowlist allow) {
         );
       }
       for (final m in matches) {
-        if (symbol.startsWith('Process.')) {
+        if (call.function != null || symbol.startsWith('Process.')) {
           final function = _enclosingFunction(skeleton, m.start);
           if (function != call.function) {
             findings.add(
@@ -415,6 +442,18 @@ List<String> scanLaunchSites(Map<String, String> sources, Allowlist allow) {
         if (only != null) {
           _checkBinaryArgs(findings, file, symbol, code, open, close, only);
         }
+        if (call.kind == LaunchKind.executableCopyHelper) {
+          if (symbol == 'launch') {
+            _checkExecutableCopy(findings, file, code, m.start, open, close);
+          } else if (!_copyIntoStage.hasMatch(
+                code.substring(open + 1, close),
+              ) ||
+              !_copyStage.hasMatch(code.substring(0, m.start))) {
+            findings.add(
+              '$file: $symbol must copy the build into its private stage',
+            );
+          }
+        }
         for (final shell in _shellLiteral.allMatches(
           code.substring(open, close),
         )) {
@@ -430,6 +469,13 @@ List<String> scanLaunchSites(Map<String, String> sources, Allowlist allow) {
           '$file: the allowlist names unknown runner symbol $symbol',
         );
       }
+    }
+
+    if (listed['launch']?.kind != LaunchKind.executableCopyHelper &&
+        _copyImageLiteral.hasMatch(code)) {
+      findings.add(
+        '$file: /proc/self/exe is not allowed outside the Linux copy site',
+      );
     }
 
     // 2. self-launches
@@ -453,7 +499,7 @@ List<String> scanLaunchSites(Map<String, String> sources, Allowlist allow) {
       }
     } else if (selves.isNotEmpty && self == null) {
       findings.add(
-        '$file: self-launch of `sw` is not allowed here (${selves.length} found); only the process helper and the reviewer evaluator may start it',
+        '$file: self-launch of `sw` is not allowed here (${selves.length} found)',
       );
     } else if (self != null) {
       if (selves.length != self.count) {
@@ -500,6 +546,41 @@ List<String> scanLaunchSites(Map<String, String> sources, Allowlist allow) {
     }
   }
   return findings;
+}
+
+void _checkExecutableCopy(
+  List<String> findings,
+  String file,
+  String code,
+  int start,
+  int open,
+  int close,
+) {
+  final before = code.substring(0, start);
+  final gate = _copyLinuxGate.firstMatch(before);
+  if (gate == null) {
+    findings.add('$file: launch must follow the non-Linux return');
+  } else if (!_copyTarget.hasMatch(before.substring(gate.end))) {
+    findings.add(
+      '$file: launch must derive the staged target from the source basename',
+    );
+  }
+  if (!_copyImageDefinition.hasMatch(before) ||
+      _copyImageLiteral.allMatches(code).length != 1) {
+    findings.add(
+      '$file: launch must name /proc/self/exe as the running executable',
+    );
+  }
+  if (!_copyCommandDefinition.hasMatch(before)) {
+    findings.add(
+      '$file: launch must name __copy-executable as the private command',
+    );
+  }
+  if (!_copyArgv.hasMatch(code.substring(open + 1, close))) {
+    findings.add(
+      '$file: launch must use the fixed copy command and ordered operands',
+    );
+  }
 }
 
 /// A binary check starts a downloaded `sw` with a literal list: the
@@ -604,6 +685,12 @@ const _miniAllow = Allowlist(
         binaryArgs: ['version', '--json'],
       ),
     },
+    'copy.dart': {
+      'launch': Call(1, _executableCopy, function: 'copyExecutable'),
+    },
+    'stage.dart': {
+      'copyExecutable': Call(1, _executableCopy, function: '_placeBuild'),
+    },
   },
   selfReferences: {'check.dart': SelfReference(1, '??')},
   callerShellSites: {'transport.dart': 'the caller asked for bash'},
@@ -661,6 +748,27 @@ Future<void> check(String path, [String? running]) async {
   await launch([path, 'version', '--json'], cwd: '.');
 }
 ''',
+  'copy.dart': r'''
+const executableCopyCommand = '__copy-executable';
+const _runningImage = '/proc/self/exe';
+
+class UpdateFileOps {
+  Future<void> copyExecutable(String source, String destDir) async {
+    if (!Platform.isLinux) {
+      copy(source, destDir);
+      return;
+    }
+    final target = '$destDir/${_basename(source)}';
+    await launch([_runningImage, executableCopyCommand, source, target], cwd: '.');
+  }
+}
+''',
+  'stage.dart': r'''
+Future<void> _placeBuild(String build, String vdir, UpdateFileOps files) async {
+  final stage = '$vdir/.sw-${_token()}.stage';
+  await files.copyExecutable(build, stage);
+}
+''',
   'transport.dart': '''
 bool wantsBash(List<String> command) => stem(command[0]) == 'bash';
 ''',
@@ -678,6 +786,58 @@ void main() {
   group('the scanner on the synthetic world', () {
     test('the baseline is clean', () {
       expect(scanLaunchSites(_miniSources(), _miniAllow), isEmpty);
+    });
+
+    test('the Linux executable copy only accepts its fixed launch form', () {
+      for (final (before, after, reason) in [
+        ("'/proc/self/exe'", "'/usr/bin/sw'", 'running executable'),
+        ("'__copy-executable'", "'update'", 'private command'),
+        ('source, target]', 'target, source]', 'ordered operands'),
+        ('source, target]', 'source, target, extra]', 'ordered operands'),
+        ('!Platform.isLinux', 'false', 'non-Linux return'),
+        (r"'$destDir/${_basename(source)}'", 'source', 'staged target'),
+        ('copyExecutable(', 'other(', 'not a listed runner'),
+      ]) {
+        final sources = _miniSources();
+        sources['copy.dart'] = sources['copy.dart']!.replaceFirst(
+          before,
+          after,
+        );
+        final findings = scanLaunchSites(sources, _miniAllow);
+        expect(
+          _mentions(findings, ['copy.dart', 'launch', reason]),
+          isTrue,
+          reason: '$after: ${findings.join('\n')}',
+        );
+      }
+
+      final sources = _miniSources();
+      sources['run.dart'] = sources['run.dart']!.replaceFirst(
+        "'git'",
+        "'/proc/self/exe'",
+      );
+      expect(
+        _mentions(scanLaunchSites(sources, _miniAllow), [
+          'run.dart',
+          '/proc/self/exe',
+          'not allowed',
+        ]),
+        isTrue,
+      );
+
+      final wrongStage = _miniSources();
+      wrongStage['stage.dart'] = wrongStage['stage.dart']!.replaceFirst(
+        'copyExecutable(build, stage)',
+        'copyExecutable(build, build)',
+      );
+      expect(
+        _mentions(scanLaunchSites(wrongStage, _miniAllow), [
+          'stage.dart',
+          'copyExecutable',
+          'private stage',
+        ]),
+        isTrue,
+      );
     });
 
     test('callback types do not replace the enclosing runner identity', () {
@@ -1142,6 +1302,7 @@ Future<void> go(String bash) async {
 
 const _tool = LaunchKind.externalTool;
 const _helper = LaunchKind.processHelper;
+const _executableCopy = LaunchKind.executableCopyHelper;
 
 const launchAllowlist = Allowlist(
   calls: {
@@ -1224,6 +1385,9 @@ const launchAllowlist = Allowlist(
     // in `cli/tool`, outside this scan.
     'update/git.dart': {'launch': Call(1, _tool)},
     'update/openspec.dart': {'launch': Call(1, _tool)},
+    'update/file_ops.dart': {
+      'launch': Call(1, _executableCopy, function: 'copyExecutable'),
+    },
     'update/place.dart': {
       'launch': Call(
         1,
@@ -1233,7 +1397,10 @@ const launchAllowlist = Allowlist(
     },
     'update/store.dart': {'runBoundedCommand': Call(1, _tool)},
     // `git remote get-url origin` and `xattr`
-    'update/sw_install.dart': {'launch': Call(2, _tool)},
+    'update/sw_install.dart': {
+      'launch': Call(2, _tool),
+      'copyExecutable': Call(1, _executableCopy, function: '_placeBuild'),
+    },
     'vcs/tool_runner.dart': {'launch': Call(2, _tool)},
     'process/windows_tree.dart': {
       'Process.start': Call(1, _tool, function: 'killTree'),
