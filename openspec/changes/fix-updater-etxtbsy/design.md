@@ -23,9 +23,9 @@ See [proposal.md](proposal.md) for the CI failures and scope. `installFakeSw` an
 
 - **Choice:** For `--build` on Linux, run a private copy operation in the same `sw` executable. The child opens the source read-only, writes with one bounded reusable buffer, flushes, closes both handles and exits. The parent waits for exit before chmod or version check. For updater tests, compile the copy operation into the fake executable and use it through the shared helper. The fixture prepares a fresh file in the destination directory and renames it into place only after the child has exited and the new file is executable.
   Launch `/proc/self/exe` on Linux, not the installed path: a second install can replace the pathname (`cli/lib/src/update/place.dart:217-235`), but the helper must run the parent's executable image. The existing launcher keeps explicit paths as given (`cli/lib/src/process/resolve.dart:54-64`) and already drains capped stdout and stderr (`cli/lib/src/process/launch.dart:166-175,470-505`). Do not add a generic launch path.
-  The in-process Dart tests call `runUpdateCommand` directly (`cli/test/update/sw_install_test.dart:142-164`), so they supply a process starter through `UpdateFileOps` that starts the compiled fixture. Preserve the existing removal/rename overrides. A Linux test named `uses the live sw image after its path is replaced` in `cli/test/update/sw_install_test.dart` compiles a wrapper around the real `cli/bin/sw.dart` entry point. The wrapper pauses the parent before apply and routes the helper arguments through the real entry point without pausing. Once the old image is running, atomically replace its path with an executable without the private command and release the original. Assert successful installation through the original image. The CLI workflow `build / build (linux-arm64)` runs this file in its Dart test step (`.github/workflows/sw-build.yml:23-31,63-64`); require that job on the PR.
+  The in-process Dart tests call `runUpdateCommand` directly (`cli/test/update/sw_install_test.dart:142-164` in the reviewed baseline), so they supply a process starter through `UpdateFileOps` that starts the compiled fixture. Preserve the removal/rename overrides. The Linux test `the compiled installer refuses its replacement` compiles a wrapper around `cli/bin/sw.dart`, proves a normal child dispatch succeeds, then pauses a second run before apply and replaces its path. Assert a replacement diagnostic, no replacement process and no placement. The CLI workflow `build / build (linux-arm64)` runs this test (`.github/workflows/sw-build.yml:23-31,63-64`); require that job on the PR.
 - **Rejected:** Keep the installer copy in process and isolate only the test suites. A sibling fork in a process that writes the staged file could still keep its descriptor. Flushing and closing in that process, or just renaming the same inode, does not release a descriptor inherited by a fork.
-- **Reversal cost:** Low. The child uses private arguments and exit status; it is always the same executable version.
+- **Reversal cost:** Low. The child uses private arguments and exit status from the same running `sw` image or does not run (D5).
 - **Important:** Yes, new process boundary and narrow amendment to ADR 0039.
 - **Chosen by:** user (item 139, e4398).
 
@@ -55,6 +55,14 @@ See [proposal.md](proposal.md) for the CI failures and scope. `installFakeSw` an
 - **Important:** Yes, owner checkpoint at the design-review cap.
 - **Chosen by:** user (item 139, one additional pass limited to these three points).
 
+### D5: Stop if the running AOT image is unlinked
+
+- **Choice:** Keep `/proc/self/exe` as the sole production copy-child launch target. Check its Linux unlink marker before dispatch and after the child returns; if the original executable is unlinked, report `file_operation_failed` with a replacement diagnostic, clean the stage, and place nothing. Do not start the replacement or fall back to another copy tool.
+- **Rejected:** Use an OS copy utility, which would add a runtime dependency, or reopen the installed pathname and risk running a different binary.
+- **Reversal cost:** Low.
+- **Important:** Yes, changes the result of a concurrent source-build install.
+- **Chosen by:** user (item 139, “Fail cleanly, keep the design”).
+
 ### Decision summary
 
 | # | Decision | Choice | Rejected | Reversal cost | Important | Chosen by |
@@ -64,18 +72,19 @@ See [proposal.md](proposal.md) for the CI failures and scope. `installFakeSw` an
 | D2 | Regression | Gate a held writer with pipe events and run the real check | Stress retries | Low | No | agent |
 | D3 | Check observation and output | Observe real version starts; fixed overflow error and 4 KiB diagnostic cap | Infer order or report overflow bytes | Low | Yes | user |
 | D4 | Failure contract and image identity | Bounded launch refusal, existing sweep errors, live-image invariant in ADR 0046 | Uncaught launch refusal or pathname identity | Low | Yes | user |
+| D5 | AOT pathname replacement | Retain the same-image target, stop on an unlinked running image | Start the replacement or use an OS copy tool | Low | Yes | user |
 
 ## Assumptions
 
 - **A1:** The precise overlapping fork in the historical CI jobs is unknown. CI logs show the kernel error and the failed executable paths, not descriptor ownership. Depends on it: none; the pipe-gated repro demonstrates the failure mechanism independently.
 - **A2:** The pinned Linux copy truncates the same destination inode, closes its writable descriptor, and can still leave it in a peer fork. The runtime is pinned at `mise.toml:1-6`, but its native implementation is outside the repository. Before implementing D1 or D2, verify the [pinned copy source](https://github.com/dart-lang/sdk/blob/3.13.7/runtime/bin/file_linux.cc#L468-L527) and [pinned fork and exec source](https://github.com/dart-lang/sdk/blob/3.13.7/runtime/bin/process_linux.cc#L372-L416), and record the pipe-gated kernel result and the red fixture regression under the pinned Linux SDK.
-- **A3:** On CI's Linux hosts, `/proc/self/exe` resolves to the running executable's inode even after replacement. This is a Linux runtime property, not repository code. Settle it before relying on the route by launching through that path from a replaced image locally; the compiled-wrapper test keeps the check in CI.
+- **A3:** A Linux shell can exec `/proc/self/exe` after its original image is unlinked. The pinned compiled Dart binary cannot reliably start that way: its AOT runtime [reopens the resolved pathname for an appended snapshot](https://github.com/dart-lang/sdk/blob/3.13.7/runtime/bin/main_impl.cc#L1189-L1204). The compiled replacement test disproved the original startup assumption. See [the Linux evidence](evidence/linux-regression.md) and D5.
 
 ## Carried constraints
 
 - **C1:** A Linux executable staging writer belongs only to its dedicated copy child. The installer waits for its exit before chmod and version check; parent close, close-on-exec, and rename of an inode with an inherited writer are insufficient. Kind: invariant. Destination: ADR 0046.
 - **C2:** A Linux fixture copy must create a fresh inode, wait for its copy child to exit, then rename the runnable file onto the requested path. Rewriting the old inode leaves any old writer attached to the returned file. Kind: invariant. Destination: doc comment: cli/test/update/fake_sw.dart copyFakeSw.
-- **C3:** Linux production copy launches `/proc/self/exe`, the running executable image, even if its installed pathname has been replaced. Kind: invariant. Destination: ADR 0046.
+- **C3:** Linux production copy launches only the running image through `/proc/self/exe`. If its pathname has been unlinked, fail without launching the replacement or placing anything. Kind: invariant. Destination: ADR 0046.
 
 ## Diagrams
 
@@ -122,6 +131,7 @@ flowchart LR
 | Component | Failure | Recovery | Retry safe? | Who finds out |
 |---|---|---|---|---|
 | Copy child | Pre-start `Unrepresentable`, failed start, copy, flush or exit | Translate the thrown refusal at the Linux copy call (`cli/lib/src/process/launch.dart:91-117,198-200`) with fixed text within the 4 KiB bound. All copy failures use `file_operation_failed` and best-effort stage cleanup (`cli/lib/src/commands/update.dart:102-114`; `cli/lib/src/update/sw_install.dart:333-335`). The generic launcher keeps its refusal behavior. | No retry in the command | Caller |
+| Running Linux installer | Its executable pathname is replaced and the old image is unlinked | Report `file_operation_failed`, clean the private stage, and never run the replacement, check the staged file, or place the build or notice | Caller can invoke the current `sw` explicitly | Caller |
 | Installer | Interrupted, or a concurrent install removes an old stage | The one-hour sweep is age-based and best effort, not a liveness check (`cli/lib/src/update/sw_install.dart:26,358-383`). The child writes only the private stage. A missing stage during the subsequent notice copy gives `file_operation_failed`; a missing executable at entry or a launch failure during the version check gives `sw_check_failed` (`cli/lib/src/update/place.dart:72-90`; `cli/lib/src/update/sw_install.dart:305-313`). After a successful check, a missing executable or notice during the two staged hash reads gives `file_operation_failed` before placement (`cli/lib/src/update/sw_install.dart:315-327`). | A new attempt has its own stage | Caller on failure or interruption |
 | Version check | Bad executable or wrong version/interface | Existing check and cleanup, no change to installed binary | No retry in the command | Caller |
 

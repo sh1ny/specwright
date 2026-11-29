@@ -53,3 +53,5 @@ CHANGES_APPLIED: no
 ## Owner decision
 
 **Item 139: “Fix it and start building”.** The owner closed the design gate at round 5 after the citation was extended to include both hash reads, and authorized apply without another design review. The reviewer’s verdict above remains as issued; pre-ship review still applies.
+
+During apply, the compiled replacement test showed that Dart 3.13.7 could not reopen its unlinked AOT image. The owner chose “Fail cleanly, keep the design”: amend the contract, retain the private same-image copy child, and proceed to pre-ship review once the fail-closed regression passes. This note does not change the reviewer's verdict.

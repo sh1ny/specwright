@@ -11,7 +11,7 @@ Linux refuses to execute an inode that still has a writable file descriptor. A p
 
 ## Decision
 
-On Linux, `sw update sw-install --build` runs only the executable copy in a dedicated child. The parent starts `/proc/self/exe` so the child runs the same executable image even if another installation has replaced its pathname. The copy child opens the writer, writes, flushes, closes it, and exits without starting another process. The parent must observe successful child exit before making the staged file executable or starting its version check.
+On Linux, `sw update sw-install --build` runs only the executable copy in a dedicated child. The sole launch target is `/proc/self/exe`, the running executable image, not another binary at its prior pathname. A compiled Dart executable needs a named image to load its appended snapshot. If the running image has been unlinked before or during the copy dispatch, return `file_operation_failed` and place nothing. Do not start the replacement. The copy child opens the writer, writes, flushes, closes it, and exits without starting another process. The parent waits for successful child exit before chmod or version checking.
 
 The parent owns the stage, notice, version check, placement, and cleanup. No shell, extra installed tool, retry, or public command is added. Other platforms and tagged downloads keep their existing paths.
 

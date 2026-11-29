@@ -2,14 +2,14 @@
 
 ## Test map
 
-No delta specifications. These regressions exercise the existing source-build install contract.
+Source-build regressions, including the amended `install-update` scenario.
 
 | Requirement | Scenario | Test file | Test name | State |
 |---|---|---|---|---|
 | install-update → A main install builds sw from the clone | Linux fixture replaces an inode that still has a writer | `cli/test/update/place_test.dart` | `replacement runs while a writer holds the old fixture` | red |
 | install-update → A main install builds sw from the clone | Copy child closes its writer, then exits | `cli/test/update/sw_install_test.dart` | `waits for a successful copy child exit before checking` | red |
 | install-update → A main install builds sw from the clone | Copy fails before placement | `cli/test/update/sw_install_test.dart` | `a failed copy child leaves the installation unchanged` | red |
-| install-update → A main install builds sw from the clone | Running CLI pathname is replaced before copy | `cli/test/update/sw_install_test.dart` | `uses the live sw image after its path is replaced` | red |
+| install-update → Linux source-build staging refuses a replaced installer | An install replaces the running sw before its copy child starts | `cli/test/update/sw_install_test.dart` | `the compiled installer refuses its replacement` | red |
 
 ## 1. Document executable copy ownership
 

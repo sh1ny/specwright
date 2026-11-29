@@ -9,6 +9,7 @@ The Linux ARM64 CLI jobs fail when the updater tries to execute a copied `sw` wh
 - Prepare updater test executables through the shared fixture helper so the writer cannot overlap a version check.
 - Fix the executable staging step for `sw update sw-install --build`. Keep the source binary, version check, notice placement, cleanup, and command interface unchanged.
 - Verify the writer lifecycle without sleeps or retries, and require the Linux ARM64 job to pass.
+- Stop without placing the build or notice if the running Linux installer is replaced before its copy can complete.
 
 ## Capabilities
 
@@ -18,7 +19,7 @@ None.
 
 ### Modified Capabilities
 
-None. The fix restores the existing source-build install behavior without changing any requirement.
+- `install-update`: report a source-build file operation failure if the running Linux installer has been replaced; never start the replacement to copy the build.
 
 ## Impact
 
