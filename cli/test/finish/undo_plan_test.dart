@@ -222,7 +222,7 @@ void main() {
 
   String git(String dir, List<String> args) => fixture.git(dir, args);
 
-  String _headOf(String repo, String branch) =>
+  String headOf(String repo, String branch) =>
       git(repo, ['rev-parse', 'refs/heads/$branch']);
 
   /// The `check preflight` step a Git plan for [repo] starts with.
@@ -2881,10 +2881,15 @@ void main() {
       /// environment. In-process state uses the parent environment even when
       /// direct planner commands receive `FinishContext.environment`.
       Future<void> gitlinkPlanThroughCli(String repo) async {
+        final packages = File('.dart_tool/package_config.json').absolute;
+        final entry = File('bin/sw.dart').absolute;
+        if (!packages.existsSync() || !entry.existsSync()) {
+          fail('Run undo_plan_test.dart from cli/ after `mise run deps`.');
+        }
         final args = [
-          '--packages=${File('.dart_tool/package_config.json').absolute.path}',
+          '--packages=${packages.path}',
           '-DSW_VERSION=$buildVersion',
-          File('bin/sw.dart').absolute.path,
+          entry.path,
           'finish',
           'undo-archive-plan',
           '--change',
@@ -3623,7 +3628,7 @@ void main() {
             'update-index',
             '--add',
             '--cacheinfo',
-            '160000,${_headOf(repo, 'feat/x')},$sub',
+            '160000,${headOf(repo, 'feat/x')},$sub',
           ]);
           git(repo, ['commit', '-q', '-m', 'chore: a submodule in the member']);
           expect(
@@ -3657,7 +3662,7 @@ void main() {
       test('a resume emits one attribute guard per member right before the '
           'checkout', () async {
         final repo = attrRepo('tasks.md text\n', bulk: true);
-        final a = _headOf(repo, 'feat/x');
+        final a = headOf(repo, 'feat/x');
         final doc = await ok(repo, branch: 'feat/x');
         final steps = argvsOf(doc['steps']);
         final top = topOf(repo);
@@ -4348,7 +4353,7 @@ void main() {
               'check',
               'tip',
               'refs/heads/feat/x',
-              _headOf(repo, 'feat/x'),
+              headOf(repo, 'feat/x'),
             ]),
             ['jj', 'new', 'feat/x'],
           ]),
