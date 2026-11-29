@@ -142,6 +142,21 @@ class ReviewSkill(unittest.TestCase):
         self.assertRegex(preship, r"(?is)record.{0,100}only the file allocated for that invocation")
         self.assertRegex(reviewer, r"(?is)named findings file.{0,200}matches the schema")
 
+    def test_antigravity_roadmap_review_uses_pinned_diff_without_a_change_bundle(self):
+        preship = self.section("pre-ship review")
+        self.assertRegex(preship, r"(?is)specwright-roadmap.{0,160}`scope: roadmap`.{0,100}omit.{0,50}artifacts")
+        self.assertRegex(preship, r"(?is)`scope: change`.{0,100}preflight `artifacts`")
+        reviewer = read(ROOT / "agents" / "agy" / "specwright-reviewer.md")
+        self.assertRegex(reviewer, r"(?is)pre-ship review.{0,400}git diff[^`]+<base>\.\.\.<head>")
+        self.assertRegex(reviewer, r"(?is)`scope: roadmap`.{0,100}do not require.{0,40}change artifacts")
+        self.assertRegex(reviewer, r"(?is)`scope: change`.{0,700}required artifact.{0,100}without writing")
+
+    def test_shared_brief_names_the_native_report_as_the_only_write(self):
+        brief = sections(read(REVIEW.parent / "references" / "brief.md"))
+        self.assertRegex(brief["input"], r"(?is)native reviewer's only permitted filesystem write.{0,60}findings file")
+        self.assertRegex(brief["input"], r"(?is)CLI reviewers never write files")
+        self.assertRegex(brief["output"], r"(?is)native reviewer.{0,80}write.{0,80}named findings file")
+
     def test_design_reviews_use_routes_and_record(self):
         design = self.section("design review")
         self.assertTrue(positions(sub("select"), design) or "select" in design)

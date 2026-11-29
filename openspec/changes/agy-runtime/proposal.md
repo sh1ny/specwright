@@ -64,6 +64,7 @@ Specwright 0.42.0 supports Antigravity as an OpenSpec host. Install its native a
 
 - Apply in Antigravity delegates only to native Specwright implementers. If it cannot spawn the full implementer by name, it applies the change inline (#264).
 - `sw review preflight` returns the resolved code and planning-store base commits in `bases`. The native Antigravity reviewer uses those commits for its diffs, and the review record keeps them (#264).
+- Preflight, isolated CLI reviews and Antigravity's native pre-ship reviews use Git's `--no-textconv`. Configured text converters do not affect their diffs or the preflight byte count (#264).
 
 ### Fixed
 

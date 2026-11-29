@@ -41,7 +41,7 @@ flowchart LR
 | Start a change | [`specwright-branch`](skills/specwright-branch/SKILL.md) | Clean `main` check, then `<prefix>/<change-name>` branch |
 | proposal → specs → design → review → tasks | [`schemas/specwright`](schemas/specwright/schema.yaml) | Artifacts with architecture triage and a review gate |
 | Apply | [`specwright-commit`](skills/specwright-commit/SKILL.md) and the [implementer agents](#agents) | The orchestrator verifies delegated work and commits each task or group. In Antigravity it uses the loaded agent catalog and waits for each worker's result. |
-| Pre-ship review | [`specwright-review`](skills/specwright-review/SKILL.md) | Ship and local merge wait for a pass. Antigravity's native fallback reviews the commits captured at preflight and writes a fresh report for each run. |
+| Pre-ship review | [`specwright-review`](skills/specwright-review/SKILL.md) | Ship and local merge wait for a pass. Antigravity's native fallback reviews pinned Git commits and writes a fresh report. It needs no change bundle for roadmap branches. |
 | PR | [`specwright-pr`](skills/specwright-pr/SKILL.md) | Ship, address feedback, watch CI (`finish: pr`) |
 | Archive | [`specwright-finish`](skills/specwright-finish/SKILL.md) | Archive commit, then local `--no-ff` merge or push to the PR |
 | Release (opt-in) | [`specwright-release`](skills/specwright-release/SKILL.md) | Version bump as the last task, tag and GitHub release after merge |
