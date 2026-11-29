@@ -686,6 +686,11 @@ void main() {
       final r = await run();
       expect(r.code, 0);
       expect((r.json['head']! as Map)['pr.settle'], 300);
+      final invalid = r.json['invalid']! as List;
+      expect(invalid, hasLength(1));
+      expect((invalid[0] as Map)['side'], 'head');
+      expect((invalid[0] as Map)['key'], 'pr.settle');
+      expect((invalid[0] as Map)['value'], startsWith('5s must be'));
     });
 
     test(
