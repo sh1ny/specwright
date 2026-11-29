@@ -23,7 +23,7 @@ Specwright SHALL ship `specwright-implementer-light` for Claude Code, OMP and An
 With the cheap tier on, apply SHALL send every LIGHT group to `specwright-implementer-light`, including small groups. FULL changes SHALL use `specwright-implementer` under the existing rule. If the light implementer is unavailable, apply SHALL use the full implementer and say so once. The orchestrator SHALL verify and commit either way. In Antigravity, these rules apply only when its native full implementer is available; otherwise apply works inline.
 
 #### Scenario: LIGHT change with the tier on
-- **WHEN** `cheap_tier.enabled` is `true` and the change's design has `TIER: LIGHT`
+- **WHEN** `cheap_tier.enabled` is `true`, the change's design has `TIER: LIGHT`, and `specwright-implementer-light` is available (in Antigravity, both native implementers are available)
 - **THEN** every group, a one-edit group included, goes to `specwright-implementer-light`, and the orchestrator re-runs each task's verification before it commits
 
 #### Scenario: FULL change with the tier on
