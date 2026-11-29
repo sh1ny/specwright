@@ -49,7 +49,7 @@ TIER: FULL
 
 ### D4: Reuse the in-harness fallback review contract
 
-- **Choice:** Give the native reviewer read tools, `write_to_file` for its single named report, and `run_command` for read-only Git and OpenSpec commands. File and command restrictions are instructions; the reviewer inherits Antigravity's permissions. It is not the isolated CLI route in #265.
+- **Choice:** Give the native reviewer read tools, `write_to_file` for its single named report, and `run_command` for read-only Git and OpenSpec commands. File and command restrictions are instructions; the reviewer inherits Antigravity's permissions. The fallback is not an isolated CLI review.
 - **Rejected:** Remove the command tool and make the orchestrator gather named-branch Git and OpenSpec data. That adds a new fallback data path and changes the existing request contract.
 - **Reversal cost:** medium
 - **Important:** yes; sets the reviewer tool and permission boundary.
@@ -67,7 +67,7 @@ TIER: FULL
 
 | # | Decision | Choice | Rejected | Reversal cost | Important | Chosen by |
 |---|---|---|---|---|---|---|
-| S1 | Scope | Antigravity harness now, reviewer CLI in #265 | Ship both together | medium | yes | user |
+| S1 | Scope | Antigravity host support | Wrap Antigravity as a reviewer CLI | medium | yes | user |
 | S2 | Apply scope | Antigravity-only native delegation now | Wait for or bring in all of #208 | low | yes | user |
 | D1 | Targets | Native project and user paths | Use Codex as a substitute | low | yes | user |
 | D2 | Full implementer | Pro; Flash for light | Inherit full model | low | yes | user |
@@ -84,7 +84,7 @@ TIER: FULL
 
 ## Carried constraints
 
-- **C1:** `agy` is a runtime, not an accepted reviewer CLI in this change. Kind: deliberate gap. Destination: spec: specs/review-routes/spec.md → Requirement: Antigravity can select a reviewer as the host.
+- **C1:** `agy` names the host and is not accepted in `review.order`. Kind: deliberate gap. Destination: spec: specs/review-routes/spec.md → Requirement: Antigravity can select a reviewer as the host.
 - **C2:** Antigravity apply delegates by native agent name only; a foreign definition never makes an implementer available. Kind: invariant. Destination: spec: specs/agent-delegation/spec.md → Requirement: Antigravity apply delegates only to native subagents.
 - **C3:** The fallback reviewer is limited by instructions and the host's permissions, not CLI-route isolation. Kind: invariant. Destination: spec: specs/review-routes/spec.md → Requirement: The native Antigravity reviewer follows the fallback output contract.
 - **C4:** Keep one stable project skill copy for both Antigravity and Codex; Antigravity prefers it to a user copy of the same name. Kind: invariant. Destination: spec: specs/install-update/spec.md → Requirement: Antigravity users can install skills and agents in either scope.
@@ -164,8 +164,8 @@ sequenceDiagram
 | Mechanism | Built? | Why | Evidence that would change the call |
 |---|---|---|---|
 | Separate Antigravity installer | No | The kind-qualified installer copies native definitions and preserves model overrides already | The existing update interface cannot accept a required native target |
-| Runtime detection or binary version probe | No | The caller supplies the harness name; there is no Antigravity CLI process to validate in reviewer selection | A new feature launches `agy` itself (#265) |
-| Additional fallback sandbox | No | The owner approved the existing in-harness contract; the new isolated route has its own scope in #265 | A separate review design with a supported permission boundary |
+| Runtime detection or binary version probe | No | The caller names the host. Reviewer selection does not launch Antigravity | The host can no longer supply its runtime name |
+| Additional fallback sandbox | No | The fallback uses inherited Antigravity permissions. An isolated Antigravity reviewer CLI is not planned | Antigravity exposes a supported native permission boundary |
 
 ## Verification
 

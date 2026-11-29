@@ -8,7 +8,7 @@ Antigravity can already find the skills installed for Codex, but Specwright does
 
 - Offer Antigravity's project and user directories for skills and agents. Document which skills directory Codex shares, which copy Antigravity loads when both exist, and how to install OpenSpec's own files with `openspec init --tools antigravity`.
 - Ship Antigravity definitions for `specwright-implementer`, `specwright-implementer-light` and `specwright-reviewer`. Use the same implementer instructions and tools in both tiers.
-- Accept `agy` as a `sw review select --runtime` value. Antigravity uses the existing reviewer routes or its own `specwright-reviewer` fallback. The Antigravity CLI reviewer route, including its isolation and model settings, belongs to `reviewer-settings` (#265).
+- Accept `agy` as a `sw review select --runtime` value. Antigravity uses the existing reviewer routes or its native `specwright-reviewer` fallback. `review.order` does not accept `agy`.
 - In Antigravity, delegate only to a Specwright implementer that Antigravity can spawn by name. The rest of #208 belongs to `agent-defaults`.
 
 ## Capabilities
@@ -35,13 +35,13 @@ The worktree was already on `feat/agy-runtime`, so the standard branch gate refu
 DECISION_MAKING: important
 - **Source:** setting
 
-### S1: Support Antigravity as a harness first
+### S1: Support Antigravity as a harness
 
-- **Choice:** Implement #264 in M9 change 4; leave the Antigravity CLI reviewer route to #265 in `reviewer-settings`.
-- **Rejected:** Ship both together. The CLI reviewer route adds a separate permission and process contract.
+- **Choice:** Support Antigravity as a host (#264). An isolated Antigravity reviewer CLI is not planned.
+- **Rejected:** Wrap the Antigravity CLI as a reviewer. Antigravity does not support third-party headless wrappers on consumer plans.
 - **Reversal cost:** medium
-- **Important:** yes; sets the contract for both changes.
-- **Chosen by:** user
+- **Important:** yes; sets the scope of Antigravity support.
+- **Chosen by:** user, item 150.
 
 ### S2: Make Antigravity apply independent of `agent-defaults`
 
@@ -58,7 +58,7 @@ Specwright 0.42.0 supports Antigravity as an OpenSpec host. Install its native a
 ### Added
 
 - Project and user install targets for Antigravity CLI 1.5.19 or newer, with Pro implementer and reviewer agents and a Flash implementer for the cheap tier (#264).
-- `sw review select --runtime agy` selects an existing reviewer CLI or Antigravity's native reviewer. It does not add an Antigravity CLI route (#264).
+- `sw review select --runtime agy` identifies Antigravity as the host and selects an existing reviewer CLI or the native fallback (#264).
 
 ### Changed
 

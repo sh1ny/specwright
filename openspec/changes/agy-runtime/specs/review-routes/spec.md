@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Antigravity can select a reviewer as the host
-`sw review select --runtime agy` SHALL use the existing selection rules without probing `agy`. `review.order` SHALL reject `agy` until the CLI route ships. When selection returns `subagent`, Antigravity SHALL use its native `specwright-reviewer` by name. Specwright SHALL ship that definition with `model: pro`; neither selection nor update resets an installed model override.
+`sw review select --runtime agy` SHALL use the existing selection rules without probing `agy`. `agy` names the host, not a reviewer CLI; `review.order` SHALL reject it. When selection returns `subagent`, Antigravity SHALL use its native `specwright-reviewer` by name. Specwright SHALL ship that definition with `model: pro`; neither selection nor update resets an installed model override.
 
 #### Scenario: An existing reviewer CLI is available
 - **WHEN** `sw review select --runtime agy` runs with an available configured reviewer CLI
