@@ -405,70 +405,121 @@ void main() {
           reason: '${compiled.stdout}${compiled.stderr}',
         );
         final marker = '${work.path}/replacement-ran';
+        final later = copyFakeSw(installer, work.path, 'later (deleted)');
 
-        Future<(int, Map<String, Object?>)> runInstaller({
-          required bool replace,
+        void replaceInstaller(String path) {
+          final replacement = copyFakeSw(fake, work.path, 'replacement');
+          copyFakeSw(fake, work.path, '${p.basename(path)} (deleted)');
+          File(replacement).renameSync(path);
+        }
+
+        Future<(int, Map<String, Object?>)> runInstaller(
+          String path, {
+          bool replaceBeforeCopy = false,
+          bool replaceDuringCopy = false,
         }) async {
-          final process = await Process.start(
-            installer,
-            [
-              'update',
-              '--code',
-              work.path,
-              '--download',
-              tree(),
-              '--build',
-              source,
-              'sw-install',
-            ],
-            environment: {
-              'SPECWRIGHT_HOME': home,
-              'FAKE_SW_COPY_MARKER': marker,
-            },
-            workingDirectory: work.path,
-          );
-          final diagnostics = process.stderr.drain<void>();
-          final stdout = StreamIterator(
-            process.stdout
-                .transform(utf8.decoder)
-                .transform(const LineSplitter()),
-          );
+          final gate = replaceDuringCopy
+              ? await ServerSocket.bind(InternetAddress.loopbackIPv4, 0)
+              : null;
+          final connection = gate == null ? null : StreamIterator<Socket>(gate);
+          Socket? child;
+          StreamIterator<String>? ready;
+          Process? started;
+          StreamIterator<String>? output;
+          Future<void>? diagnostics;
           try {
+            final process = started = await Process.start(
+              path,
+              [
+                'update',
+                '--code',
+                work.path,
+                '--download',
+                tree(),
+                '--build',
+                source,
+                'sw-install',
+              ],
+              environment: {
+                'SPECWRIGHT_HOME': home,
+                'FAKE_SW_COPY_MARKER': marker,
+                if (gate != null) 'FAKE_SW_IMAGE_GATE': '${gate.port}',
+              },
+              workingDirectory: work.path,
+            );
+            diagnostics = process.stderr.drain<void>();
+            final stdout = output = StreamIterator(
+              process.stdout
+                  .transform(utf8.decoder)
+                  .transform(const LineSplitter()),
+            );
             expect(await stdout.moveNext().timeout(fakeSwGuard), isTrue);
             expect(stdout.current, 'ready');
-            if (replace) {
-              final replacement = copyFakeSw(fake, work.path, 'replacement');
-              copyFakeSw(fake, work.path, 'installer (deleted) (deleted)');
-              File(replacement).renameSync(installer);
-            }
+            if (replaceBeforeCopy) replaceInstaller(path);
             await process.stdin.close();
+            if (connection != null) {
+              Future<T> beforeExit<T>(Future<T> event) => Future.any([
+                event,
+                process.exitCode.then<T>(
+                  (code) => fail(
+                    'installer exited before its copy child was ready: $code',
+                  ),
+                ),
+              ]).timeout(fakeSwGuard);
+              expect(await beforeExit(connection.moveNext()), isTrue);
+              final peer = child = connection.current;
+              final status = ready = StreamIterator(
+                utf8.decoder.bind(peer).transform(const LineSplitter()),
+              );
+              expect(await beforeExit(status.moveNext()), isTrue);
+              expect(status.current, 'ready');
+              replaceInstaller(path);
+              peer.add([1]);
+              await peer.flush();
+            }
             expect(await stdout.moveNext().timeout(fakeSwGuard), isTrue);
             final doc = jsonDecode(stdout.current) as Map<String, Object?>;
             return (await reapFakeSw(process), doc);
           } finally {
-            try {
-              await process.stdin.close();
-            } finally {
-              await stdout.cancel();
-              await reapFakeSw(process);
-              await diagnostics;
+            child?.destroy();
+            await ready?.cancel();
+            await connection?.cancel();
+            await gate?.close();
+            final process = started;
+            if (process != null) {
+              try {
+                await process.stdin.close();
+              } finally {
+                await output?.cancel();
+                await reapFakeSw(process);
+                await diagnostics;
+              }
             }
           }
         }
 
-        final (success, installed) = await runInstaller(replace: false);
+        final (success, installed) = await runInstaller(installer);
         expect(success, 0, reason: '$installed');
         expect(installed['action'], 'installed');
         expect(fileSha('${bin()}/$_exe'), fileSha(source));
 
         seedInstall();
-        final (code, stop) = await runInstaller(replace: true);
-        expect(code, 1, reason: '$stop');
-        expect(stop['error'], 'file_operation_failed');
-        expect(stop['message'], contains('running sw executable was replaced'));
-        expect(File(marker).existsSync(), isFalse);
-        expectPreviousInstall();
-        expectNoStages();
+        for (final (path, duringCopy) in [(installer, false), (later, true)]) {
+          final (code, stop) = await runInstaller(
+            path,
+            replaceBeforeCopy: !duringCopy,
+            replaceDuringCopy: duringCopy,
+          );
+          expect(code, 1, reason: '$stop');
+          expect(stop['error'], 'file_operation_failed');
+          expect(
+            stop['message'],
+            contains('running sw executable was replaced'),
+          );
+          expect(File(marker).existsSync(), isFalse);
+          expectPreviousInstall();
+          expectNoStages();
+        }
       },
       skip: !Platform.isLinux,
       timeout: const Timeout(Duration(minutes: 5)),

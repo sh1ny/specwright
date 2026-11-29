@@ -41,35 +41,42 @@ final _statx = _libc.providesSymbol('statx')
         int Function(int, Pointer<Utf8>, int, int, Pointer<Uint8>)
       >('statx')
     : null;
+final _errnoLocation = _libc
+    .lookupFunction<Pointer<Int32> Function(), Pointer<Int32> Function()>(
+      '__errno_location',
+    );
 
 /// Whether two Linux paths resolve to the same inode, following links.
+/// False also means the second path disappeared; null means indeterminate.
 /// Call only on Linux; statx(2) is not available on macOS.
-bool sameLinuxInode(String first, String second) {
+bool? sameLinuxInode(String first, String second) {
   final statx = _statx;
-  if (statx == null) return false;
+  if (statx == null) return null;
   // Linux's fixed 256-byte statx ABI: mask at 0x00, inode at 0x20, and
   // filesystem device major/minor at 0x88/0x8c (linux/stat.h).
   const wantInode = 0x100;
   final data = calloc<Uint8>(256);
-  bool stat(String path) {
+  bool? stat(String path) {
     final name = path.toNativeUtf8();
     try {
-      return statx(atFdcwd, name, 0, wantInode, data) == 0 &&
-          (data.cast<Uint32>().value & wantInode) != 0;
+      if (statx(atFdcwd, name, 0, wantInode, data) != 0) {
+        final errno = _errnoLocation().value;
+        return errno == 2 || errno == 20 ? false : null; // ENOENT, ENOTDIR
+      }
+      return (data.cast<Uint32>().value & wantInode) != 0 ? true : null;
     } finally {
       malloc.free(name);
     }
   }
 
   try {
-    if (!stat(first)) return false;
+    if (stat(first) != true) return null;
     final inode = (data + 0x20).cast<Uint64>();
     final device = (data + 0x88).cast<Uint32>();
     final (ino, major, minor) = (inode.value, device[0], device[1]);
-    return stat(second) &&
-        inode.value == ino &&
-        device[0] == major &&
-        device[1] == minor;
+    final found = stat(second);
+    if (found != true) return found;
+    return inode.value == ino && device[0] == major && device[1] == minor;
   } finally {
     calloc.free(data);
   }

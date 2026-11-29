@@ -62,7 +62,14 @@ void _requireNamedRunningImage() {
   // Linux adds this marker after an unlink. Dart's AOT startup reopens that
   // resolved pathname for the appended snapshot; never use a replacement.
   final path = Link(_runningImage).targetSync();
-  if (path.endsWith(' (deleted)') && !sameLinuxInode(_runningImage, path)) {
+  if (!path.endsWith(' (deleted)')) return;
+  final same = sameLinuxInode(_runningImage, path);
+  if (same == null) {
+    throw const FileSystemException(
+      'could not verify the identity of the running sw executable',
+    );
+  }
+  if (!same) {
     throw const FileSystemException(
       'the running sw executable was replaced or removed; use the current sw',
     );
