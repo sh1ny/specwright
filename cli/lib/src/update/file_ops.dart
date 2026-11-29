@@ -4,7 +4,6 @@ import 'dart:typed_data';
 
 import '../native/libc.dart' show sameLinuxInode;
 import '../process/bounded_run.dart' show ProcessStarter;
-import '../process/command_line.dart' show Unrepresentable;
 import '../process/launch.dart';
 import 'exclusive_mkdir.dart';
 
