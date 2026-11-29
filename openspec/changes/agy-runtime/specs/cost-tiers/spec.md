@@ -31,9 +31,9 @@ With the cheap tier on, apply SHALL send every LIGHT group to `specwright-implem
 - **THEN** each delegated group goes to `specwright-implementer`
 
 #### Scenario: Light implementer not installed
-- **WHEN** the cheap tier is on, the change is LIGHT, and the harness has no `specwright-implementer-light` agent
+- **WHEN** the cheap tier is on, the change is LIGHT, and the harness has `specwright-implementer` but not `specwright-implementer-light`
 - **THEN** the groups go to `specwright-implementer`, and the report says once that the light implementer was not available
 
 #### Scenario: Full Antigravity implementer not installed
-- **WHEN** apply runs in Antigravity for a LIGHT change with the cheap tier on and only the light implementer is available
-- **THEN** apply works inline without dispatching the light implementer
+- **WHEN** apply runs in Antigravity for a LIGHT change with the cheap tier on and the native full implementer is unavailable, whether or not the light implementer is available
+- **THEN** apply works inline without dispatching an implementer
