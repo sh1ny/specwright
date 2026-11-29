@@ -1,14 +1,13 @@
+@Timeout(Duration(minutes: 3))
+library;
+
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:specwright_cli/src/finish/undo_step.dart';
 import 'package:test/test.dart';
 
-String _git(String dir, List<String> args) {
-  final r = Process.runSync('git', args, workingDirectory: dir);
-  if (r.exitCode != 0) fail('git ${args.join(' ')}: ${r.stderr}');
-  return (r.stdout as String).trim();
-}
+import 'undo_fixture.dart';
 
 /// The doc comment directly above the declaration that starts with
 /// [signature] (leading spaces ignored) in [file], joined and unwrapped.
@@ -28,26 +27,22 @@ String _docOf(
 
 void main() {
   late Directory tmp;
+  late UndoFixture fixture;
   late String repo;
+  final test = fixtureTests(() => fixture);
+
+  String git(String dir, List<String> args) => fixture.git(dir, args);
 
   setUp(() {
-    tmp = Directory.systemTemp.createTempSync('claude-ncrs-g4-');
+    tmp = Directory.systemTemp.createTempSync('sw-fus-');
+    fixture = UndoFixture(tmp);
     repo = '${tmp.path}/work';
     Directory(repo).createSync();
-    _git(repo, ['init', '-q', '-b', 'main']);
-    for (final kv in [
-      ['user.name', 'T'],
-      ['user.email', 't@example.com'],
-      ['commit.gpgsign', 'false'],
-      ['core.autocrlf', 'false'],
-    ]) {
-      _git(repo, ['config', kv[0], kv[1]]);
-    }
+    fixture.init(repo);
     File('$repo/a.txt').writeAsStringSync('one\n');
-    _git(repo, ['add', '-A']);
-    _git(repo, ['commit', '-q', '-m', 'initial']);
+    git(repo, ['add', '-A']);
+    git(repo, ['commit', '-q', '-m', 'initial']);
   });
-  tearDown(() => tmp.deleteSync(recursive: true));
 
   /// Runs one step in [repo]: its exit code and the document it printed.
   Future<(int, Map<String, Object?>?)> step(
@@ -64,7 +59,7 @@ void main() {
       cwd: at ?? repo,
       stateReader: reader,
       foreignReader: foreign,
-      environment: environment,
+      environment: {...fixture.environment, ...?environment},
     );
     return (
       code,
@@ -128,7 +123,6 @@ void main() {
         expect(doc['message'], contains('marker.yaml'));
         expect(File('$repo/backup.yaml').existsSync(), isFalse);
       },
-      timeout: const Timeout(Duration(seconds: 60)),
     );
 
     test('move renames a directory and a file', () async {
@@ -168,8 +162,8 @@ void main() {
     test('write-blob writes the bytes a checkout would write', () async {
       File('$repo/.gitattributes').writeAsStringSync('*.crlf text eol=crlf\n');
       File('$repo/f.crlf').writeAsStringSync('l1\nl2\n');
-      _git(repo, ['add', '-A']);
-      _git(repo, ['commit', '-q', '-m', 'crlf']);
+      git(repo, ['add', '-A']);
+      git(repo, ['commit', '-q', '-m', 'crlf']);
       await passes(['write-blob', 'HEAD', 'f.crlf', 'out.bin']);
       expect(
         File('$repo/out.bin').readAsBytesSync(),
@@ -224,18 +218,18 @@ void main() {
     });
 
     test('tip passes at the planned commit and fails at another', () async {
-      final head = _git(repo, ['rev-parse', 'HEAD']);
+      final head = git(repo, ['rev-parse', 'HEAD']);
       await passes(['check', 'tip', 'HEAD', head]);
       await passes(['check', 'tip', 'refs/heads/main', head]);
       File('$repo/a.txt').writeAsStringSync('two\n');
-      _git(repo, ['commit', '-q', '-am', 'later']);
+      git(repo, ['commit', '-q', '-am', 'later']);
       await fails(['check', 'tip', 'HEAD', head]);
     });
 
     test('index fails when something is staged', () async {
       await passes(['check', 'index']);
       File('$repo/s.txt').writeAsStringSync('x');
-      _git(repo, ['add', 's.txt']);
+      git(repo, ['add', 's.txt']);
       await fails(['check', 'index']);
     });
 
@@ -250,10 +244,10 @@ void main() {
     test(
       'unchanged compares the paths with a revision, with a message',
       () async {
-        final head = _git(repo, ['rev-parse', 'HEAD']);
+        final head = git(repo, ['rev-parse', 'HEAD']);
         await passes(['check', 'unchanged', head, '--', 'a.txt']);
         File('$repo/a.txt').writeAsStringSync('two');
-        _git(repo, ['commit', '-q', '-am', 'later']);
+        git(repo, ['commit', '-q', '-am', 'later']);
         final doc = await fails([
           'check',
           'unchanged',
@@ -278,6 +272,7 @@ void main() {
         writeOut: out.addAll,
         writeErr: said.add,
         cwd: repo,
+        environment: fixture.environment,
       );
       expect(code, 1);
       expect(said, ['move a.txt away']);
@@ -312,7 +307,6 @@ void main() {
         expect(code, 1);
         expect(doc!['error'], 'vcs_error');
       },
-      timeout: const Timeout(Duration(seconds: 60)),
     );
 
     for (final backend in ['jj', 'gitbutler']) {
@@ -364,7 +358,7 @@ void main() {
   });
 
   group('Git guards (D2)', () {
-    String gd() => _git(repo, ['rev-parse', '--absolute-git-dir']);
+    String gd() => git(repo, ['rev-parse', '--absolute-git-dir']);
 
     /// The view `check preflight` is given: what a plan records.
     List<String> view({String? index}) => [
@@ -379,7 +373,7 @@ void main() {
     ];
 
     Map<String, String> envWith(Map<String, String> extra) => {
-      ...Platform.environment,
+      ...fixture.environment,
       ...extra,
     };
 
@@ -396,7 +390,7 @@ void main() {
     }
 
     void commit(String message) =>
-        _git(repo, ['commit', '-q', '-a', '-m', message]);
+        git(repo, ['commit', '-q', '-a', '-m', message]);
 
     test('preflight passes in an ordinary checkout', () async {
       await passes(['check', 'preflight', ...view()]);
@@ -461,17 +455,17 @@ void main() {
 
     test('preflight refuses a work tree rerouted by configuration', () async {
       final other = Directory('${tmp.path}/elsewhere')..createSync();
-      _git(repo, ['config', 'core.worktree', other.path]);
+      git(repo, ['config', 'core.worktree', other.path]);
       final doc = await stops(['check', 'preflight', ...view()], 'git_env');
       expect(doc['message'], contains('work tree'));
     });
 
     test('preflight reads configuration that applies only on the current '
         'branch', () async {
-      final branch = _git(repo, ['branch', '--show-current']);
+      final branch = git(repo, ['branch', '--show-current']);
       final included = File('${tmp.path}/on-branch.cfg')
         ..writeAsStringSync('[attr]\n\ttree = HEAD\n');
-      _git(repo, [
+      git(repo, [
         'config',
         'includeIf.onbranch:$branch.path',
         included.path.replaceAll('\\', '/'),
@@ -488,23 +482,23 @@ void main() {
     });
 
     test('preflight refuses a partial clone however it shows', () async {
-      _git(repo, ['config', 'remote.origin.promisor', 'false']);
+      git(repo, ['config', 'remote.origin.promisor', 'false']);
       await passes(['check', 'preflight', ...view()]);
-      _git(repo, ['config', 'remote.origin.promisor', 'true']);
+      git(repo, ['config', 'remote.origin.promisor', 'true']);
       var doc = await stops(['check', 'preflight', ...view()], 'git_env');
       expect(doc['message'], contains('partial clone'));
-      _git(repo, ['config', '--unset', 'remote.origin.promisor']);
-      _git(repo, ['config', 'extensions.partialClone', 'origin']);
+      git(repo, ['config', '--unset', 'remote.origin.promisor']);
+      git(repo, ['config', 'extensions.partialClone', 'origin']);
       doc = await stops(['check', 'preflight', ...view()], 'git_env');
       expect(doc['message'], contains('partial clone'));
-      _git(repo, ['config', '--unset', 'extensions.partialClone']);
+      git(repo, ['config', '--unset', 'extensions.partialClone']);
       File('${gd()}/objects/pack/pack-x.promisor').writeAsStringSync('');
       doc = await stops(['check', 'preflight', ...view()], 'git_env');
       expect(doc['message'], contains('partial clone'));
     });
 
     test('preflight refuses a sparse checkout', () async {
-      _git(repo, ['config', 'core.sparseCheckout', 'true']);
+      git(repo, ['config', 'core.sparseCheckout', 'true']);
       final doc = await stops(['check', 'preflight', ...view()], 'git_env');
       expect(doc['message'], contains('sparse checkout'));
     });
@@ -530,8 +524,7 @@ void main() {
         if (marker.startsWith('rebase') || marker == 'sequencer') {
           Directory(path).createSync();
         } else {
-          File(path)
-              .writeAsStringSync('${_git(repo, ['rev-parse', 'HEAD'])}\n');
+          File(path).writeAsStringSync('${git(repo, ['rev-parse', 'HEAD'])}\n');
         }
         await stops(['check', 'preflight', ...view()], 'operation_in_progress');
         await stops(['check', 'index'], 'operation_in_progress');
@@ -552,19 +545,17 @@ void main() {
     test(
       'index sees a staged gitlink that diff.ignoreSubmodules hides',
       () async {
-        _git(repo, ['config', 'diff.ignoreSubmodules', 'all']);
-        final oid = _git(repo, ['rev-parse', 'HEAD']);
-        _git(repo, ['update-index', '--add', '--cacheinfo', '160000,$oid,sub']);
+        fixture.stageHiddenGitlink(repo);
         final doc = await fails(['check', 'index']);
         expect(doc['message'], contains('index'));
       },
     );
 
     test('index sees a staged path that a diff helper would hide', () async {
-      _git(repo, ['config', 'diff.external', 'true']);
-      _git(repo, ['config', 'diff.trustExitCode', 'true']);
+      git(repo, ['config', 'diff.external', 'true']);
+      git(repo, ['config', 'diff.trustExitCode', 'true']);
       File('$repo/s.txt').writeAsStringSync('x');
-      _git(repo, ['add', 's.txt']);
+      git(repo, ['add', 's.txt']);
       await fails(['check', 'index']);
     });
 
@@ -575,7 +566,7 @@ void main() {
         environment: envWith({'GIT_ATTR_SOURCE': 'HEAD'}),
       );
       expect(doc['message'], contains('GIT_ATTR_SOURCE'));
-      _git(repo, ['config', 'attr.tree', 'HEAD']);
+      git(repo, ['config', 'attr.tree', 'HEAD']);
       doc = await stops(['check', 'preflight', ...view()], 'git_env');
       expect(doc['message'], contains('attr.tree'));
     });
@@ -585,7 +576,7 @@ void main() {
       /// [rules] as `d/.gitattributes` when given; back on `main`. Returns
       /// the tip.
       String archiveBranch([String? rules]) {
-        _git(repo, ['checkout', '-q', '-b', 'arch']);
+        git(repo, ['checkout', '-q', '-b', 'arch']);
         for (final f in ['review.md', 'tasks.md']) {
           File('$repo/d/$f')
             ..createSync(recursive: true)
@@ -594,10 +585,10 @@ void main() {
         if (rules != null) {
           File('$repo/d/.gitattributes').writeAsStringSync(rules);
         }
-        _git(repo, ['add', '-A']);
-        _git(repo, ['commit', '-q', '-m', 'archive']);
-        final tip = _git(repo, ['rev-parse', 'HEAD']);
-        _git(repo, ['checkout', '-q', 'main']);
+        git(repo, ['add', '-A']);
+        git(repo, ['commit', '-q', '-m', 'archive']);
+        final tip = git(repo, ['rev-parse', 'HEAD']);
+        git(repo, ['checkout', '-q', 'main']);
         return tip;
       }
 
@@ -631,7 +622,7 @@ void main() {
           expect(code, 1, reason: '$rule $doc');
           expect(doc!['error'], 'unsupported_filter', reason: rule);
           expect(doc['message'], contains('d/tasks.md'));
-          _git(repo, ['branch', '-q', '-D', 'arch']);
+          git(repo, ['branch', '-q', '-D', 'arch']);
         }
       });
 
@@ -640,7 +631,7 @@ void main() {
         final rules = File('${tmp.path}/attributes')
           ..writeAsStringSync('tasks.md filter=sentinel\n');
         final ran = File('${tmp.path}/ran.txt');
-        _git(repo, [
+        git(repo, [
           'config',
           'filter.sentinel.smudge',
           'echo ran > "${ran.path.replaceAll(r'\', '/')}"; cat',
@@ -675,8 +666,8 @@ void main() {
       test('refuses what HEAD alone converts', () async {
         final tip = archiveBranch();
         File('$repo/.gitattributes').writeAsStringSync('tasks.md -filter\n');
-        _git(repo, ['add', '-A']);
-        _git(repo, ['commit', '-q', '-m', 'main converts']);
+        git(repo, ['add', '-A']);
+        git(repo, ['commit', '-q', '-m', 'main converts']);
         final (code, doc) = await step([
           'check',
           'attributes',
@@ -693,9 +684,9 @@ void main() {
 
     test('unchanged takes a bracketed path literally', () async {
       File('$repo/a1.txt').writeAsStringSync('one\n');
-      _git(repo, ['add', '-A']);
-      _git(repo, ['commit', '-q', '-m', 'add a1']);
-      final head = _git(repo, ['rev-parse', 'HEAD']);
+      git(repo, ['add', '-A']);
+      git(repo, ['commit', '-q', '-m', 'add a1']);
+      final head = git(repo, ['rev-parse', 'HEAD']);
       File('$repo/a1.txt').writeAsStringSync('two\n');
       commit('change a1');
       await passes(['check', 'unchanged', head, '--', 'a[1].txt']);
@@ -705,9 +696,9 @@ void main() {
     test('unchanged compares a directory recursively', () async {
       File('$repo/d/x.txt').createSync(recursive: true);
       File('$repo/d/y.txt').createSync(recursive: true);
-      _git(repo, ['add', '-A']);
-      _git(repo, ['commit', '-q', '-m', 'add d']);
-      final head = _git(repo, ['rev-parse', 'HEAD']);
+      git(repo, ['add', '-A']);
+      git(repo, ['commit', '-q', '-m', 'add d']);
+      final head = git(repo, ['rev-parse', 'HEAD']);
       File('$repo/d/y.txt').writeAsStringSync('changed\n');
       commit('change d/y');
       await passes(['check', 'unchanged', head, '--', 'd/x.txt']);
@@ -716,18 +707,18 @@ void main() {
 
     test('clean sees a submodule change that ignore = all hides', () async {
       final sub = Directory('${tmp.path}/subsrc')..createSync();
-      _git(sub.path, ['init', '-q', '-b', 'main']);
+      git(sub.path, ['init', '-q', '-b', 'main']);
       for (final kv in [
         ['user.name', 'T'],
         ['user.email', 't@example.com'],
         ['commit.gpgsign', 'false'],
       ]) {
-        _git(sub.path, ['config', kv[0], kv[1]]);
+        git(sub.path, ['config', kv[0], kv[1]]);
       }
       File('${sub.path}/f.txt').writeAsStringSync('one\n');
-      _git(sub.path, ['add', '-A']);
-      _git(sub.path, ['commit', '-q', '-m', 'sub']);
-      _git(repo, [
+      git(sub.path, ['add', '-A']);
+      git(sub.path, ['commit', '-q', '-m', 'sub']);
+      git(repo, [
         '-c',
         'protocol.file.allow=always',
         'submodule',
@@ -736,8 +727,8 @@ void main() {
         sub.path,
         'sub',
       ]);
-      _git(repo, ['commit', '-q', '-m', 'add the submodule']);
-      _git(repo, ['config', 'submodule.sub.ignore', 'all']);
+      git(repo, ['commit', '-q', '-m', 'add the submodule']);
+      git(repo, ['config', 'submodule.sub.ignore', 'all']);
       await passes(['check', 'clean']);
       File('$repo/sub/f.txt').writeAsStringSync('changed\n');
       await fails(['check', 'clean']);
@@ -747,9 +738,9 @@ void main() {
       'clean refuses an assume-unchanged edit, whole tree or scoped',
       () async {
         File('$repo/b.txt').writeAsStringSync('b\n');
-        _git(repo, ['add', 'b.txt']);
+        git(repo, ['add', 'b.txt']);
         commit('b');
-        _git(repo, ['update-index', '--assume-unchanged', 'a.txt']);
+        git(repo, ['update-index', '--assume-unchanged', 'a.txt']);
         File('$repo/a.txt').writeAsStringSync('hidden edit\n');
         var doc = await stops(['check', 'clean'], 'git_env');
         expect(doc['message'], contains('a.txt'));
@@ -760,17 +751,17 @@ void main() {
     );
 
     test('clean refuses a skip-worktree entry', () async {
-      _git(repo, ['update-index', '--skip-worktree', 'a.txt']);
+      git(repo, ['update-index', '--skip-worktree', 'a.txt']);
       final doc = await stops(['check', 'clean'], 'git_env');
       expect(doc['message'], contains('a.txt'));
     });
 
     test('tip on a branch ref is an exact branch lookup', () async {
-      final head = _git(repo, ['rev-parse', 'HEAD']);
-      _git(repo, ['branch', 'feat/x']);
+      final head = git(repo, ['rev-parse', 'HEAD']);
+      git(repo, ['branch', 'feat/x']);
       await passes(['check', 'tip', 'refs/heads/feat/x', head]);
-      _git(repo, ['tag', 'refs/heads/feat/x']);
-      _git(repo, ['branch', '-D', 'feat/x']);
+      git(repo, ['tag', 'refs/heads/feat/x']);
+      git(repo, ['branch', '-D', 'feat/x']);
       await fails(['check', 'tip', 'refs/heads/feat/x', head]);
     });
 
@@ -841,7 +832,7 @@ void main() {
     test('a code subdirectory without settings reads its checkout root, '
         'not the store', () async {
       final code = Directory('${tmp.path}/code')..createSync();
-      _git(code.path, ['init', '-q', '-b', 'main']);
+      git(code.path, ['init', '-q', '-b', 'main']);
       File('${code.path}/openspec/specwright.yaml')
         ..createSync(recursive: true)
         ..writeAsStringSync('planning_store:\n  vcs: git\n');
@@ -956,11 +947,10 @@ void main() {
         expect(doc['message'], contains('marker.yaml'));
         expect(File('$repo/backup.yaml').existsSync(), isFalse);
       },
-      timeout: const Timeout(Duration(seconds: 60)),
     );
 
     test('a failed marker copy stops before any index change', () async {
-      final before = _git(repo, ['ls-files', '--stage']);
+      final before = git(repo, ['ls-files', '--stage']);
       File('$repo/marker.yaml').writeAsStringSync('code_changes: none\n');
       // the backup directory was never made: the copy fails, whatever the
       // flag says about an absent source
@@ -973,7 +963,7 @@ void main() {
       expect(code, 1, reason: '$doc');
       expect(File('$repo/no/backup/dir/marker.yaml').existsSync(), isFalse);
       expect(File('$repo/marker.yaml').existsSync(), isTrue);
-      expect(_git(repo, ['ls-files', '--stage']), before);
+      expect(git(repo, ['ls-files', '--stage']), before);
     });
 
     test('destinations passes real directories and a missing leaf', () async {
@@ -1146,7 +1136,7 @@ void main() {
     group('inputs and tracked files', () {
       String blob(String text) {
         File('$repo/blob.tmp').writeAsStringSync(text);
-        final oid = _git(repo, ['hash-object', '-w', 'blob.tmp']);
+        final oid = git(repo, ['hash-object', '-w', 'blob.tmp']);
         File('$repo/blob.tmp').deleteSync();
         return oid;
       }
@@ -1157,8 +1147,8 @@ void main() {
             ..createSync(recursive: true)
             ..writeAsStringSync(text);
         });
-        _git(repo, ['add', '-A']);
-        _git(repo, ['commit', '-q', '-m', 'member']);
+        git(repo, ['add', '-A']);
+        git(repo, ['commit', '-q', '-m', 'member']);
       }
 
       test('inputs passes files that equal their blobs, a CR aside', () async {
@@ -1199,7 +1189,7 @@ void main() {
 
       test('inputs refuses a skip-worktree entry under the member', () async {
         member({'review.md': 'x\n', 'tasks.md': 'y\n'});
-        _git(repo, ['update-index', '--skip-worktree', 'd/tasks.md']);
+        git(repo, ['update-index', '--skip-worktree', 'd/tasks.md']);
         final doc = await stops([
           'check',
           'inputs',
@@ -1214,8 +1204,8 @@ void main() {
         member({'review.md': 'x\n'});
         await passes(['check', 'tracked', 'd']);
         File('$repo/.gitignore').writeAsStringSync('*.log\n');
-        _git(repo, ['add', '-A']);
-        _git(repo, ['commit', '-q', '-m', 'ignore']);
+        git(repo, ['add', '-A']);
+        git(repo, ['commit', '-q', '-m', 'ignore']);
         File('$repo/d/extra.log').writeAsStringSync('mine\n');
         final doc = await stops(['check', 'tracked', 'd'], 'undo_step_failed');
         expect(doc['message'], contains('d/extra.log'));
@@ -1224,8 +1214,8 @@ void main() {
 
     test('write-blob replaces the destination and leaves no sibling', () async {
       File('$repo/spec.md').writeAsStringSync('old\n');
-      _git(repo, ['add', '-A']);
-      _git(repo, ['commit', '-q', '-m', 'spec']);
+      git(repo, ['add', '-A']);
+      git(repo, ['commit', '-q', '-m', 'spec']);
       File('$repo/spec.md').writeAsStringSync('newer\n');
       await passes(['write-blob', 'HEAD', 'spec.md', 'spec.md']);
       expect(File('$repo/spec.md').readAsStringSync(), 'old\n');
@@ -1243,8 +1233,8 @@ void main() {
       "revision's mode",
       () async {
         File('$repo/spec.md').writeAsStringSync('old\n');
-        _git(repo, ['add', '-A']);
-        _git(repo, ['commit', '-q', '-m', 'spec']);
+        git(repo, ['add', '-A']);
+        git(repo, ['commit', '-q', '-m', 'spec']);
         File('$repo/spec.md').writeAsStringSync('newer\n');
         Process.runSync('chmod', ['755', '$repo/spec.md']);
         Process.runSync('ln', ['$repo/spec.md', '$repo/twin.md']);

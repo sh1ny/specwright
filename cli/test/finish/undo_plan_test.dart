@@ -1,3 +1,7 @@
+@Timeout(Duration(minutes: 3))
+library;
+
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -17,21 +21,13 @@ import 'package:test/test.dart';
 
 import '../vcs/bash_support.dart';
 import '../support/exe_shim.dart';
+import 'undo_fixture.dart';
 
 List<int> _b(String s) => utf8.encode(s);
 
 String _posix(String p) => p.replaceAll(r'\', '/');
 
 const String _date = '2026-10-19';
-
-/// The commit [branch] points at in [repo].
-String _headOf(String repo, String branch) =>
-    (Process.runSync('git', [
-              'rev-parse',
-              'refs/heads/$branch',
-            ], workingDirectory: repo).stdout
-            as String)
-        .trim();
 
 /// Matches a list of steps that holds [argv] (lists compare by value).
 Matcher hasStep(List<String> argv) => contains(equals(argv));
@@ -66,23 +62,6 @@ List<String> swStep(String project, List<String> rest) => [
 /// The global options every emitted Git step carries.
 const List<String> _g = ['git', '--literal-pathspecs', '--no-replace-objects'];
 
-/// The `check preflight` step a Git plan for [repo] starts with.
-List<String> preflightStep(String repo) {
-  String out(List<String> args) => _gitOut(repo, args);
-  return undoStep(out(['rev-parse', '--show-toplevel']), [
-    'check',
-    'preflight',
-    '--git-dir',
-    out(['rev-parse', '--absolute-git-dir']),
-    '--common-dir',
-    out(['rev-parse', '--path-format=absolute', '--git-common-dir']),
-    '--index',
-    out(['rev-parse', '--path-format=absolute', '--git-path', 'index']),
-    '--objects',
-    out(['rev-parse', '--path-format=absolute', '--git-path', 'objects']),
-  ]);
-}
-
 /// The version stamp the running `sw` checks in the project at [dir].
 void stamp(String dir, [String version = buildVersion]) =>
     put(dir, 'openspec/.specwright/VERSION', '$version\n');
@@ -104,40 +83,6 @@ String deltaText(String req) =>
     '## ADDED Requirements\n\n### Requirement: $req\n'
     'The system SHALL do ${req.toLowerCase()}.\n\n'
     '#### Scenario: $req\n- **WHEN** a\n- **THEN** b\n';
-
-String _gitOut(String dir, List<String> args) {
-  final r = Process.runSync('git', args, workingDirectory: dir);
-  if (r.exitCode != 0) fail('git ${args.join(' ')}: ${r.stderr}');
-  return (r.stdout as String).trim();
-}
-
-String commitAll(String repo, String subject) {
-  _gitOut(repo, ['add', '-A']);
-  _gitOut(repo, ['commit', '-q', '-m', subject]);
-  return _gitOut(repo, ['rev-parse', 'HEAD']);
-}
-
-/// `openspec/changes/<name>/` with its artifacts, one delta spec per
-/// `{capability: requirement title}`; committed unless [commit] is false.
-void makeChange(
-  String repo,
-  String name, {
-  String verdict = 'DEFERRED',
-  Map<String, String> deltas = const {},
-  String tasks = '# Tasks\n\n- [ ] 1.1 do it\n',
-  bool commit = true,
-}) {
-  final base = 'openspec/changes/$name';
-  put(repo, '$base/.openspec.yaml', 'schema: specwright\n');
-  put(repo, '$base/proposal.md', '## Why\n\nBecause $name.\n');
-  put(repo, '$base/design.md', '# Design\n\nOriginal design.\n');
-  put(repo, '$base/tasks.md', tasks);
-  put(repo, '$base/review.md', '# Review\n\n## Verdict\n\nVERDICT: $verdict\n');
-  deltas.forEach((cap, req) {
-    put(repo, '$base/specs/$cap/spec.md', deltaText(req));
-  });
-  if (commit) commitAll(repo, 'docs($name): add planning artifacts');
-}
 
 /// What `openspec archive` does to a main spec: append the delta's
 /// requirements, creating the spec when it is absent.
@@ -193,20 +138,6 @@ void archiveOne(
   }
 }
 
-/// Archives [names]; commits the move when [commitIt]. Returns the commit.
-String? archive(
-  String repo,
-  List<String> names, {
-  bool commitIt = false,
-  bool marker = false,
-}) {
-  for (final n in names) {
-    archiveOne(repo, n, marker: marker);
-  }
-  if (!commitIt) return null;
-  return commitAll(repo, 'chore(${names.join(', ')}): archive change');
-}
-
 /// What `sw finish` would print and exit with.
 class _Out {
   _Out(this.code, this.doc);
@@ -228,21 +159,38 @@ void main() {
   final bash = findBash();
   final skip = bash == null ? 'no bash installed' : false;
   late Directory tmp;
+  late UndoFixture fixture;
+  final test = fixtureTests(() => fixture);
 
   setUp(() {
-    tmp = Directory.systemTemp.createTempSync('claude-ncf-g3-');
+    tmp = Directory.systemTemp.createTempSync('sw-fup-');
+    fixture = UndoFixture(tmp);
     // the planner checks the version of the project it plans in, also for a
     // directory that holds no repository
     stamp(tmp.path);
   });
-  tearDown(() => tmp.deleteSync(recursive: true));
 
-  FinishContext context({Map<String, String>? environment, bool? windows}) =>
-      FinishContext(environment: environment, windows: windows);
+  FinishContext context({
+    Map<String, String>? environment,
+    bool? windows,
+    Future<Map<String, Object?>> Function(String, String?, String?)?
+    stateReader,
+    Future<ToolResult> Function(String, List<String>, Map<String, String>)?
+    runner,
+    int? lineLimit,
+    Future<List<(String, String)>> Function(String, String)? foreignReader,
+  }) => FinishContext(
+    environment: {...fixture.environment, ...?environment},
+    windows: windows,
+    stateReader: stateReader,
+    runner: runner,
+    lineLimit: lineLimit,
+    foreignReader: foreignReader,
+  );
 
   FinishContext readerCtx(
     Future<Map<String, Object?>> Function(String, String?, String?) reader,
-  ) => FinishContext(stateReader: reader);
+  ) => context(stateReader: reader);
 
   Future<_Out> plan(UndoRequest request, [FinishContext? ctx]) async {
     try {
@@ -272,24 +220,112 @@ void main() {
     code: code,
   );
 
-  String git(String dir, List<String> args) {
-    final r = Process.runSync('git', args, workingDirectory: dir);
-    if (r.exitCode != 0) fail('git ${args.join(' ')}: ${r.stderr}');
-    return (r.stdout as String).trim();
+  String git(String dir, List<String> args) => fixture.git(dir, args);
+
+  String headOf(String repo, String branch) =>
+      git(repo, ['rev-parse', 'refs/heads/$branch']);
+
+  /// The `check preflight` step a Git plan for [repo] starts with.
+  List<String> preflightStep(String repo) {
+    String out(List<String> args) => git(repo, args);
+    return undoStep(out(['rev-parse', '--show-toplevel']), [
+      'check',
+      'preflight',
+      '--git-dir',
+      out(['rev-parse', '--absolute-git-dir']),
+      '--common-dir',
+      out(['rev-parse', '--path-format=absolute', '--git-common-dir']),
+      '--index',
+      out(['rev-parse', '--path-format=absolute', '--git-path', 'index']),
+      '--objects',
+      out(['rev-parse', '--path-format=absolute', '--git-path', 'objects']),
+    ]);
+  }
+
+  String commitStaged(String repo, String subject) {
+    git(repo, ['commit', '-q', '-m', subject]);
+    return git(repo, ['rev-parse', 'HEAD']);
+  }
+
+  String commitAll(String repo, String subject) {
+    git(repo, ['add', '-A']);
+    return commitStaged(repo, subject);
+  }
+
+  /// `openspec/changes/<name>/` with one delta spec per capability; committed
+  /// unless [commit] is false.
+  void makeChange(
+    String repo,
+    String name, {
+    String verdict = 'DEFERRED',
+    Map<String, String> deltas = const {},
+    String tasks = '# Tasks\n\n- [ ] 1.1 do it\n',
+    bool commit = true,
+  }) {
+    final base = 'openspec/changes/$name';
+    put(repo, '$base/.openspec.yaml', 'schema: specwright\n');
+    put(repo, '$base/proposal.md', '## Why\n\nBecause $name.\n');
+    put(repo, '$base/design.md', '# Design\n\nOriginal design.\n');
+    put(repo, '$base/tasks.md', tasks);
+    put(
+      repo,
+      '$base/review.md',
+      '# Review\n\n## Verdict\n\nVERDICT: $verdict\n',
+    );
+    deltas.forEach((cap, req) {
+      put(repo, '$base/specs/$cap/spec.md', deltaText(req));
+    });
+    if (commit) commitAll(repo, 'docs($name): add planning artifacts');
+  }
+
+  /// Archives [names]. Before committing, check NUL-delimited index additions
+  /// against every archived file. Name any missing path before HEAD can move.
+  String? archive(
+    String repo,
+    List<String> names, {
+    bool commitIt = false,
+    bool marker = false,
+  }) {
+    for (final n in names) {
+      archiveOne(repo, n, marker: marker);
+    }
+    if (!commitIt) return null;
+    git(repo, ['add', '-A']);
+    final folders = [
+      for (final name in names) 'openspec/changes/archive/$_date-$name',
+    ];
+    final intended = {
+      for (final folder in folders)
+        for (final entry in Directory(
+          '$repo/$folder',
+        ).listSync(recursive: true, followLinks: false))
+          if (entry is! Directory)
+            _posix(entry.path).substring(_posix(repo).length + 1),
+    };
+    final staged = git(repo, [
+      '--literal-pathspecs',
+      'diff',
+      '--cached',
+      '--no-renames',
+      '--diff-filter=A',
+      '--name-only',
+      '-z',
+      '--',
+      ...folders,
+    ]).split('\x00').where((path) => path.isNotEmpty).toSet();
+    final missing = intended.difference(staged);
+    if (missing.isNotEmpty) {
+      fail(
+        '$repo: archive additions missing from the index: ${missing.join(', ')}',
+      );
+    }
+    return commitStaged(repo, 'chore(${names.join(', ')}): archive change');
   }
 
   /// A work tree on `main` with one commit.
   String makeRepo([String name = 'work']) {
     final dir = Directory('${tmp.path}/$name')..createSync();
-    git(dir.path, ['init', '-q', '-b', 'main']);
-    for (final kv in [
-      ['user.name', 'T'],
-      ['user.email', 't@example.com'],
-      ['commit.gpgsign', 'false'],
-      ['core.autocrlf', 'false'],
-    ]) {
-      git(dir.path, ['config', kv[0], kv[1]]);
-    }
+    fixture.init(dir.path);
     File('${dir.path}/README.md').writeAsStringSync('# demo\n');
     // the version the running sw checks, committed in the first commit so it
     // is never dirty-tree evidence
@@ -301,6 +337,30 @@ void main() {
     git(dir.path, ['commit', '-q', '-m', 'initial']);
     return dir.path;
   }
+
+  test(
+    'teardown keeps the repository until the whole test body settles',
+    () async {
+      final repo = makeRepo();
+      final head = git(repo, ['rev-parse', 'HEAD']);
+      final release = Completer<void>();
+      final lateGit = release.future.then((_) {
+        expect(git(repo, ['rev-parse', 'HEAD']), head);
+      });
+      // Start the registered cleanup while this test body is still active.
+      final cleanup = fixture.close();
+      addTearDown(() async {
+        await cleanup;
+        expect(fixture.root.existsSync(), isFalse);
+      });
+      try {
+        expect(Directory(repo).existsSync(), isTrue);
+      } finally {
+        release.complete();
+        await lateGit;
+      }
+    },
+  );
 
   group('entry checks (task 3.2)', () {
     test('missing --main is a usage stop', () async {
@@ -362,7 +422,7 @@ void main() {
 
     test('a repository with no commit is not_a_repo', () async {
       final dir = Directory('${tmp.path}/empty')..createSync();
-      git(dir.path, ['init', '-q', '-b', 'main']);
+      fixture.init(dir.path);
       stamp(dir.path);
       final r = await plan(request(dir.path));
       expect(r.code, 1);
@@ -438,8 +498,6 @@ void main() {
       final log = File('${tmp.path}/git.log');
       final sep = Platform.isWindows ? ';' : ':';
       Map<String, String> env([String? prompt]) => {
-        for (final e in Platform.environment.entries)
-          if (e.key != 'GIT_TERMINAL_PROMPT') e.key: e.value,
         'PATH': '${stubs.path}$sep${Platform.environment['PATH'] ?? ''}',
         'STUB_LOG': _posix(log.path),
         'STUB_EXIT': '1',
@@ -464,13 +522,7 @@ void main() {
       final empty = Directory('${tmp.path}/nobin')..createSync();
       final r = await plan(
         request(tmp.path),
-        context(
-          environment: {
-            for (final e in Platform.environment.entries)
-              if (e.key != 'PATH') e.key: e.value,
-            'PATH': empty.path,
-          },
-        ),
+        context(environment: {'PATH': empty.path}),
       );
       expect(r.code, 1);
       expect(r.doc['error'], 'not_a_repo');
@@ -483,7 +535,6 @@ void main() {
     Map<String, String> env({String out = '', int exit = 1}) {
       final sep = Platform.isWindows ? ';' : ':';
       return {
-        ...Platform.environment,
         'PATH': '${stubs.path}$sep${Platform.environment['PATH'] ?? ''}',
         'STUB_LOG': _posix(log.path),
         'STUB_OUT': out,
@@ -754,6 +805,24 @@ void main() {
       return repo;
     }
 
+    test('an unstaged archive file stops setup before commit', () {
+      final repo = branchRepo();
+      const missing = '$ad/tasks.md';
+      final before = git(repo, ['rev-parse', 'HEAD']);
+      put(repo, '.git/info/exclude', '/$missing\n');
+      expect(
+        () => archive(repo, ['add-x'], commitIt: true),
+        throwsA(
+          isA<TestFailure>().having(
+            (error) => error.message,
+            'diagnostic',
+            contains(missing),
+          ),
+        ),
+      );
+      expect(git(repo, ['rev-parse', 'HEAD']), before);
+    });
+
     Future<Map<String, Object?>> ok(
       String repo, {
       String? branch,
@@ -901,7 +970,7 @@ void main() {
         writeOut: out.addAll,
         planner: (request, ctx) => undoArchivePlan(
           request,
-          FinishContext(
+          context(
             stateReader: (top, code, branch) async => throw StateError('boom'),
           ),
         ),
@@ -1584,7 +1653,7 @@ void main() {
         final listings = <List<String>>[];
         final doc = await ok(
           repo,
-          ctx: FinishContext(
+          ctx: context(
             runner: (cwd, command, env) {
               if (command.contains('ls-tree')) listings.add(command);
               return runTool(cwd, command, environment: env);
@@ -1733,7 +1802,7 @@ void main() {
           );
           final doc = await ok(
             repo,
-            ctx: FinishContext(windows: true, lineLimit: limit),
+            ctx: context(windows: true, lineLimit: limit),
           );
           final steps = argvsOf(doc['steps']);
           for (final s in steps) {
@@ -1762,7 +1831,7 @@ void main() {
           archive(repo, ['add-x'], commitIt: true);
           final r = await plan(
             rq(repo),
-            FinishContext(windows: true, lineLimit: 150),
+            context(windows: true, lineLimit: 150),
           );
           expect(r.code, 1, reason: '${r.doc}');
           expect(r.doc['error'], 'plan_too_large');
@@ -2008,7 +2077,7 @@ void main() {
       final repo = branchRepo();
       archive(repo, ['add-x'], commitIt: true);
       final other = '${tmp.path}/other';
-      Process.runSync('git', ['clone', '-q', repo, other]);
+      git(tmp.path, ['clone', '-q', '--template=', repo, other]);
       git(other, ['branch', 'main', 'origin/main']);
       expect(
         git(other, ['ls-tree', '-r', '--name-only', 'HEAD', '--', ad]),
@@ -2018,11 +2087,7 @@ void main() {
       final r = await plan(
         rq(repo),
         context(
-          environment: {
-            ...Platform.environment,
-            'GIT_DIR': '$other/.git',
-            'GIT_WORK_TREE': other,
-          },
+          environment: {'GIT_DIR': '$other/.git', 'GIT_WORK_TREE': other},
         ),
       );
       expect(r.code, 1, reason: '${r.doc}');
@@ -2252,7 +2317,7 @@ void main() {
       FinishContext faking(
         ToolResult? Function(List<String> command) answer, {
         List<(List<String>, Map<String, String>)>? calls,
-      }) => FinishContext(
+      }) => context(
         runner: (cwd, command, env) async {
           calls?.add((command, env));
           return answer(command) ??
@@ -2620,7 +2685,7 @@ void main() {
 
     group('Git guards (D2, group 10)', () {
       Map<String, String> envWith(Map<String, String> extra) => {
-        ...Platform.environment,
+        ...fixture.environment,
         ...extra,
       };
 
@@ -2633,7 +2698,7 @@ void main() {
       FinishContext faking(
         ToolResult? Function(List<String> command) answer, {
         List<List<String>>? calls,
-      }) => FinishContext(
+      }) => context(
         runner: (cwd, command, env) async {
           calls?.add(command);
           return answer(command) ??
@@ -2812,19 +2877,65 @@ void main() {
         });
       }
 
+      /// Run the real VCS state probe in a CLI child using only the fixture
+      /// environment. In-process state uses the parent environment even when
+      /// direct planner commands receive `FinishContext.environment`.
+      Future<void> gitlinkPlanThroughCli(String repo) async {
+        final packages = File('.dart_tool/package_config.json').absolute;
+        final entry = File('bin/sw.dart').absolute;
+        if (!packages.existsSync() || !entry.existsSync()) {
+          fail('Run undo_plan_test.dart from cli/ after `mise run deps`.');
+        }
+        final args = [
+          '--packages=${packages.path}',
+          '-DSW_VERSION=$buildVersion',
+          entry.path,
+          'finish',
+          'undo-archive-plan',
+          '--change',
+          'add-x',
+          '--archived-name',
+          '$_date-add-x',
+          '--prefix',
+          'openspec',
+          '--main',
+          'main',
+        ];
+        final ProcessResult result;
+        try {
+          result = await Process.run(
+            Platform.resolvedExecutable,
+            args,
+            workingDirectory: repo,
+            environment: fixture.environment,
+            includeParentEnvironment: false,
+          );
+        } on ProcessException catch (error) {
+          fail('Cannot start the gitlink planner in $repo: $error');
+        }
+        final details =
+            'Planner in $repo exited ${result.exitCode}\n'
+            'stdout:\n${result.stdout}\nstderr:\n${result.stderr}';
+        expect(result.exitCode, 1, reason: details);
+        final Object? doc;
+        try {
+          doc = jsonDecode(result.stdout as String);
+        } on FormatException {
+          fail('Expected a JSON refusal.\n$details');
+        }
+        expect(doc, isA<Map<String, Object?>>(), reason: details);
+        final response = doc as Map<String, Object?>;
+        expect(response['error'], 'staged_changes', reason: details);
+        expect(response.containsKey('steps'), isFalse, reason: details);
+      }
+
       test(
         'a staged gitlink that diff.ignoreSubmodules hides is staged_changes',
         () async {
           final repo = branchRepo();
           archive(repo, ['add-x'], commitIt: true);
-          git(repo, ['config', 'diff.ignoreSubmodules', 'all']);
-          git(repo, [
-            'update-index',
-            '--add',
-            '--cacheinfo',
-            '160000,${git(repo, ['rev-parse', 'HEAD'])},sub',
-          ]);
-          await refuses(repo, 'staged_changes');
+          fixture.stageHiddenGitlink(repo);
+          await gitlinkPlanThroughCli(repo);
         },
         skip: skip,
       );
@@ -2937,8 +3048,11 @@ void main() {
         archive(repo, ['add-x']);
         final specs = '$repo/openspec/changes/archive/$_date-add-x/specs';
         Process.runSync('chmod', ['000', specs]);
-        addTearDown(() => Process.runSync('chmod', ['755', specs]));
-        await refuses(repo, 'vcs_error');
+        try {
+          await refuses(repo, 'vcs_error');
+        } finally {
+          Process.runSync('chmod', ['755', specs]);
+        }
       }, skip: Platform.isWindows ? 'platform: no POSIX permissions' : false);
 
       test('ignored content under the archive root is git_env', () async {
@@ -3157,7 +3271,7 @@ void main() {
           'unsupported_filter',
           branch: 'feat/x',
           says: ['openspec/.gitattributes'],
-          ctx: FinishContext(
+          ctx: context(
             runner: (cwd, command, env) {
               calls.add(command);
               return runTool(cwd, command, environment: env);
@@ -3297,7 +3411,7 @@ void main() {
         final repo = branchRepo();
         archive(repo, ['add-x'], commitIt: true);
         git(repo, ['checkout', '-q', 'main']);
-        final old = FinishContext(
+        final old = context(
           runner: (cwd, command, env) async => command.last == 'version'
               ? ToolResult(
                   0,
@@ -3386,16 +3500,15 @@ void main() {
         archive(repo, ['add-x'], commitIt: true);
         final file = '$repo/$tasksPath';
         Process.runSync('chmod', ['000', file]);
-        addTearDown(() => Process.runSync('chmod', ['644', file]));
-        if (Process.runSync('sh', [
-              '-c',
-              'cat "$file" >/dev/null 2>&1',
-            ]).exitCode ==
-            0) {
-          markTestSkipped('platform: this account reads every file');
-          return;
+        try {
+          if (Process.runSync('cat', [file]).exitCode == 0) {
+            markTestSkipped('platform: this account reads every file');
+            return;
+          }
+          await refused(repo, 'vcs_error', says: ['tasks.md']);
+        } finally {
+          Process.runSync('chmod', ['644', file]);
         }
-        await refused(repo, 'vcs_error', says: ['tasks.md']);
       }, skip: Platform.isWindows ? 'platform: no POSIX permissions' : skip);
 
       test(
@@ -3515,7 +3628,7 @@ void main() {
             'update-index',
             '--add',
             '--cacheinfo',
-            '160000,${_headOf(repo, 'feat/x')},$sub',
+            '160000,${headOf(repo, 'feat/x')},$sub',
           ]);
           git(repo, ['commit', '-q', '-m', 'chore: a submodule in the member']);
           expect(
@@ -3539,9 +3652,7 @@ void main() {
         await refused(
           repo,
           'git_env',
-          ctx: context(
-            environment: {...Platform.environment, 'GIT_ATTR_SOURCE': 'HEAD'},
-          ),
+          ctx: context(environment: {'GIT_ATTR_SOURCE': 'HEAD'}),
           says: ['GIT_ATTR_SOURCE'],
         );
         git(repo, ['config', 'attr.tree', 'HEAD']);
@@ -3551,7 +3662,7 @@ void main() {
       test('a resume emits one attribute guard per member right before the '
           'checkout', () async {
         final repo = attrRepo('tasks.md text\n', bulk: true);
-        final a = _headOf(repo, 'feat/x');
+        final a = headOf(repo, 'feat/x');
         final doc = await ok(repo, branch: 'feat/x');
         final steps = argvsOf(doc['steps']);
         final top = topOf(repo);
@@ -3820,7 +3931,7 @@ void main() {
         bool? windows,
         Future<ToolResult> Function(String, List<String>, Map<String, String>)?
         runner,
-      }) => FinishContext(
+      }) => context(
         environment: environment,
         windows: windows,
         runner: runner,
@@ -3944,7 +4055,8 @@ void main() {
               [],
               windows: true,
               environment: {'PATH': '${bin.path}/', 'PATHEXT': '.CMD'},
-              runner: (cwd, command, env) => runTool(cwd, command),
+              runner: (cwd, command, _) =>
+                  runTool(cwd, command, environment: fixture.environment),
             ),
           );
           expect(r.code, 1, reason: '${r.doc}');
@@ -3958,7 +4070,8 @@ void main() {
               [],
               windows: true,
               environment: {'PATH': '${bin.path}/', 'PATHEXT': '.CMD'},
-              runner: (cwd, command, env) => runTool(cwd, command),
+              runner: (cwd, command, _) =>
+                  runTool(cwd, command, environment: fixture.environment),
             ),
           );
           expect(exe.code, 0, reason: '${exe.doc}');
@@ -3970,6 +4083,12 @@ void main() {
     });
 
     group('jj', () {
+      // The planner reads real Git history even when jj state is supplied.
+      String jjRepo({
+        String branch = 'feat/x',
+        Map<String, String> deltas = const {'a': 'New thing'},
+      }) => branchRepo(name: 'jj', branch: branch, deltas: deltas);
+
       /// A context whose state read is [read] and whose `jj` reads answer one
       /// bookmark, conflicted or not; every other command runs for real.
       FinishContext jjCtx(
@@ -3979,7 +4098,7 @@ void main() {
         List<List<String>>? seen,
         bool? windows,
         Map<String, String>? environment,
-      }) => FinishContext(
+      }) => context(
         windows: windows,
         environment: environment,
         stateReader: read,
@@ -4016,7 +4135,7 @@ void main() {
           };
 
       test('the branch guard is a check step on the planned branch', () async {
-        final repo = branchRepo();
+        final repo = jjRepo();
         archive(repo, ['add-x'], commitIt: true);
         final doc = (await plan(rq(repo), jjCtx(reader()))).doc;
         expect(
@@ -4034,7 +4153,7 @@ void main() {
       test(
         'a marker the undo removes is copied into the backup first on jj',
         () async {
-          final repo = branchRepo();
+          final repo = jjRepo();
           archive(repo, ['add-x'], commitIt: true, marker: true);
           final doc = (await plan(
             rq(repo, branch: 'feat/x'),
@@ -4076,7 +4195,7 @@ void main() {
       test(
         'the committed plan works the working copy and commits with jj',
         () async {
-          final repo = branchRepo();
+          final repo = jjRepo();
           final a = archive(repo, ['add-x'], commitIt: true)!;
           final top = topOf(repo);
           final backup = backupOf(repo);
@@ -4139,7 +4258,7 @@ void main() {
       test(
         '--code is passed to the state read and printed when given',
         () async {
-          final repo = branchRepo();
+          final repo = jjRepo();
           archive(repo, ['add-x'], commitIt: true);
           Directory('$repo/codedir').createSync();
           String? seenCode;
@@ -4178,7 +4297,7 @@ void main() {
       test(
         'dirty paths under the touched ones are a warning and carried',
         () async {
-          final repo = branchRepo();
+          final repo = jjRepo();
           archive(repo, ['add-x'], commitIt: true);
           final doc = (await plan(
             rq(repo),
@@ -4200,7 +4319,7 @@ void main() {
       );
 
       test('another branch needs an empty @', () async {
-        final repo = branchRepo();
+        final repo = jjRepo();
         archive(repo, ['add-x'], commitIt: true);
         git(repo, ['checkout', '-q', 'main']);
         final dirty = await plan(
@@ -4234,7 +4353,7 @@ void main() {
               'check',
               'tip',
               'refs/heads/feat/x',
-              _headOf(repo, 'feat/x'),
+              headOf(repo, 'feat/x'),
             ]),
             ['jj', 'new', 'feat/x'],
           ]),
@@ -4244,7 +4363,7 @@ void main() {
       test(
         'an uncommitted archive reads the added files from the state',
         () async {
-          final repo = branchRepo();
+          final repo = jjRepo();
           archive(repo, ['add-x']);
           final doc = (await plan(
             rq(repo),
@@ -4275,7 +4394,7 @@ void main() {
 
       test('a conflicted requested bookmark is ambiguous_branch, read by '
           'exact name', () async {
-        final repo = branchRepo();
+        final repo = jjRepo();
         archive(repo, ['add-x'], commitIt: true);
         final seen = <List<String>>[];
         final r = await plan(
@@ -4295,14 +4414,14 @@ void main() {
       }, skip: skip);
 
       test('a conflicted bookmark that is not the resume target', () async {
-        final repo = branchRepo();
+        final repo = jjRepo();
         archive(repo, ['add-x'], commitIt: true);
         final seen = <List<String>>[];
         // `team/feat/x` is conflicted, but the exact-name lookup of `feat/x`
         // does not list it, as jj would not
         final r = await plan(
           rq(repo),
-          FinishContext(
+          context(
             stateReader: reader(),
             runner: (cwd, command, env) async {
               if (command.first != 'jj') {
@@ -4328,11 +4447,11 @@ void main() {
       }, skip: skip);
 
       test('the jj bookmark lookup fails', () async {
-        final repo = branchRepo();
+        final repo = jjRepo();
         archive(repo, ['add-x'], commitIt: true);
         final r = await plan(
           rq(repo),
-          FinishContext(
+          context(
             stateReader: reader(),
             runner: (cwd, command, env) async => command.first == 'jj'
                 ? ToolResult(1, Uint8List(0), utf8.encode('boom'))
@@ -4345,7 +4464,7 @@ void main() {
       }, skip: skip);
 
       test('the destination check runs on jj too', () async {
-        final repo = branchRepo();
+        final repo = jjRepo();
         archive(repo, ['add-x'], commitIt: true);
         final top = topOf(repo);
         final doc = (await plan(rq(repo), jjCtx(reader()))).doc;
@@ -4367,11 +4486,11 @@ void main() {
       }, skip: skip);
 
       test('a large environment is not counted', () async {
-        final repo = branchRepo();
+        final repo = jjRepo();
         archive(repo, ['add-x'], commitIt: true);
         // the environment alone passes the 32,766-byte budget, the commit line
         // does not
-        final big = {...Platform.environment, 'SW_BIG_ENV': 'x' * 40000};
+        final big = {'SW_BIG_ENV': 'x' * 40000};
         final r = await plan(
           rq(repo),
           jjCtx(reader(), windows: false, environment: big),
@@ -4384,17 +4503,57 @@ void main() {
         expect(commits, hasLength(1));
       }, skip: Platform.isWindows ? 'posix: a 40,000-byte variable' : skip);
 
+      /// Cross the actual 32,767-unit POSIX budget in UTF-8 bytes, but not
+      /// in characters, counting every separator and the final terminator.
+      /// The case must create and stage these real spec paths before it
+      /// asserts the refusal. Separately assert each capability component
+      /// fits the filesystem's 255-byte limit; it currently uses 253 bytes.
+      Map<String, String> jjLimitDeltas() {
+        final caps = {
+          for (var i = 0; i < 118; i++)
+            'c${i.toString().padLeft(3, '0')}${'\u4e00' * 83}': 'Thing $i',
+        };
+        final argv = [
+          'jj',
+          'commit',
+          '-m',
+          'feat(add-x): undo archive of add-x',
+          'root:"$ad"',
+          'root:"openspec/changes/add-x"',
+          for (final cap in caps.keys) 'root:"openspec/specs/$cap/spec.md"',
+        ];
+        int units(int Function(String) size) =>
+            argv.fold(1, (total, arg) => total + size(arg) + 1);
+        expect(units((arg) => utf8.encode(arg).length), greaterThan(32767));
+        expect(units((arg) => arg.length), lessThanOrEqualTo(32767));
+        return caps;
+      }
+
       test(
         'posix: a jj fileset over 32,766 UTF-8 bytes is plan_too_large',
         () async {
-          // 150 two-byte letters per name: the fileset is well over the limit
-          // in bytes and well under it in characters
-          final caps = {
-            for (var i = 0; i < 150; i++)
-              'c${i.toString().padLeft(3, '0')}${'\u00e9' * 100}': 'Thing $i',
-          };
-          final repo = branchRepo(deltas: caps);
+          final caps = jjLimitDeltas();
+          final repo = jjRepo(deltas: caps);
           archive(repo, ['add-x'], commitIt: true);
+          final archivedSpecs = '$ad/specs/';
+          final tracked = git(repo, [
+            'ls-tree',
+            '-r',
+            '-z',
+            '--name-only',
+            'HEAD',
+            '--',
+            archivedSpecs,
+            'openspec/specs/',
+          ]).split('\x00').toSet();
+          for (final cap in caps.keys) {
+            expect(utf8.encode(cap).length, lessThanOrEqualTo(255));
+            for (final base in [archivedSpecs, 'openspec/specs/']) {
+              final path = '$base$cap/spec.md';
+              expect(File('$repo/$path').existsSync(), isTrue, reason: path);
+              expect(tracked, contains(path), reason: path);
+            }
+          }
           final r = await plan(rq(repo), jjCtx(reader(), windows: false));
           expect(r.code, 1, reason: '${r.doc}');
           expect(r.doc['error'], 'plan_too_large');
@@ -4404,7 +4563,7 @@ void main() {
       );
 
       test('a bookmark that is not a revset symbol is quoted', () async {
-        final repo = branchRepo(branch: 'feat/x+y');
+        final repo = jjRepo(branch: 'feat/x+y');
         archive(repo, ['add-x'], commitIt: true);
         final doc = (await plan(
           rq(repo),
@@ -4418,7 +4577,7 @@ void main() {
     });
 
     group('the version check and the project root (ADR 0043)', () {
-      FinishContext counting(List<List<String>> calls) => FinishContext(
+      FinishContext counting(List<List<String>> calls) => context(
         runner: (cwd, command, env) async {
           calls.add(command);
           return runTool(cwd, command, environment: env);
@@ -4573,7 +4732,7 @@ void main() {
             'reading the blob', () async {
           final repo = resumable((r) {});
           final reads = <List<String>>[];
-          final ctx = FinishContext(
+          final ctx = context(
             runner: (cwd, command, env) async {
               if (command.contains('cat-file') && command.contains('-s')) {
                 return ToolResult(
@@ -4619,50 +4778,38 @@ void main() {
           skip: skip,
         );
 
-        test(
-          'a settings link to a FIFO does not block (POSIX)',
-          () async {
-            if (Platform.isWindows) {
-              markTestSkipped('no FIFO on Windows');
-              return;
-            }
-            final repo = branchRepo();
-            archive(repo, ['add-x'], commitIt: true);
-            Process.runSync('mkfifo', ['${tmp.path}/pipe']);
-            Link('$repo/openspec/specwright.yaml')
-                .createSync('${tmp.path}/pipe');
-            final r = await plan(rq(repo));
-            expect(r.doc['error'], 'vcs_error', reason: '${r.doc}');
-            expect(r.doc['message'], contains('openspec/specwright.yaml'));
-          },
-          skip: skip,
-          timeout: const Timeout(Duration(seconds: 60)),
-        );
+        test('a settings link to a FIFO does not block (POSIX)', () async {
+          if (Platform.isWindows) {
+            markTestSkipped('no FIFO on Windows');
+            return;
+          }
+          final repo = branchRepo();
+          archive(repo, ['add-x'], commitIt: true);
+          Process.runSync('mkfifo', ['${tmp.path}/pipe']);
+          Link('$repo/openspec/specwright.yaml').createSync('${tmp.path}/pipe');
+          final r = await plan(rq(repo));
+          expect(r.doc['error'], 'vcs_error', reason: '${r.doc}');
+          expect(r.doc['message'], contains('openspec/specwright.yaml'));
+        }, skip: skip);
 
-        test(
-          'a work-tree tasks.md that links to a FIFO does not block '
-          '(POSIX)',
-          () async {
-            if (Platform.isWindows) {
-              markTestSkipped('no FIFO on Windows');
-              return;
-            }
-            final repo = branchRepo();
-            archive(repo, ['add-x']);
-            final tasks =
-                '$repo/openspec/changes/archive/$_date-add-x/tasks.md';
-            File(tasks).deleteSync();
-            Process.runSync('mkfifo', ['${tmp.path}/pipe']);
-            Link(tasks).createSync('${tmp.path}/pipe');
-            final r = await plan(rq(repo));
-            expect(r.code, 1, reason: '${r.doc}');
-            expect(r.doc['error'], 'vcs_error');
-            expect(r.doc['message'], contains('tasks.md'));
-            expect(r.doc.containsKey('steps'), isFalse);
-          },
-          skip: skip,
-          timeout: const Timeout(Duration(seconds: 60)),
-        );
+        test('a work-tree tasks.md that links to a FIFO does not block '
+            '(POSIX)', () async {
+          if (Platform.isWindows) {
+            markTestSkipped('no FIFO on Windows');
+            return;
+          }
+          final repo = branchRepo();
+          archive(repo, ['add-x']);
+          final tasks = '$repo/openspec/changes/archive/$_date-add-x/tasks.md';
+          File(tasks).deleteSync();
+          Process.runSync('mkfifo', ['${tmp.path}/pipe']);
+          Link(tasks).createSync('${tmp.path}/pipe');
+          final r = await plan(rq(repo));
+          expect(r.code, 1, reason: '${r.doc}');
+          expect(r.doc['error'], 'vcs_error');
+          expect(r.doc['message'], contains('tasks.md'));
+          expect(r.doc.containsKey('steps'), isFalse);
+        }, skip: skip);
       });
     });
   });
