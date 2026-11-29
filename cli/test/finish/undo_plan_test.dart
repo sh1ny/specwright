@@ -279,8 +279,8 @@ void main() {
     if (commit) commitAll(repo, 'docs($name): add planning artifacts');
   }
 
-  /// Archives [names]. When [commitIt] is true, require each intended
-  /// archive addition in the index before committing the move.
+  /// Archives [names]. Before committing, check NUL-delimited index additions
+  /// against every archived file. A missing path fails before HEAD can move.
   String? archive(
     String repo,
     List<String> names, {
@@ -292,10 +292,17 @@ void main() {
     }
     if (!commitIt) return null;
     git(repo, ['add', '-A']);
-    final reviews = [
-      for (final name in names)
-        'openspec/changes/archive/$_date-$name/review.md',
+    final folders = [
+      for (final name in names) 'openspec/changes/archive/$_date-$name',
     ];
+    final intended = {
+      for (final folder in folders)
+        for (final entry in Directory(
+          '$repo/$folder',
+        ).listSync(recursive: true, followLinks: false))
+          if (entry is! Directory)
+            _posix(entry.path).substring(_posix(repo).length + 1),
+    };
     final staged = git(repo, [
       '--literal-pathspecs',
       'diff',
@@ -305,13 +312,14 @@ void main() {
       '--name-only',
       '-z',
       '--',
-      ...reviews,
-    ]).split('\x00').where((path) => path.isNotEmpty);
-    expect(
-      staged,
-      unorderedEquals(reviews),
-      reason: '$repo: archive additions',
-    );
+      ...folders,
+    ]).split('\x00').where((path) => path.isNotEmpty).toSet();
+    final missing = intended.difference(staged);
+    if (missing.isNotEmpty) {
+      fail(
+        '$repo: archive additions missing from the index: ${missing.join(', ')}',
+      );
+    }
     return commitStaged(repo, 'chore(${names.join(', ')}): archive change');
   }
 
@@ -813,18 +821,18 @@ void main() {
       return repo;
     }
 
-    test('an unstaged archive review stops setup before commit', () {
+    test('an unstaged archive file stops setup before commit', () {
       final repo = branchRepo();
-      const review = '$ad/review.md';
+      const missing = '$ad/tasks.md';
       final before = git(repo, ['rev-parse', 'HEAD']);
-      put(repo, '.git/info/exclude', '/$review\n');
+      put(repo, '.git/info/exclude', '/$missing\n');
       expect(
         () => archive(repo, ['add-x'], commitIt: true),
         throwsA(
           isA<TestFailure>().having(
             (error) => error.message,
             'diagnostic',
-            contains(review),
+            contains(missing),
           ),
         ),
       );
@@ -2885,8 +2893,9 @@ void main() {
         });
       }
 
-      /// The in-process VCS state probe uses the process environment even
-      /// when direct planner commands receive `FinishContext.environment`.
+      /// Run the real VCS state probe in a CLI child using only the fixture
+      /// environment. In-process state uses the parent environment even when
+      /// direct planner commands receive `FinishContext.environment`.
       Future<void> gitlinkPlanThroughCli(String repo) async {
         final args = [
           '--packages=${File('.dart_tool/package_config.json').absolute.path}',
@@ -4505,9 +4514,10 @@ void main() {
         expect(commits, hasLength(1));
       }, skip: Platform.isWindows ? 'posix: a 40,000-byte variable' : skip);
 
-      /// Cross the actual POSIX budget with UTF-8 bytes, not characters.
-      /// Include each argument's separator and the final terminator. A
-      /// capability component is 253 bytes, within the filesystem limit.
+      /// Cross the actual 32,767-unit POSIX budget in UTF-8 bytes, but not
+      /// in characters, counting every separator and the final terminator.
+      /// The case must create and stage these real spec paths before it
+      /// asserts the refusal. Each capability component is 253 UTF-8 bytes.
       Map<String, String> jjLimitDeltas() {
         final caps = {
           for (var i = 0; i < 118; i++)

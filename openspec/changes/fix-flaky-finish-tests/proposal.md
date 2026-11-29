@@ -27,3 +27,11 @@ Source: setting
 - **S1: Scope.** Choice: fix the test fixtures without changing finish/undo production behavior. Proceed without claiming the exact Linux trigger; record the demonstrated setup failure modes. Rejected: widen the production scope or wait for a reproducing Linux runner. Reversal cost: low. Important: yes (historical Linux evidence is incomplete). Chosen by: user.
 - **S2: Milestone.** Choice: standalone maintenance. Rejected: attach the change to M9 or add an exit criterion. Reversal cost: low. Important: no. Chosen by: user.
 - **S3: Releases.** Choice: retain the existing version and publish no release or tag. Rejected: version bump and release for this maintenance fix. Reversal cost: low. Important: yes (release policy). Chosen by: user.
+
+## Release Notes
+
+Finish and undo regression tests use private repositories and wait for fixture commands before cleanup.
+
+### Fixed
+
+- Keep the UTF-8 fileset limit and staged gitlink tests independent of runner configuration and report both command streams when fixture setup fails.
