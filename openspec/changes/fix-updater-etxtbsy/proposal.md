@@ -20,6 +20,7 @@ None.
 ### Modified Capabilities
 
 - `install-update`: report a source-build file operation failure if the running Linux installer has been replaced; never start the replacement to copy the build.
+- `native-cli`: allow only the existing Linux source-build staging self-launch, `/proc/self/exe __copy-executable SOURCE TARGET`. Guard its platform, site, command and destination without changing any other launch permissions.
 
 ## Impact
 

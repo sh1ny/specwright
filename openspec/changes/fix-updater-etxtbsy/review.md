@@ -2,10 +2,10 @@
 
 ## Metadata
 
-- **Round:** 5
-- **Prior round:** Round 4 approved with three required changes.
+- **Round:** 6, Required Changes confirmation
+- **Prior round:** FULL review with two required changes.
 - **Reviewer:** Codex, direct read-only review
-- **Reviewed:** The current proposal, `.openspec.yaml`, `design.md`, and round 4 `review.md` on `bugfix/fix-updater-etxtbsy` at `b1a749b9`. Applied the FULL checklist to the current design and checked the three repairs against local source. No implementation skills applied.
+- **Reviewed:** `review.md`, `design.md`, `proposal.md`, the `native-cli` spec delta and original spec, and the cited branches in `file_ops.dart` and `sw_install.dart`.
 
 ## Findings
 
@@ -15,7 +15,7 @@ None.
 
 ### Moderate
 
-1. The sweep row gives the correct `file_operation_failed` outcome for either post-check hash read, but its citation ends at line 325. The notice hash is on line 326, outside the cited range. The FULL checklist requires the cited source to support both reads. [Failure & Visibility](/F:/Dev/Orca/Workspace/specwright/fix-updater-etxtbsy/openspec/changes/fix-updater-etxtbsy/design.md:125) · [Notice hash](/F:/Dev/Orca/Workspace/specwright/fix-updater-etxtbsy/cli/lib/src/update/sw_install.dart:326)
+None outstanding.
 
 ### Suggestions
 
@@ -27,31 +27,27 @@ VERDICT: APPROVE_WITH_CHANGES
 
 ## Required Changes
 
-1. Extend the post-check hash citation in the sweep row from `sw_install.dart:315-325` to `sw_install.dart:315-327` so it covers both hash reads before placement.
+1. **Verified D7, the guard scenario, and carried constraint C4.** `copyExecutable` copies in process and returns on non-Linux platforms. The Linux launch passes `source` followed by `target`, where `target` is `destDir` joined with the source basename. The caller creates the private stage and passes it as `destDir`, so the last operand names the staged executable. D7 and the scenario require the guard to fail if the platform gate is removed or the target is redirected to the source, even when the launch count stays the same. C4 carries the site-specific exception into the native-cli launch-site allowlist requirement. [D7](/F:/Dev/Orca/Workspace/specwright/fix-updater-etxtbsy/openspec/changes/fix-updater-etxtbsy/design.md:76) · [C4](/F:/Dev/Orca/Workspace/specwright/fix-updater-etxtbsy/openspec/changes/fix-updater-etxtbsy/design.md:109) · [Guard scenario](/F:/Dev/Orca/Workspace/specwright/fix-updater-etxtbsy/openspec/changes/fix-updater-etxtbsy/specs/native-cli/spec.md:48) · [Copy helper](/F:/Dev/Orca/Workspace/specwright/fix-updater-etxtbsy/cli/lib/src/update/file_ops.dart:163) · [Staging caller](/F:/Dev/Orca/Workspace/specwright/fix-updater-etxtbsy/cli/lib/src/update/sw_install.dart:298)
+2. **Verified the `native-cli` capability entry and exception scope.** Modified Capabilities names the sole Linux staging launch and its guard. Both repairs keep the exception confined to `/proc/self/exe __copy-executable SOURCE TARGET` at the existing `sw update sw-install --build` staging site. The delta retains the original bounded helper, reviewer deadline, binary checks, and launch prohibitions. [Proposal](/F:/Dev/Orca/Workspace/specwright/fix-updater-etxtbsy/openspec/changes/fix-updater-etxtbsy/proposal.md:20) · [Spec delta](/F:/Dev/Orca/Workspace/specwright/fix-updater-etxtbsy/openspec/changes/fix-updater-etxtbsy/specs/native-cli/spec.md:8) · [Original policy](/F:/Dev/Orca/Workspace/specwright/fix-updater-etxtbsy/openspec/specs/native-cli/spec.md:462)
 
-CHANGES_APPLIED: no
+CHANGES_APPLIED: yes
 
 ## Rebuttals
 
-- **Round 4 item 1 resolved.** The Linux copy caller catches pre-start `Unrepresentable` and maps it to `FileSystemException` with fixed text within 4 KiB. The command returns `file_operation_failed` and attempts stage cleanup. The generic launcher retains its existing refusal behavior.
-- **Round 4 item 2 behavior verified.** Loss of the stage during notice copy returns `file_operation_failed`. A missing executable at version-check entry or a failed launch returns `sw_check_failed`. A missing staged executable or notice at its post-check hash read returns `file_operation_failed` before placement. The citation correction above remains.
-- **Round 4 item 3 resolved.** C3 requires Linux production copy to launch the running image through `/proc/self/exe` after pathname replacement and names ADR 0046 as its sole destination.
+Both round 6 findings are resolved in the design artifacts. Scanner implementation is still pending.
 
 <!-- specwright-design-progress -->
-<!-- eyJ2ZXJzaW9uIjoxLCJyb3VuZCI6NSwic2NvcGVfcm91bmQiOjUsImV4dGVuZGVkIjp0cnVlLCJsb2ciOlt7InJvdW5kIjoyLCJyZXBhaXJzIjoiU3BlY2lmaWVkIERhcnQgdGVzdCBoZWxwZXIgaW5qZWN0aW9uIGFuZCBjb21waWxlZCBDTEkgY292ZXJhZ2U7IGFkZGVkIGdhdGVkIHN0YWdpbmcgYW5kIGZhaWx1cmUgdGVzdHMsIGhvbGRlciB0ZWFyZG93biwgcnVudGltZSBldmlkZW5jZSB2ZXJpZmljYXRpb24sIGFuZCBmaXh0dXJlIGlub2RlIGludmFyaWFudC4ifSx7InJvdW5kIjozLCJyZXBhaXJzIjoiUGlubmVkIHRoZSBoZWxwZXIgdG8gL3Byb2Mvc2VsZi9leGUgd2l0aCBhIExpbnV4IEFSTTY0IGRpc3BhdGNoIHRlc3Q7IHNwZWNpZmllZCBjaGlsZCBjbGVhbnVwIGFuZCB0d28gZ2F0ZSBldmVudHMsIGZhaWxlZCBzdGFydCBhbmQgbm9uemVybyBleGl0LCBjYXBwZWQgZGlhZ25vc3RpYyBzdHJlYW1zLCBhbmQgdGhlIGFnZS1vbmx5IHN3ZWVwLiJ9LHsicm91bmQiOjMsImNob2ljZSI6InNjb3BlZC1wYXNzIiwiZGV0YWlsIjoiT3duZXIgaXRlbSAxMzkgYXBwcm92ZWQgb25lIG1vcmUgcGFzcyBsaW1pdGVkIHRvIG9ic2VydmluZyByZWFsIHZlcnNpb24gbGF1bmNoZXMgYXQgYm90aCBzdGFnaW5nIGJhcnJpZXJzIHZpYSB0aGUgZXhpc3RpbmcgcHJvY2Vzcy1zdGFydCBzZWFtIGFuZCBib3VuZGluZyByZXBvcnRlZCBjb3B5IGRpYWdub3N0aWNzIHRvIDQgS2lCLCB3aXRoIGEgZml4ZWQgb3ZlcmZsb3cgZXJyb3IuIn0seyJyb3VuZCI6NCwicmVwYWlycyI6IlJlY29yZGVkIG93bmVyIGRlY2lzaW9uIEQzOyBhc3NlcnQgemVybyByZWFsIHZlcnNpb24gc3RhcnRzIGF0IGJvdGggYmFycmllcnMgYW5kIG9uZSBhZnRlciBzdWNjZXNzOyB1c2UgYSBmaXhlZCBlcnJvciBvbiBvdmVyZmxvdyBhbmQgZm9yd2FyZCBhdCBtb3N0IDQgS2lCIG9mIHZhbGlkIFVURi04IGRpYWdub3N0aWNzLiJ9LHsicm91bmQiOjQsImNob2ljZSI6InNjb3BlZC1wYXNzIiwiZGV0YWlsIjoiT3duZXIgaXRlbSAxMzkgYXBwcm92ZWQgb25lIG1vcmUgcGFzcyBsaW1pdGVkIHRvIHRyYW5zbGF0aW5nIHByZS1zdGFydCBVbnJlcHJlc2VudGFibGUgaW50byBib3VuZGVkIGZpbGVfb3BlcmF0aW9uX2ZhaWxlZCwgZG9jdW1lbnRpbmcgZXhpc3RpbmcgYWdlLXN3ZWVwIG91dGNvbWVzLCBhbmQgY2FycnlpbmcgdGhlIGxpdmUgL3Byb2Mvc2VsZi9leGUgaW52YXJpYW50IGludG8gQURSIDAwNDYuIn0seyJyb3VuZCI6NSwicmVwYWlycyI6IlJlY29yZGVkIG93bmVyIGRlY2lzaW9uIEQ0OyBtYXBwZWQgVW5yZXByZXNlbnRhYmxlIHRvIGJvdW5kZWQgZmlsZV9vcGVyYXRpb25fZmFpbGVkLCBkb2N1bWVudGVkIHN0YWdlLXN3ZWVwIGZhaWx1cmVzIGR1cmluZyBjaGVjayBhbmQgaGFzaCByZWFkcywgYW5kIGdhdmUgdGhlIGxpdmUtaW1hZ2UgcnVsZSBBRFIgMDA0NiBhcyBpdHMgY2FycmllZCBkZXN0aW5hdGlvbi4ifV19 -->
+<!-- eyJ2ZXJzaW9uIjoxLCJyb3VuZCI6Nywic2NvcGVfcm91bmQiOjIsImV4dGVuZGVkIjpmYWxzZSwibG9nIjpbeyJyb3VuZCI6MiwicmVwYWlycyI6IlNwZWNpZmllZCBEYXJ0IHRlc3QgaGVscGVyIGluamVjdGlvbiBhbmQgY29tcGlsZWQgQ0xJIGNvdmVyYWdlOyBhZGRlZCBnYXRlZCBzdGFnaW5nIGFuZCBmYWlsdXJlIHRlc3RzLCBob2xkZXIgdGVhcmRvd24sIHJ1bnRpbWUgZXZpZGVuY2UgdmVyaWZpY2F0aW9uLCBhbmQgZml4dHVyZSBpbm9kZSBpbnZhcmlhbnQuIn0seyJyb3VuZCI6MywicmVwYWlycyI6IlBpbm5lZCB0aGUgaGVscGVyIHRvIC9wcm9jL3NlbGYvZXhlIHdpdGggYSBMaW51eCBBUk02NCBkaXNwYXRjaCB0ZXN0OyBzcGVjaWZpZWQgY2hpbGQgY2xlYW51cCBhbmQgdHdvIGdhdGUgZXZlbnRzLCBmYWlsZWQgc3RhcnQgYW5kIG5vbnplcm8gZXhpdCwgY2FwcGVkIGRpYWdub3N0aWMgc3RyZWFtcywgYW5kIHRoZSBhZ2Utb25seSBzd2VlcC4ifSx7InJvdW5kIjozLCJjaG9pY2UiOiJzY29wZWQtcGFzcyIsImRldGFpbCI6Ik93bmVyIGl0ZW0gMTM5IGFwcHJvdmVkIG9uZSBtb3JlIHBhc3MgbGltaXRlZCB0byBvYnNlcnZpbmcgcmVhbCB2ZXJzaW9uIGxhdW5jaGVzIGF0IGJvdGggc3RhZ2luZyBiYXJyaWVycyB2aWEgdGhlIGV4aXN0aW5nIHByb2Nlc3Mtc3RhcnQgc2VhbSBhbmQgYm91bmRpbmcgcmVwb3J0ZWQgY29weSBkaWFnbm9zdGljcyB0byA0IEtpQiwgd2l0aCBhIGZpeGVkIG92ZXJmbG93IGVycm9yLiJ9LHsicm91bmQiOjQsInJlcGFpcnMiOiJSZWNvcmRlZCBvd25lciBkZWNpc2lvbiBEMzsgYXNzZXJ0IHplcm8gcmVhbCB2ZXJzaW9uIHN0YXJ0cyBhdCBib3RoIGJhcnJpZXJzIGFuZCBvbmUgYWZ0ZXIgc3VjY2VzczsgdXNlIGEgZml4ZWQgZXJyb3Igb24gb3ZlcmZsb3cgYW5kIGZvcndhcmQgYXQgbW9zdCA0IEtpQiBvZiB2YWxpZCBVVEYtOCBkaWFnbm9zdGljcy4ifSx7InJvdW5kIjo0LCJjaG9pY2UiOiJzY29wZWQtcGFzcyIsImRldGFpbCI6Ik93bmVyIGl0ZW0gMTM5IGFwcHJvdmVkIG9uZSBtb3JlIHBhc3MgbGltaXRlZCB0byB0cmFuc2xhdGluZyBwcmUtc3RhcnQgVW5yZXByZXNlbnRhYmxlIGludG8gYm91bmRlZCBmaWxlX29wZXJhdGlvbl9mYWlsZWQsIGRvY3VtZW50aW5nIGV4aXN0aW5nIGFnZS1zd2VlcCBvdXRjb21lcywgYW5kIGNhcnJ5aW5nIHRoZSBsaXZlIC9wcm9jL3NlbGYvZXhlIGludmFyaWFudCBpbnRvIEFEUiAwMDQ2LiJ9LHsicm91bmQiOjUsInJlcGFpcnMiOiJSZWNvcmRlZCBvd25lciBkZWNpc2lvbiBENDsgbWFwcGVkIFVucmVwcmVzZW50YWJsZSB0byBib3VuZGVkIGZpbGVfb3BlcmF0aW9uX2ZhaWxlZCwgZG9jdW1lbnRlZCBzdGFnZS1zd2VlcCBmYWlsdXJlcyBkdXJpbmcgY2hlY2sgYW5kIGhhc2ggcmVhZHMsIGFuZCBnYXZlIHRoZSBsaXZlLWltYWdlIHJ1bGUgQURSIDAwNDYgYXMgaXRzIGNhcnJpZWQgZGVzdGluYXRpb24uIn0seyJyb3VuZCI6NSwiY2hvaWNlIjoic2NvcGUtY2hhbmdlIiwiZGV0YWlsIjoiT3duZXIgaXRlbSAxMzkgYXBwcm92ZWQgYWRkaW5nIG9ubHkgL3Byb2Mvc2VsZi9leGUgX19jb3B5LWV4ZWN1dGFibGUgU09VUkNFIFRBUkdFVCBhdCB0aGUgZXhpc3RpbmcgTGludXggdXBkYXRlciBzaXRlLCB3aXRoIGEgZ3VhcmQgdGVzdCBhbmQgbm8gb3RoZXIgY2hhbmdlIGluIGxhdW5jaCBwb2xpY3kuIn0seyJyb3VuZCI6NiwicmVwYWlycyI6IkQ3IGFuZCBuYXRpdmUtY2xpIGRlbHRhIHJlZ2lzdGVyIHRoZSBhbHJlYWR5IGFwcHJvdmVkIExpbnV4IGNvcHkgY2hpbGQgYXQgaXRzIG9uZSBleGlzdGluZyB1cGRhdGVyIGxhdW5jaCBzaXRlOyBhbGwgb3RoZXIgbGF1bmNoIGxpbWl0cyByZW1haW4gdW5jaGFuZ2VkLiJ9LHsicm91bmQiOjcsInJlcGFpcnMiOiJSZXF1aXJlZCBDaGFuZ2VzOiBndWFyZCB0aGUgbm9uLUxpbnV4IHJldHVybiwgb3JkZXJlZCBvcGVyYW5kcyBhbmQgc3RhZ2VkIHRhcmdldDsgbmFtZSBuYXRpdmUtY2xpIGluIHRoZSBwcm9wb3NhbCBhbmQgYXMgdGhlIGNhcnJpZWQgaW52YXJpYW50IGRlc3RpbmF0aW9uLiJ9XX0= -->
 
 ## Review progress
 
-- Validated round: 5 (scope round 5)
+- Validated round: 7 (scope round 2)
 - Repairs before round 2: "Specified Dart test helper injection and compiled CLI coverage; added gated staging and failure tests, holder teardown, runtime evidence verification, and fixture inode invariant."
 - Repairs before round 3: "Pinned the helper to /proc/self/exe with a Linux ARM64 dispatch test; specified child cleanup and two gate events, failed start and nonzero exit, capped diagnostic streams, and the age-only sweep."
 - Owner round 3: `scoped-pass` — "Owner item 139 approved one more pass limited to observing real version launches at both staging barriers via the existing process-start seam and bounding reported copy diagnostics to 4 KiB, with a fixed overflow error."
 - Repairs before round 4: "Recorded owner decision D3; assert zero real version starts at both barriers and one after success; use a fixed error on overflow and forward at most 4 KiB of valid UTF-8 diagnostics."
 - Owner round 4: `scoped-pass` — "Owner item 139 approved one more pass limited to translating pre-start Unrepresentable into bounded file_operation_failed, documenting existing age-sweep outcomes, and carrying the live /proc/self/exe invariant into ADR 0046."
 - Repairs before round 5: "Recorded owner decision D4; mapped Unrepresentable to bounded file_operation_failed, documented stage-sweep failures during check and hash reads, and gave the live-image rule ADR 0046 as its carried destination."
-
-## Owner decision
-
-**Item 139: “Fix it and start building”.** The owner closed the design gate at round 5 after the citation was extended to include both hash reads, and authorized apply without another design review. The reviewer’s verdict above remains as issued; pre-ship review still applies.
-
-During apply, the compiled replacement test showed that Dart 3.13.7 could not reopen its unlinked AOT image. The owner chose “Fail cleanly, keep the design”: amend the contract, retain the private same-image copy child, and proceed to pre-ship review once the fail-closed regression passes. This note does not change the reviewer's verdict.
+- Owner round 5: `scope-change` — "Owner item 139 approved adding only /proc/self/exe __copy-executable SOURCE TARGET at the existing Linux updater site, with a guard test and no other change in launch policy."
+- Repairs before round 6: "D7 and native-cli delta register the already approved Linux copy child at its one existing updater launch site; all other launch limits remain unchanged."
+- Repairs before round 7: "Required Changes: guard the non-Linux return, ordered operands and staged target; name native-cli in the proposal and as the carried invariant destination."

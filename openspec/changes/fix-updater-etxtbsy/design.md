@@ -15,6 +15,8 @@ TIER: FULL
 
 ## Context
 
+Existing-behavior citations refer to the reviewed `main` baseline; D7 cites the current branch for the copy child it registers.
+
 See [proposal.md](proposal.md) for the CI failures and scope. `installFakeSw` and `copyFakeSw` copy executables in the Dart test process (`cli/test/update/fake_sw.dart:34-47,53-57`). `sw-install --build` copies the executable through `UpdateFileOps.copy`, chmods it, and then checks it (`cli/lib/src/update/sw_install.dart:303-309`; `cli/lib/src/update/file_ops.dart:69-82`). The check launches `version --json` (`cli/lib/src/update/place.dart:64-84`), and the native launcher uses `Process.start` (`cli/lib/src/process/launch.dart:248-262`).
 
 ## Decisions
@@ -71,6 +73,15 @@ See [proposal.md](proposal.md) for the CI failures and scope. `installFakeSw` an
 - **Important:** Yes, owner waiver of pre-ship F1. The owner accepted the narrow window between concurrent installs of the same `sw`; the goal here is to fix the updater's CI `ETXTBSY` failure.
 - **Chosen by:** user (item 139, “Ship it, file an issue”).
 
+### D7: Register exactly the Linux copy child in the launch policy
+
+- **Choice:** Extend the two existing self-launch requirements (`openspec/specs/native-cli/spec.md:462-498`) only for `/proc/self/exe __copy-executable SOURCE TARGET` in `UpdateFileOps.copyExecutable`. The existing Linux early return keeps other platforms on the in-process copy. The child receives the source build and then the staged executable's path, not the stage directory (`cli/lib/src/update/file_ops.dart:10-12,161-179`). The caller creates a private stage and passes it as `destDir` (`cli/lib/src/update/sw_install.dart:298-305`). The launch starts no shell, Python or shipped script.
+  Classify the existing `launch` as an executable copy helper. Require the enclosing function, its non-Linux copy-and-return before the launch, and its `target` definition from `destDir` and the source basename. Require the literal argv list with the fixed constants and ordered `source, target` operands, and the exact literal definitions of the constants. Reject the proc executable literal in other source files. Test that changing the command, executable, operands or site, removing the platform gate, or redirecting the destination to the source fails even when the launch count is unchanged. Keep the existing allowed launches and every other prohibition.
+- **Rejected:** Register the call as an external tool or change the launcher to bypass the scanner. The launch starts `sw` itself, so its permit must name the private command and its only site.
+- **Reversal cost:** Low. No production behavior changes; the delta records the already approved child and CI enforces its limits.
+- **Important:** Yes, a narrow amendment to the native CLI self-launch policy.
+- **Chosen by:** user (item 139, approved the private Linux copy child exception and guard test).
+
 ### Decision summary
 
 | # | Decision | Choice | Rejected | Reversal cost | Important | Chosen by |
@@ -82,6 +93,7 @@ See [proposal.md](proposal.md) for the CI failures and scope. `installFakeSw` an
 | D4 | Failure contract and image identity | Bounded launch refusal, existing sweep errors, live-image invariant in ADR 0046 | Uncaught launch refusal or pathname identity | Low | Yes | user |
 | D5 | AOT pathname replacement | Retain the same-image target, stop on an unlinked running image | Start the replacement or use an OS copy tool | Low | Yes | user |
 | D6 | Residual AOT window | Keep copy isolation; document and track the waived startup race | OFD locking or a hard-link pin in this change | Low | Yes | user |
+| D7 | Launch policy | Permit exactly the Linux copy child at its existing updater site | Generic tool permit or scanner bypass | Low | Yes | user |
 
 ## Assumptions
 
@@ -94,6 +106,7 @@ See [proposal.md](proposal.md) for the CI failures and scope. `installFakeSw` an
 - **C1:** A Linux executable staging writer belongs only to its dedicated copy child. The installer waits for its exit before chmod and version check; parent close, close-on-exec, and rename of an inode with an inherited writer are insufficient. Kind: invariant. Destination: ADR 0046.
 - **C2:** A Linux fixture copy must create a fresh inode, wait for its copy child to exit, then rename the runnable file onto the requested path. Rewriting the old inode leaves any old writer attached to the returned file. Kind: invariant. Destination: doc comment: cli/test/update/fake_sw.dart copyFakeSw.
 - **C3:** Linux production copy launches through `/proc/self/exe`, never directly by the installed pathname. A detected unlink fails before placement. Dart can separately reopen the pathname during snapshot startup; the owner accepted that residual window. Kind: deliberate gap. Destination: ADR 0046.
+- **C4:** Only Linux source-build executable staging may use the `/proc/self/exe __copy-executable SOURCE TARGET` self-launch. The target is the staged executable, not the source build. Kind: invariant. Destination: `openspec/specs/native-cli/spec.md` → A launch-site allowlist guards process starts.
 
 ## Diagrams
 
