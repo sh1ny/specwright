@@ -19,6 +19,6 @@ No spec deltas. Product behavior remains unchanged.
 
 ## Workflow follow-up
 
-- Complete pre-ship review, ship the PR and watch all platform checks plus Codex, KintsugiReview and Kody.
-- Archive on the PR branch, verify the archive head and leave merge to the owner.
+- Remaining workflow: pre-ship review, PR, then CI and reviewer checks (Codex, KintsugiReview and Kody).
+- Archive stays on the PR branch, with a fresh CI check on the archive head. Merge belongs to the owner.
 - Releases are paused by the owner (item 159): no version bump, tag or release.

@@ -169,7 +169,6 @@ void main() {
     // directory that holds no repository
     stamp(tmp.path);
   });
-  tearDown(() => fixture.close());
 
   FinishContext context({
     Map<String, String>? environment,
@@ -280,7 +279,7 @@ void main() {
   }
 
   /// Archives [names]. Before committing, check NUL-delimited index additions
-  /// against every archived file. A missing path fails before HEAD can move.
+  /// against every archived file. Name any missing path before HEAD can move.
   String? archive(
     String repo,
     List<String> names, {
@@ -342,39 +341,24 @@ void main() {
   test(
     'teardown keeps the repository until the whole test body settles',
     () async {
-      final fixture = UndoFixture(
-        Directory('${tmp.path}/lifetime')..createSync(),
-      );
-      fixture.init(fixture.root.path);
-      final ready = Completer<void>();
+      final repo = makeRepo();
+      final head = git(repo, ['rev-parse', 'HEAD']);
       final release = Completer<void>();
-      final body = fixture.run(() async {
-        expect(
-          fixture.git(fixture.root.path, [
-            'rev-parse',
-            '--is-inside-work-tree',
-          ]),
-          'true',
-        );
-        ready.complete();
-        await release.future;
-        expect(
-          fixture.git(fixture.root.path, [
-            'rev-parse',
-            '--is-inside-work-tree',
-          ]),
-          'true',
-        );
+      final lateGit = release.future.then((_) {
+        expect(git(repo, ['rev-parse', 'HEAD']), head);
       });
-      Future<void>? cleanup;
+      // Start the registered cleanup while this test body is still active.
+      final cleanup = fixture.close();
+      addTearDown(() async {
+        await cleanup;
+        expect(fixture.root.existsSync(), isFalse);
+      });
       try {
-        await Future.any([ready.future, body]);
-        cleanup = fixture.close();
+        expect(Directory(repo).existsSync(), isTrue);
       } finally {
         release.complete();
-        await Future.wait([body, cleanup ?? fixture.close()]);
+        await lateGit;
       }
-      expect(fixture.root.existsSync(), isFalse);
     },
   );
 
@@ -4517,7 +4501,8 @@ void main() {
       /// Cross the actual 32,767-unit POSIX budget in UTF-8 bytes, but not
       /// in characters, counting every separator and the final terminator.
       /// The case must create and stage these real spec paths before it
-      /// asserts the refusal. Each capability component is 253 UTF-8 bytes.
+      /// asserts the refusal. Separately assert each capability component
+      /// fits the filesystem's 255-byte limit; it currently uses 253 bytes.
       Map<String, String> jjLimitDeltas() {
         final caps = {
           for (var i = 0; i < 118; i++)

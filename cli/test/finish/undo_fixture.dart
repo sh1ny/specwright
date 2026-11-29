@@ -11,10 +11,13 @@ void Function(String, FutureOr<void> Function(), {Object? skip}) fixtureTests(
     (name, body, {skip}) => test(name, () => current().run(body), skip: skip);
 
 class UndoFixture {
-  UndoFixture(this.root);
+  UndoFixture(this.root) {
+    addTearDown(close);
+  }
 
   final Directory root;
   late final Map<String, String> environment = _environment();
+  Future<void>? _closing;
   Future<void>? _settled;
 
   Map<String, String> _environment() {
@@ -92,7 +95,8 @@ class UndoFixture {
   }
 
   /// After any archive `git add -A`, commit a tracked gitlink at `sub` and
-  /// stage a different object ID. Check that only the forced diff sees `sub`.
+  /// stage a different object ID. The ordinary cached diff must omit `sub`;
+  /// the same diff with `--ignore-submodules=none` must name `sub`.
   void stageHiddenGitlink(String repo) {
     String head() => git(repo, ['rev-parse', 'HEAD']);
     git(repo, ['update-index', '--add', '--cacheinfo', '160000,${head()},sub']);
@@ -112,7 +116,8 @@ class UndoFixture {
   }
 
   Future<void> run(FutureOr<void> Function() body) {
-    final result = Future<void>.sync(body);
+    // Register settlement before the body can start the cleanup.
+    final result = Future<void>.microtask(body);
     _settled = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     return result;
   }
@@ -120,7 +125,9 @@ class UndoFixture {
   /// A Dart test timeout does not cancel the body, which may start more Git
   /// commands after an await. Keep the root until the whole body settles. A
   /// hung body can need the CI job deadline or external termination locally.
-  Future<void> close() async {
+  Future<void> close() => _closing ??= _close();
+
+  Future<void> _close() async {
     final settled = _settled;
     if (settled != null) await settled;
     root.deleteSync(recursive: true);

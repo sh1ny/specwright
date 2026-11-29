@@ -43,7 +43,6 @@ void main() {
     _git(repo, ['add', '-A']);
     _git(repo, ['commit', '-q', '-m', 'initial']);
   });
-  tearDown(() => fixture.close());
 
   /// Runs one step in [repo]: its exit code and the document it printed.
   Future<(int, Map<String, Object?>?)> step(
