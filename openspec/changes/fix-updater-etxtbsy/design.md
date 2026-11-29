@@ -1,0 +1,157 @@
+# Design
+
+## Triage
+
+| Trigger | Applies? | Evidence |
+|---|---|---|
+| T1 Components | Yes | A private copy subprocess joins the installer and the staged binary it checks. |
+| T2 State | No | The build path already owns a temporary stage and removes it on exit (`cli/lib/src/update/sw_install.dart:298-302,332-335`). No durable state changes. |
+| T3 Concurrency | Yes | A Linux fork can retain a writable descriptor after the original writer closes it. |
+| T4 Boundaries | Yes | A private argv and exit-status handoff crosses the new process boundary. |
+| T5 Volume | Yes | `--build` does not impose a file size limit before copying (`cli/lib/src/update/sw_install.dart:291-305`). |
+| T6 Risk | No | The installer retains the existing check before placement (`cli/lib/src/update/sw_install.dart:306-330`). It does not gain a new source of executable content. |
+
+TIER: FULL
+
+## Context
+
+See [proposal.md](proposal.md) for the CI failures and scope. `installFakeSw` and `copyFakeSw` copy executables in the Dart test process (`cli/test/update/fake_sw.dart:34-47,53-57`). `sw-install --build` copies the executable through `UpdateFileOps.copy`, chmods it, and then checks it (`cli/lib/src/update/sw_install.dart:303-309`; `cli/lib/src/update/file_ops.dart:69-82`). The check launches `version --json` (`cli/lib/src/update/place.dart:64-84`), and the native launcher uses `Process.start` (`cli/lib/src/process/launch.dart:248-262`).
+
+## Decisions
+
+### D1: Put the Linux executable copy in a child
+
+- **Choice:** For `--build` on Linux, run a private copy operation in the same `sw` executable. The child opens the source read-only, writes with one bounded reusable buffer, flushes, closes both handles and exits. The parent waits for exit before chmod or version check. For updater tests, compile the copy operation into the fake executable and use it through the shared helper. The fixture prepares a fresh file in the destination directory and renames it into place only after the child has exited and the new file is executable.
+  Launch `/proc/self/exe` on Linux, not the installed path: a second install can replace the pathname (`cli/lib/src/update/place.dart:217-235`), but the helper must run the parent's executable image. The existing launcher keeps explicit paths as given (`cli/lib/src/process/resolve.dart:54-64`) and already drains capped stdout and stderr (`cli/lib/src/process/launch.dart:166-175,470-505`). Do not add a generic launch path.
+  The in-process Dart tests call `runUpdateCommand` directly (`cli/test/update/sw_install_test.dart:142-164`), so they supply a process starter through `UpdateFileOps` that starts the compiled fixture. Preserve the existing removal/rename overrides. A Linux test named `uses the live sw image after its path is replaced` in `cli/test/update/sw_install_test.dart` compiles a wrapper around the real `cli/bin/sw.dart` entry point. The wrapper pauses the parent before apply and routes the helper arguments through the real entry point without pausing. Once the old image is running, atomically replace its path with an executable without the private command and release the original. Assert successful installation through the original image. The CLI workflow `build / build (linux-arm64)` runs this file in its Dart test step (`.github/workflows/sw-build.yml:23-31,63-64`); require that job on the PR.
+- **Rejected:** Keep the installer copy in process and isolate only the test suites. A sibling fork in a process that writes the staged file could still keep its descriptor. Flushing and closing in that process, or just renaming the same inode, does not release a descriptor inherited by a fork.
+- **Reversal cost:** Low. The child uses private arguments and exit status; it is always the same executable version.
+- **Important:** Yes, new process boundary and narrow amendment to ADR 0039.
+- **Chosen by:** user (item 139, e4398).
+
+### D2: Prove execution with a held writer
+
+- **Choice:** On Linux, start a fixture child that opens the old destination for writing, flushes a readiness line to stdout, and waits for stdin EOF. Treat early exit or EOF before readiness as failure. Confirm that the version check on the old inode reports `Text file busy`; reinstall through the shared helper and check the new executable while the holder is still alive. Close stdin and reap the holder in `finally`, including on failed assertions.
+  Run `--build` against a real copy child gated by a loopback connection. First wait for the child to hold the staged file without execute permission. Release its write handle and await a second signal while the child is still alive. At both barriers the staged file must still be non-executable and neither notice nor binary may have been placed. Release the child to exit, and then assert successful version checking and placement. If installation returns before a rendezvous, fail immediately. Repeat with a nonzero exit after the staged write and verify `file_operation_failed`, stage removal and an unchanged installed binary and notice. Keep a failed-start case. Both failures use the existing JSON error boundary (`cli/lib/src/commands/update.dart:91-114`).
+  The test owns its child handles, listener, accepted socket and the control streams. Bound readiness and teardown as hang guards only. In `finally`, release writable control endpoints, close the listener and socket, and await child exits and the pending install before deleting files. If normal shutdown exceeds a generous guard, kill the child through its process handle and await its exit, then fail the test. The compiled-wrapper regression owns and reaps its subprocess the same way.
+- **Rejected:** Repeated copy-and-exec stress runs. Scheduling would decide whether they detect a regression.
+- **Reversal cost:** Low.
+- **Important:** No. The test covers existing fixture behavior at a real Linux process boundary.
+- **Chosen by:** agent.
+
+### D3: Observe version starts and bound diagnostics
+
+- **Choice:** At both production-copy barriers, assert that the existing launcher process-start seam has seen no version invocation. In that test, wrap and delegate the staged binary's actual `Process.start`; after a successful child exit, require the staged `version --json` launch to occur. A failed copy must not start checking. Report no child output on overflow; use a fixed overflow diagnostic instead.
+- **Rejected:** Infer no check from unchanged mode or placement alone, or report the launcher's overflow chunk.
+- **Reversal cost:** Low.
+- **Important:** Yes, owner checkpoint at the design-review cap.
+- **Chosen by:** user (item 139, one additional pass limited to these two points).
+
+### D4: Preserve staging error and live-image guarantees
+
+- **Choice:** Convert a pre-start `Unrepresentable` from `launch` to `FileSystemException` with fixed diagnostic text; retain the command's `file_operation_failed` JSON and best-effort stage cleanup. Describe the existing failures if the age sweep removes a live stage. Carry `/proc/self/exe` as an invariant in ADR 0046.
+- **Rejected:** Let a launch refusal escape the JSON boundary, or treat an executable pathname as the identity of the running image.
+- **Reversal cost:** Low.
+- **Important:** Yes, owner checkpoint at the design-review cap.
+- **Chosen by:** user (item 139, one additional pass limited to these three points).
+
+### Decision summary
+
+| # | Decision | Choice | Rejected | Reversal cost | Important | Chosen by |
+|---|---|---|---|---|---|---|
+| S1 | Scope | Shared fixture and production `--build` staging | Fixture only | Low | Yes | user |
+| D1 | Copy ownership | Linux-only same-binary subprocess, awaited before chmod and check | In-process write with test isolation | Low | Yes | user |
+| D2 | Regression | Gate a held writer with pipe events and run the real check | Stress retries | Low | No | agent |
+| D3 | Check observation and output | Observe real version starts; fixed overflow error and 4 KiB diagnostic cap | Infer order or report overflow bytes | Low | Yes | user |
+| D4 | Failure contract and image identity | Bounded launch refusal, existing sweep errors, live-image invariant in ADR 0046 | Uncaught launch refusal or pathname identity | Low | Yes | user |
+
+## Assumptions
+
+- **A1:** The precise overlapping fork in the historical CI jobs is unknown. CI logs show the kernel error and the failed executable paths, not descriptor ownership. Depends on it: none; the pipe-gated repro demonstrates the failure mechanism independently.
+- **A2:** The pinned Linux copy truncates the same destination inode, closes its writable descriptor, and can still leave it in a peer fork. The runtime is pinned at `mise.toml:1-6`, but its native implementation is outside the repository. Before implementing D1 or D2, verify the [pinned copy source](https://github.com/dart-lang/sdk/blob/3.13.7/runtime/bin/file_linux.cc#L468-L527) and [pinned fork and exec source](https://github.com/dart-lang/sdk/blob/3.13.7/runtime/bin/process_linux.cc#L372-L416), and record the pipe-gated kernel result and the red fixture regression under the pinned Linux SDK.
+- **A3:** On CI's Linux hosts, `/proc/self/exe` resolves to the running executable's inode even after replacement. This is a Linux runtime property, not repository code. Settle it before relying on the route by launching through that path from a replaced image locally; the compiled-wrapper test keeps the check in CI.
+
+## Carried constraints
+
+- **C1:** A Linux executable staging writer belongs only to its dedicated copy child. The installer waits for its exit before chmod and version check; parent close, close-on-exec, and rename of an inode with an inherited writer are insufficient. Kind: invariant. Destination: ADR 0046.
+- **C2:** A Linux fixture copy must create a fresh inode, wait for its copy child to exit, then rename the runnable file onto the requested path. Rewriting the old inode leaves any old writer attached to the returned file. Kind: invariant. Destination: doc comment: cli/test/update/fake_sw.dart copyFakeSw.
+- **C3:** Linux production copy launches `/proc/self/exe`, the running executable image, even if its installed pathname has been replaced. Kind: invariant. Destination: ADR 0046.
+
+## Diagrams
+
+```mermaid
+flowchart LR
+  U[Installer] --> W[Private copy child]
+  W --> S[Private stage]
+  U --> V[Staged sw version check]
+  V --> S
+  U --> P[Notice and binary placement]
+```
+
+```mermaid
+sequenceDiagram
+  participant P as Installer
+  participant W as Copy child
+  participant K as Kernel
+  P->>W: Start child
+  W->>K: Open, write, flush, close
+  W-->>P: Exit status
+  P->>K: Set execute bits
+  P->>K: Start staged version check
+```
+
+```mermaid
+flowchart LR
+  A[Same executable path] --> B[Private copy mode]
+  C[Source and destination arguments] --> B
+  B --> D[Exit status and error text]
+  D --> E[Parent file operation result]
+```
+
+## State & Ownership
+
+| State | Owner | Lifetime | Invalidation / rebuild | Authoritative copy |
+|---|---|---|---|---|
+| Stage directory | Installer | Source-build attempt | Existing stage cleanup and stale sweep | Installer's private directory |
+| Writable staged file | Copy child | Child lifetime | Failed copy is not checked or placed | Open descriptor in child |
+| Test fixture config | Test process | Test case | Existing temporary-directory cleanup | `fake_sw.txt` beside the published fixture |
+| Test subprocesses and control endpoints | Test case | A readiness/teardown window | Close gates and sockets and reap each child before directory cleanup, including on errors | The test's process handles and socket streams |
+
+## Failure & Visibility
+
+| Component | Failure | Recovery | Retry safe? | Who finds out |
+|---|---|---|---|---|
+| Copy child | Pre-start `Unrepresentable`, failed start, copy, flush or exit | Translate the thrown refusal at the Linux copy call (`cli/lib/src/process/launch.dart:91-117,198-200`) with fixed text within the 4 KiB bound. All copy failures use `file_operation_failed` and best-effort stage cleanup (`cli/lib/src/commands/update.dart:102-114`; `cli/lib/src/update/sw_install.dart:333-335`). The generic launcher keeps its refusal behavior. | No retry in the command | Caller |
+| Installer | Interrupted, or a concurrent install removes an old stage | The one-hour sweep is age-based and best effort, not a liveness check (`cli/lib/src/update/sw_install.dart:26,358-383`). The child writes only the private stage. A missing stage during the subsequent notice copy gives `file_operation_failed`; a missing executable at entry or a launch failure during the version check gives `sw_check_failed` (`cli/lib/src/update/place.dart:72-90`; `cli/lib/src/update/sw_install.dart:305-313`). After a successful check, a missing executable or notice during the two staged hash reads gives `file_operation_failed` before placement (`cli/lib/src/update/sw_install.dart:315-327`). | A new attempt has its own stage | Caller on failure or interruption |
+| Version check | Bad executable or wrong version/interface | Existing check and cleanup, no change to installed binary | No retry in the command | Caller |
+
+## Resource Bounds
+
+| Resource | Bound | At the bound | Timeout | At 10x / 100x |
+|---|---|---|---|---|
+| Copy buffer | One fixed-size reusable byte buffer | Write the slice already read before reading again | No new deadline for source-build file copies | Same memory, linear I/O |
+| Copy process | One child per Linux build install or fixture copy | Wait for exit; no retries | No new deadline | No additional children for larger files |
+| Child output | The existing launcher uses a 4 KiB per-stream overflow threshold; it can return the chunk that crosses it (`cli/lib/src/process/launch.dart:397-414,446-455`) | The copy caller discards stdout and reports a fixed message on overflow or pipe error. It decodes and reports stderr only when it fits in 4 KiB as valid UTF-8, including a start-failure diagnostic; otherwise use fixed text | No new launch deadline | Same threshold and reporting cap |
+| Test readiness and cleanup | One generous guard for each wait phase, never a correctness threshold | Fail on timeout; close all test endpoints, kill a child that does not exit, and await its exit | Test only | No polling or sleeps |
+
+## Flow & State Gaps
+
+The copy operation remains one counted `cp` before its first write (`cli/lib/src/update/file_ops.dart:12-26,69-82,125-136`). A failed child does not reach chmod, version check or placement. Windows and macOS keep their current copy path; tagged downloads, test-only placement hooks, and the general launcher are unchanged. The fixture's Linux replacement uses a fresh inode so a writer on an earlier copy cannot block the new executable.
+
+## Mechanism Ledger
+
+| Mechanism | Built? | Why | Evidence that would change the call |
+|---|---|---|---|
+| Private copy subprocess | Yes | A fork elsewhere in the parent cannot inherit a descriptor opened only in the child | A runtime guarantee that no peer fork can hold the writer after close |
+| Existing capped launch | Yes | Drain both streams concurrently; convert start, exit, overflow and pipe errors into file-operation failures. Do not retain or report an overflow chunk; forward at most 4 KiB of valid UTF-8 diagnostics | None. Child arguments and exit status are the private contract |
+| Linux-only fixture publication by rename | Yes | Replacing the destination does not reopen the inode the test holder still has | Fixture helpers no longer support replacing an existing path |
+| Generic launcher change, sleeps or retries | No | All would broaden scope or leave kernel-dependent scheduling in the test | None for this fix |
+
+## Risks / Trade-offs
+
+One extra process per Linux source build or fake executable copy. The normal version check remains separate and unchanged. The regression uses readiness, EOF and process exit; no time-based correctness assertion.
+
+## ADRs
+
+- **In force, constraining this change:** 0027 (one Dart binary), 0034 (no shell), 0039 (installation in `sw`).
+- **To record during apply:** ADR 0046, amending ADR 0039 only for Linux source-build executable copies.
