@@ -23,7 +23,7 @@ Source-build regressions, including the amended `install-update` scenario.
 
 ## 3. Prepare the patch release
 
-- [ ] 3.1 Run `<sw> release bump --to 0.41.1`; verify with `<sw> release check` and `<sw> release notes --proposal openspec/changes/fix-updater-etxtbsy/proposal.md`.
+- [x] 3.1 Run `<sw> release bump --to 0.41.1`; verify with `<sw> release check` and `<sw> release notes --proposal openspec/changes/fix-updater-etxtbsy/proposal.md`.
 
 ## Workflow follow-up
 
