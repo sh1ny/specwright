@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.41.0-blue">
+  <img alt="version" src="https://img.shields.io/badge/version-0.41.1-blue">
   <img alt="OpenSpec" src="https://img.shields.io/badge/OpenSpec-1.16.0-8A2BE2">
   <img alt="agents" src="https://img.shields.io/badge/agents-Claude%20Code%20%7C%20Codex%20%7C%20OMP-555">
   <a href="./LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green"></a>
@@ -292,6 +292,9 @@ Step 3 - Choose the version, download and compare versions
     before Step 4, name `main`, the failure or the interface found (or that
     there is none) and interface 3, delete `<tmp>` and write no file. Record
     `sw built from main` and the path for Step 8.
+    If a Linux source install says the running executable was replaced,
+    start again using the current `sw`. The failed run places neither the
+    build nor its notice.
 
 Step 4 - Install files (`sw update` stages, then swaps)
 `sw update` below is `<sw> update`, the binary Step 3 placed for the

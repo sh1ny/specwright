@@ -1,6 +1,79 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
+import '../native/libc.dart' show sameLinuxInode;
+import '../process/bounded_run.dart' show ProcessStarter;
+import '../process/launch.dart';
 import 'exclusive_mkdir.dart';
+
+const executableCopyCommand = '__copy-executable';
+const _copyDiagnosticLimit = 4 * 1024;
+const _runningImage = '/proc/self/exe';
+
+/// Private copy-child entry point. It owns both handles and starts no process.
+int runExecutableCopyChild(List<String> args, StringSink err) {
+  if (args.length != 2) return 2;
+  final [source, target] = args;
+  try {
+    final input = File(source).openSync();
+    try {
+      final output = File(target).openSync(mode: FileMode.writeOnly);
+      try {
+        final buffer = Uint8List(64 * 1024);
+        for (
+          var n = input.readIntoSync(buffer);
+          n != 0;
+          n = input.readIntoSync(buffer)
+        ) {
+          output.writeFromSync(buffer, 0, n);
+        }
+        output.flushSync();
+      } finally {
+        output.closeSync();
+      }
+    } finally {
+      input.closeSync();
+    }
+    return 0;
+  } on FileSystemException catch (e) {
+    err.writeln(e.osError?.message ?? e.message);
+    return 1;
+  }
+}
+
+String? _copyFailure(LaunchResult result) {
+  if (result.outputTooLarge || result.stderr.length > _copyDiagnosticLimit) {
+    return 'copy helper output exceeds 4 KiB';
+  }
+  if (result.streamError != null) return 'copy helper output could not be read';
+  if (result.exitCode == 0) return null;
+  try {
+    final detail = utf8.decode(result.stderr).trim();
+    if (detail.isNotEmpty) return detail;
+  } on FormatException {
+    return 'copy helper produced invalid UTF-8';
+  }
+  return 'copy helper exited ${result.exitCode}';
+}
+
+void _requireNamedRunningImage() {
+  // Linux adds this marker after an unlink. Dart's AOT startup reopens that
+  // resolved pathname for the appended snapshot; never use a replacement.
+  final path = Link(_runningImage).targetSync();
+  if (!path.endsWith(' (deleted)')) return;
+  final same = sameLinuxInode(_runningImage, path);
+  if (same == null) {
+    throw const FileSystemException(
+      'could not verify the identity of the running sw executable',
+    );
+  }
+  if (!same) {
+    throw const FileSystemException(
+      'the running sw executable was replaced or removed; use the current sw',
+    );
+  }
+}
 
 /// The one place `sw update` copies, renames, removes and creates files.
 ///
@@ -33,6 +106,7 @@ class UpdateFileOps {
   UpdateFileOps({
     Map<String, String>? environment,
     void Function(int code)? exitProcess,
+    this.startBuildProcess,
   }) : _exit = exitProcess ?? exit {
     final env = environment ?? Platform.environment;
     final count = env[_countVariable];
@@ -48,6 +122,9 @@ class UpdateFileOps {
   static const int _killedStatus = 137;
 
   final void Function(int code) _exit;
+
+  /// Test seam for the copy and version processes of a source build.
+  final ProcessStarter? startBuildProcess;
   File? _log;
   int _next = 1;
   int? _killAt;
@@ -78,6 +155,38 @@ class UpdateFileOps {
       _copyTree(Directory(source), Directory(target));
     } else {
       File(source).copySync(target);
+    }
+  }
+
+  /// One counted copy. On Linux the writer belongs to a child that must exit
+  /// before the parent can check the staged file (ADR 0046).
+  Future<void> copyExecutable(String source, String destDir) async {
+    if (!Platform.isLinux) {
+      copy(source, destDir);
+      return;
+    }
+    if (!_before('cp $source $destDir')) return;
+    _requireNamedRunningImage();
+    final target = '$destDir/${_basename(source)}';
+    String? failure;
+    try {
+      final result = await launch(
+        [_runningImage, executableCopyCommand, source, target],
+        cwd: Directory.current.path,
+        stdoutCap: _copyDiagnosticLimit,
+        stderrCap: _copyDiagnosticLimit,
+        startProcess: startBuildProcess,
+      );
+      _requireNamedRunningImage();
+      failure = _copyFailure(result);
+    } on Unrepresentable {
+      failure = 'copy helper arguments cannot be represented';
+    }
+    if (failure != null) {
+      throw FileSystemException(
+        "Cannot copy file to '$target': $failure",
+        source,
+      );
     }
   }
 
