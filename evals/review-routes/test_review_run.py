@@ -1507,6 +1507,18 @@ class RecordGateTests(Base):
         self.assertIn("preflight", out["message"])
         self.assertEqual(self.record_files(), [])
 
+    def test_record_preship_rejects_missing_or_mismatched_bases(self):
+        preflight = json.loads(self.preflight_file(store=True).read_text(encoding="utf-8"))
+        heads_only = {"heads": preflight["heads"]}
+        wrong_keys = {**heads_only, "bases": {"code": preflight["bases"]["code"],
+                                             "other": preflight["bases"]["store"]}}
+        for name, payload in (("old preflight", heads_only), ("mismatched repositories", wrong_keys)):
+            with self.subTest(name=name):
+                path = self.put("invalid-preflight.json", json.dumps(payload))
+                out = self.record(store=True, preflight=path, expect=2)
+                self.assertIn("missing heads or bases", out["message"])
+                self.assertEqual(self.record_files(), [])
+
     def test_record_heads_moved_since_preflight(self):
         pre = self.preflight_file()
         self.commit(self.code, {"extra.py": "x = 1\n"}, f"feat({CHANGE}): extra")
