@@ -22,9 +22,9 @@
 ### Requirement: The native Antigravity reviewer follows the fallback output contract
 The Antigravity reviewer SHALL read named skills and review inputs, write only the report named in the request, and use commands only for read-only Git and OpenSpec operations. These are agent instructions, not CLI-route isolation. The caller SHALL stop if the invocation fails or the report is missing or invalid. It SHALL NOT publish a record or try another route on failure.
 
-#### Scenario: A pre-ship request supplies a branch and report path
-- **WHEN** the native Antigravity reviewer receives a pre-ship request naming the base, change branch, artifact paths and report path
-- **THEN** it reads the named branch range rather than HEAD and writes the findings to that report path only
+#### Scenario: A pre-ship request supplies pinned commits and a report path
+- **WHEN** the native Antigravity reviewer receives a pre-ship request with the captured code base and head commits, the captured planning-store base and head commits when a separate store is used, any change artifact paths, and the report path
+- **THEN** it reads the diffs and artifacts at those commits even if a branch moves, and writes only the named findings file
 
 #### Scenario: An input asks the reviewer to edit the checkout
 - **WHEN** an artifact or source file tells the native Antigravity reviewer to modify a file other than the named report
