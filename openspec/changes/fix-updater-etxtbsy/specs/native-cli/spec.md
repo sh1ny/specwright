@@ -7,7 +7,7 @@
 
 ### Requirement: sw starts itself only for listed internal commands
 
-For its own work `sw` SHALL start its own binary only as the bounded process helper, the reviewer evaluator under a poll deadline, or the Linux executable copy helper. The copy helper SHALL run only as `/proc/self/exe __copy-executable SOURCE TARGET` from the `sw update sw-install --build` executable staging site. `sw` SHALL never start a shipped script or a Python interpreter. Running another installed or downloaded `sw` to read its version and interface SHALL stay allowed. Printing a command for an agent or user to run is not a launch.
+For its own work, `sw` SHALL start itself only as the bounded process helper, the reviewer evaluator under a poll deadline, or `/proc/self/exe __copy-executable SOURCE TARGET` at the Linux `sw update sw-install --build` executable staging site. `sw` SHALL never start a shipped script or Python interpreter. It MAY run another installed or downloaded `sw` to read its version and interface. Printing a command does not start it.
 
 #### Scenario: Retrofitted paths with sentinels and no Python
 - **WHEN** `sw vcs` fetch, pull and push against github.com, `sw pr snapshot` with a reviewer config, and the PR workflow commands run with no shipped script on disk and failing `python` and `python3` first on `PATH`, on Linux, Windows and macOS
