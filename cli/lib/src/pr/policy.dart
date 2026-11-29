@@ -224,13 +224,15 @@ _Side _policySide(Map<String, Object?> s, bool withStore) {
     settingSection(pr, 'reviewers', 'pr.reviewers'),
     problems: problems,
   );
+  final settle = settleOf(pr);
+  if (settle.problem != null) problems.add(settle.problem!);
   final values = <String, Object?>{
     'pr.merge': merge.mode,
     'pr.merge_method': method ?? 'merge',
     'pr.delete_branch': delete ?? true,
     'pr.reviewers': _reviewersJson(codeSet),
     // seconds; a bad value counts as the default, and main's stops `policy`
-    'pr.settle': settleOf(pr).seconds,
+    'pr.settle': settle.seconds,
   };
   Map<String, Reviewer>? storeSet;
   if (withStore) {
