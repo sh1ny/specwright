@@ -756,11 +756,12 @@ apply:
 
     Work through pending tasks in order and mark each complete as you go.
 
-    DELEGATION. In Antigravity (`agy`), check the native subagent names
-    available to this session. If Antigravity cannot invoke
-    `specwright-implementer` by name, implement inline even if the light
-    implementer is available. Never use another harness's agent definition
-    or launch another CLI as a substitute. Dispatch through
+    DELEGATION. In Antigravity (`agy`), check the loaded subagent catalog
+    (the `<subagents>` list supplied for `invoke_subagent`). If Antigravity
+    cannot invoke `specwright-implementer` by name, implement inline even if
+    the light implementer is available. Do not try a dispatch to check
+    availability. Never use another harness's agent definition or launch
+    another CLI as a substitute. Dispatch through
     `invoke_subagent` in the same workspace. Check
     `specwright-implementer-light` for native availability before selecting
     it; use the full agent with the note below only if light is unavailable

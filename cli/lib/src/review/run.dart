@@ -349,7 +349,11 @@ class _ReviewOperations {
     final heads = <String, Object?>{
       'code': await _codeTip(args.values, codeDir),
     };
-    final codeBase = await _resolveBase(codeDir, args.values['base']);
+    final codeBase = await _resolveBase(
+      codeDir,
+      args.values['base'],
+      pin: true,
+    );
     final codeRange = (codeDir, codeBase, heads['code'] as String);
     (String?, String?, String?) storeRange = (null, null, null);
     if (storeArg != null) {
@@ -357,7 +361,7 @@ class _ReviewOperations {
       heads['store'] = storeTip;
       storeRange = (
         storeArg,
-        await _resolveBase(storeArg, args.values['store_base']),
+        await _resolveBase(storeArg, args.values['store_base'], pin: true),
         storeTip,
       );
     }
@@ -377,6 +381,7 @@ class _ReviewOperations {
     return {
       'ok': true,
       'heads': heads,
+      'bases': {'code': codeBase, 'store': ?storeRange.$2},
       'diff_bytes': total,
       'artifacts': artifacts,
     };
@@ -1099,17 +1104,23 @@ class _ReviewOperations {
     return text;
   }
 
-  Future<String> _resolveBase(String dir, String? base) async {
+  Future<String> _resolveBase(
+    String dir,
+    String? base, {
+    bool pin = false,
+  }) async {
     for (final name
         in base == null || base.isEmpty ? const ['main', 'master'] : [base]) {
       for (final ref in ['refs/heads/$name', 'refs/remotes/origin/$name']) {
-        final found = await git.run(dir, [
-          'show-ref',
-          '--verify',
-          '--quiet',
-          ref,
-        ]);
-        if (found.exitCode == 0) return ref;
+        final found = await git.run(
+          dir,
+          pin
+              ? ['rev-parse', '--verify', '--quiet', '$ref^{commit}']
+              : ['show-ref', '--verify', '--quiet', ref],
+        );
+        if (found.exitCode == 0) {
+          return pin ? _decodeText(found.stdout).trim() : ref;
+        }
       }
     }
     throw ReviewStop(
@@ -1172,7 +1183,7 @@ class _ReviewOperations {
     var total = 0;
     final capture = await git.run(
       dir,
-      ['diff', '--no-color', '--no-ext-diff', '$ref...$tip'],
+      ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '$ref...$tip'],
       stdoutSink: (chunk) async {
         final before = total;
         total += chunk.length;

@@ -2215,6 +2215,7 @@ class TestCheapTier(unittest.TestCase):
         self.assertRegex(rule, r"inline even if the light implementer is available")
         self.assertRegex(rule, r"other harness.*?definition.*?another CLI")
         self.assertRegex(rule, r"`invoke_subagent`.*?same workspace")
+        self.assertRegex(rule, r"loaded subagent catalog.*?<subagents>")
         self.assertRegex(rule, r"`specwright-implementer-light`.*?native availability")
 
     def test_antigravity_delegation_stops_after_failed_dispatch(self):

@@ -63,3 +63,7 @@ Specwright 0.42.0 supports Antigravity as an OpenSpec host. Install its native a
 ### Changed
 
 - Apply in Antigravity delegates only to native Specwright implementers. If it cannot spawn the full implementer by name, it applies the change inline (#264).
+
+### Fixed
+
+- Pre-ship review now finds archived planning artifacts at the reviewed Git commit even if an uncommitted active change directory exists (#264).

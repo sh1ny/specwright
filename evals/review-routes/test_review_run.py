@@ -923,13 +923,21 @@ class RunTests(Base):
             args += ["--store", self.store, "--store-base", "main"]
         return self.script(*args, expect=expect)
 
-    def test_preflight_prints_heads_and_diff_bytes(self):
+    def test_preflight_pins_both_diff_bases(self):
         out = self.preflight()
-        self.assertEqual(out["ok"], True)
-        self.assertEqual(out["heads"], {"code": self.git(self.code, "rev-parse", "HEAD"),
-                                        "store": self.git(self.store, "rev-parse", "HEAD")})
+        repos = {"code": self.code, "store": self.store}
+        self.assertEqual(out["heads"], {key: self.git(repo, "rev-parse", "HEAD") for key, repo in repos.items()})
+        self.assertEqual(out["bases"], {key: self.git(repo, "rev-parse", "main") for key, repo in repos.items()})
         self.assertGreater(out["diff_bytes"], 0)
-        self.assertEqual(self.preflight(store=False)["heads"], {"code": self.git(self.code, "rev-parse", "HEAD")})
+        for key, repo in repos.items():
+            head = out["heads"][key]
+            self.git(repo, "update-ref", "refs/heads/main", head)
+            self.assertEqual(self.git(repo, "diff", f"main...{head}"), "")
+            self.assertNotEqual(self.git(repo, "diff", f"{out['bases'][key]}...{head}"), "")
+        local = self.preflight(store=False)
+        self.assertEqual(local["heads"], {"code": out["heads"]["code"]})
+        self.assertEqual(local["bases"], {"code": out["heads"]["code"]})
+        self.assertEqual(local["diff_bytes"], 0)
 
     def test_preflight_diff_over_bound_exit_1(self):
         self.commit(self.code, {"big.txt": ("x" * 99 + "\n") * 15500}, "feat: big file")
@@ -1369,11 +1377,18 @@ class RecordGateTests(Base):
         out = self.record_out(absent, published, expect=2)
         self.assertIn("does not exist", out["message"])
         self.assertEqual(published.read_text(encoding="utf-8"), VERDICT_OK)
-        out = self.script("record", "--kind", "preship", "--change", CHANGE, "--result", absent,
+        previous = {"summary": "Earlier pass", "findings": []}
+        old_record = Path(self.record(previous)["record"])
+        stale = self.tmp / "subagent-findings.json"
+        self.commit(self.code, {"extra.py": "x = 1\n"}, f"feat({CHANGE}): new diff")
+        fresh = self.tmp / "current-findings.json"
+        out = self.script("record", "--kind", "preship", "--change", CHANGE, "--result", fresh,
                           "--route", "subagent", "--settings", self.settings, "--preflight", self.preflight_file(),
                           expect=2)
         self.assertIn("does not exist", out["message"])
-        self.assertEqual(self.record_files(), [])
+        self.assertEqual(self.gate()["status"], "missing")
+        self.assertEqual(json.loads(stale.read_text(encoding="utf-8")), previous)
+        self.assertEqual(self.record_files(), [old_record])
 
     def test_record_preship_prose_exit_3_no_record(self):
         p = self.put("prose.json", "no issues found\n")

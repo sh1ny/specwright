@@ -136,7 +136,10 @@ class ReviewSkill(unittest.TestCase):
         self.assertRegex(reviewer, r"git show[^`]+<planning-head>:<path>")
         self.assertRegex(reviewer, r"git ls-tree[^`]+<planning-head>")
         self.assertRegex(reviewer, r"(?is)artifact.{0,120}never.{0,80}working tree")
-        self.assertRegex(self.section("pre-ship review"), r"(?is)Antigravity.{0,160}preflight `heads`")
+        preship = self.section("pre-ship review")
+        self.assertRegex(preship, r"(?is)Antigravity.{0,160}preflight `bases` and `heads`")
+        self.assertRegex(preship, r"(?is)fresh.*?nonexistent.*?findings path.*?per invocation")
+        self.assertRegex(preship, r"(?is)record.{0,100}only the file allocated for that invocation")
         self.assertRegex(reviewer, r"(?is)named findings file.{0,200}matches the schema")
 
     def test_design_reviews_use_routes_and_record(self):
