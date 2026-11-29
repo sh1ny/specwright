@@ -63,6 +63,14 @@ See [proposal.md](proposal.md) for the CI failures and scope. `installFakeSw` an
 - **Important:** Yes, changes the result of a concurrent source-build install.
 - **Chosen by:** user (item 139, “Fail cleanly, keep the design”).
 
+### D6: Accept the remaining AOT startup window for this change
+
+- **Choice:** Keep the copy child and the fail-closed rule for a detected replacement. On the ambiguous ` (deleted)` suffix, compare device and inode with the running image so a literal filename still works. Record the remaining AOT startup race in ADR 0046 and [#272](https://github.com/sh1ny/specwright/issues/272).
+- **Rejected:** Add native OFD locking or a hard-link pin in this change. Dart's Linux lock is process-associated; a true OFD lock would require new native locking code.
+- **Reversal cost:** Low.
+- **Important:** Yes, owner waiver of pre-ship F1. The owner accepted the narrow window between concurrent installs of the same `sw`; the goal here is to fix the updater's CI `ETXTBSY` failure.
+- **Chosen by:** user (item 139, “Ship it, file an issue”).
+
 ### Decision summary
 
 | # | Decision | Choice | Rejected | Reversal cost | Important | Chosen by |
@@ -73,6 +81,7 @@ See [proposal.md](proposal.md) for the CI failures and scope. `installFakeSw` an
 | D3 | Check observation and output | Observe real version starts; fixed overflow error and 4 KiB diagnostic cap | Infer order or report overflow bytes | Low | Yes | user |
 | D4 | Failure contract and image identity | Bounded launch refusal, existing sweep errors, live-image invariant in ADR 0046 | Uncaught launch refusal or pathname identity | Low | Yes | user |
 | D5 | AOT pathname replacement | Retain the same-image target, stop on an unlinked running image | Start the replacement or use an OS copy tool | Low | Yes | user |
+| D6 | Residual AOT window | Keep copy isolation; document and track the waived startup race | OFD locking or a hard-link pin in this change | Low | Yes | user |
 
 ## Assumptions
 
@@ -84,7 +93,7 @@ See [proposal.md](proposal.md) for the CI failures and scope. `installFakeSw` an
 
 - **C1:** A Linux executable staging writer belongs only to its dedicated copy child. The installer waits for its exit before chmod and version check; parent close, close-on-exec, and rename of an inode with an inherited writer are insufficient. Kind: invariant. Destination: ADR 0046.
 - **C2:** A Linux fixture copy must create a fresh inode, wait for its copy child to exit, then rename the runnable file onto the requested path. Rewriting the old inode leaves any old writer attached to the returned file. Kind: invariant. Destination: doc comment: cli/test/update/fake_sw.dart copyFakeSw.
-- **C3:** Linux production copy launches only the running image through `/proc/self/exe`. If its pathname has been unlinked, fail without launching the replacement or placing anything. Kind: invariant. Destination: ADR 0046.
+- **C3:** Linux production copy launches through `/proc/self/exe`, never directly by the installed pathname. A detected unlink fails before placement. Dart can separately reopen the pathname during snapshot startup; the owner accepted that residual window. Kind: deliberate gap. Destination: ADR 0046.
 
 ## Diagrams
 
@@ -131,7 +140,7 @@ flowchart LR
 | Component | Failure | Recovery | Retry safe? | Who finds out |
 |---|---|---|---|---|
 | Copy child | Pre-start `Unrepresentable`, failed start, copy, flush or exit | Translate the thrown refusal at the Linux copy call (`cli/lib/src/process/launch.dart:91-117,198-200`) with fixed text within the 4 KiB bound. All copy failures use `file_operation_failed` and best-effort stage cleanup (`cli/lib/src/commands/update.dart:102-114`; `cli/lib/src/update/sw_install.dart:333-335`). The generic launcher keeps its refusal behavior. | No retry in the command | Caller |
-| Running Linux installer | Its executable pathname is replaced and the old image is unlinked | Report `file_operation_failed`, clean the private stage, and never run the replacement, check the staged file, or place the build or notice | Caller can invoke the current `sw` explicitly | Caller |
+| Running Linux installer | Its executable pathname is replaced and the old image is unlinked | A detected unlink returns `file_operation_failed`, cleans the private stage and stops before the staged version check or placement. The parent never directly starts the replacement executable. Dart AOT startup can still load a replacement snapshot if another install replaces the pathname in its startup window (D6). | Caller can invoke the current `sw` explicitly | Caller |
 | Installer | Interrupted, or a concurrent install removes an old stage | The one-hour sweep is age-based and best effort, not a liveness check (`cli/lib/src/update/sw_install.dart:26,358-383`). The child writes only the private stage. A missing stage during the subsequent notice copy gives `file_operation_failed`; a missing executable at entry or a launch failure during the version check gives `sw_check_failed` (`cli/lib/src/update/place.dart:72-90`; `cli/lib/src/update/sw_install.dart:305-313`). After a successful check, a missing executable or notice during the two staged hash reads gives `file_operation_failed` before placement (`cli/lib/src/update/sw_install.dart:315-327`). | A new attempt has its own stage | Caller on failure or interruption |
 | Version check | Bad executable or wrong version/interface | Existing check and cleanup, no change to installed binary | No retry in the command | Caller |
 

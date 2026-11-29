@@ -1,6 +1,6 @@
 # Linux regression evidence
 
-Both Linux ARM64 jobs reported `ProcessException: Text file busy` while running an updater fixture's `version --json`: [141193111403](https://github.com/sh1ny/specwright/actions/runs/46213786666/job/141193111403) and [140703408797](https://github.com/sh1ny/specwright/actions/runs/46212962404/job/140703408797). The first job also failed on a production-created `.sw-*.stage/sw` in the `--build` version-mismatch case.
+Both Linux ARM64 jobs reported `ProcessException: Text file busy` while running an updater fixture's `version --json`: [141193111403](https://github.com/sh1ny/specwright/actions/runs/46213786666/job/141193111403) and [140703408797](https://github.com/sh1ny/specwright/actions/runs/46057487261/job/140703408797). The first job also failed on a production-created `.sw-*.stage/sw` in the `--build` version-mismatch case.
 
 ## A2: Writer lifetime
 

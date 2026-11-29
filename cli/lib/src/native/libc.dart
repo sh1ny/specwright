@@ -35,6 +35,46 @@ final int Function(int, Pointer<Uint8>, int, int) _faccessat = _libc
 final int Function(int) _close = _libc
     .lookupFunction<Int32 Function(Int32), int Function(int)>('close');
 
+final _statx = _libc.providesSymbol('statx')
+    ? _libc.lookupFunction<
+        Int32 Function(Int32, Pointer<Utf8>, Int32, Uint32, Pointer<Uint8>),
+        int Function(int, Pointer<Utf8>, int, int, Pointer<Uint8>)
+      >('statx')
+    : null;
+
+/// Whether two Linux paths resolve to the same inode, following links.
+/// Call only on Linux; statx(2) is not available on macOS.
+bool sameLinuxInode(String first, String second) {
+  final statx = _statx;
+  if (statx == null) return false;
+  // Linux's fixed 256-byte statx ABI: mask at 0x00, inode at 0x20, and
+  // filesystem device major/minor at 0x88/0x8c (linux/stat.h).
+  const wantInode = 0x100;
+  final data = calloc<Uint8>(256);
+  bool stat(String path) {
+    final name = path.toNativeUtf8();
+    try {
+      return statx(atFdcwd, name, 0, wantInode, data) == 0 &&
+          (data.cast<Uint32>().value & wantInode) != 0;
+    } finally {
+      malloc.free(name);
+    }
+  }
+
+  try {
+    if (!stat(first)) return false;
+    final inode = (data + 0x20).cast<Uint64>();
+    final device = (data + 0x88).cast<Uint32>();
+    final (ino, major, minor) = (inode.value, device[0], device[1]);
+    return stat(second) &&
+        inode.value == ino &&
+        device[0] == major &&
+        device[1] == minor;
+  } finally {
+    calloc.free(data);
+  }
+}
+
 const int sigkill = 9;
 
 /// Creates the file at [path] (NUL-free bytes) with `O_CREAT|O_EXCL|O_WRONLY` and [mode], then closes it.

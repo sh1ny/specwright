@@ -390,7 +390,7 @@ void main() {
       'the compiled installer refuses its replacement',
       () async {
         final source = copyFakeSw(fake, '${work.path}/build', _exe);
-        final installer = '${work.path}/installer';
+        final installer = '${work.path}/installer (deleted)';
         final compiled = await Process.run(Platform.resolvedExecutable, [
           'compile',
           'exe',
@@ -438,6 +438,7 @@ void main() {
             expect(stdout.current, 'ready');
             if (replace) {
               final replacement = copyFakeSw(fake, work.path, 'replacement');
+              copyFakeSw(fake, work.path, 'installer (deleted) (deleted)');
               File(replacement).renameSync(installer);
             }
             await process.stdin.close();

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../native/libc.dart' show sameLinuxInode;
 import '../process/bounded_run.dart' show ProcessStarter;
 import '../process/command_line.dart' show Unrepresentable;
 import '../process/launch.dart';
@@ -60,7 +61,8 @@ String? _copyFailure(LaunchResult result) {
 void _requireNamedRunningImage() {
   // Linux adds this marker after an unlink. Dart's AOT startup reopens that
   // resolved pathname for the appended snapshot; never use a replacement.
-  if (Link(_runningImage).targetSync().endsWith(' (deleted)')) {
+  final path = Link(_runningImage).targetSync();
+  if (path.endsWith(' (deleted)') && !sameLinuxInode(_runningImage, path)) {
     throw const FileSystemException(
       'the running sw executable was replaced or removed; use the current sw',
     );

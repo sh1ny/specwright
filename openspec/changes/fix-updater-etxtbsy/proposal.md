@@ -45,8 +45,9 @@ Source: setting
 
 ## Release Notes
 
-Fix a Linux race that could prevent `sw update sw-install --build` from running the staged executable. If a concurrent install replaces the running installer, the command stops without placing the build or notice.
+Fix a Linux race that could prevent `sw update sw-install --build` from running the staged executable.
 
 ### Fixed
 
 - Wait for the staged executable's writer to release the file before checking the build on Linux (#267).
+- If Linux source-build staging detects that the running `sw` was replaced, stop without placing the build or notice. Start again with the current `sw` (#272).
