@@ -180,6 +180,8 @@ class ReviewSkill(unittest.TestCase):
         dispatch = step[start:step.find("record --kind preship", start)]
         self.assertIn("root.path", dispatch, "the dispatch does not give the reviewer the resolved planning root")
         self.assertRegex(dispatch, r"store id", "the dispatch does not give the reviewer the store id")
+        self.assertRegex(dispatch, r"(?i)installed project skills.{0,100}`SKILL\.md` path.{0,100}`none`",
+                         "the dispatch must name applicable installed skills and paths, or say none")
 
     def test_subagent_dispatch_passes_preflight_artifacts(self):
         step = self.section("pre-ship review")
