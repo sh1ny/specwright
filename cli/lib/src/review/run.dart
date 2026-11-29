@@ -664,21 +664,28 @@ class _ReviewOperations {
     final started = _now();
     final skipped = _loadSelection(args.values['selection'], route);
     Map<String, Object?>? preHeads;
+    Map<String, Object?>? preBases;
     if (kind == 'preship') {
       try {
         final value = jsonDecode(
           File(args.values['preflight']!).readAsStringSync(),
         );
-        if (value is Map && value['heads'] is Map) {
+        if (value is Map && value['heads'] is Map && value['bases'] is Map) {
           preHeads = (value['heads'] as Map).cast<String, Object?>();
+          preBases = (value['bases'] as Map).cast<String, Object?>();
         }
       } on Object {
         preHeads = null;
+        preBases = null;
       }
-      if (preHeads == null || preHeads['code'] is! String) {
+      if (preHeads == null ||
+          preHeads['code'] is! String ||
+          preBases == null ||
+          preHeads.length != preBases.length ||
+          preHeads.keys.any((key) => preBases![key] is! String)) {
         throw ReviewStop(
           'usage',
-          '--preflight ${args.values['preflight']} is not the output of `preflight` (no heads)',
+          '--preflight ${args.values['preflight']} is not the output of `preflight` (missing heads or bases)',
           code: 2,
         );
       }
@@ -792,19 +799,6 @@ class _ReviewOperations {
         },
       );
     }
-    final base = <String, Object?>{};
-    for (final (key, dir, override) in <(String, String?, String?)>[
-      ('code', codeDir, args.values['base']),
-      ('store', storeDir, args.values['store_base']),
-    ]) {
-      if (dir == null) continue;
-      try {
-        final ref = await _mainRefFor(settings.values, key, dir, override);
-        base[key] = await _gitOut(dir, ['rev-parse', ref]);
-      } on ReviewStop {
-        base[key] = null;
-      }
-    }
     final receipt = _makeReceipt(
       route: route,
       skipped: skipped,
@@ -821,7 +815,7 @@ class _ReviewOperations {
       'kind': 'preship',
       'change': args.values['change']!,
       'heads': heads,
-      'base': base,
+      'base': preBases!,
       'route': route,
       'receipt': receipt,
       'findings': findings,

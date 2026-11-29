@@ -934,6 +934,15 @@ class RunTests(Base):
             self.git(repo, "update-ref", "refs/heads/main", head)
             self.assertEqual(self.git(repo, "diff", f"main...{head}"), "")
             self.assertNotEqual(self.git(repo, "diff", f"{out['bases'][key]}...{head}"), "")
+        record = self.script(
+            "record", "--kind", "preship", "--change", CHANGE, "--route", "subagent",
+            "--result", self.put("findings.json", json.dumps(VALID)),
+            "--preflight", self.put("preflight.json", json.dumps(out)),
+            "--settings", self.settings, "--base", "main", "--store", self.store, "--store-base", "main",
+        )
+        saved = json.loads(Path(record["record"]).read_text(encoding="utf-8"))
+        self.assertEqual(saved["heads"], out["heads"])
+        self.assertEqual(saved["base"], out["bases"])
         local = self.preflight(store=False)
         self.assertEqual(local["heads"], {"code": out["heads"]["code"]})
         self.assertEqual(local["bases"], {"code": out["heads"]["code"]})
