@@ -13,7 +13,7 @@ No delta specifications. These regressions exercise the existing source-build in
 
 ## 1. Document executable copy ownership
 
-- [ ] 1.1 Record C1 and C3 in ADR 0046 and index the amendment in `openspec/architecture.md`; verify with OpenSpec validation.
+- [x] 1.1 Record C1 and C3 in ADR 0046 and index the amendment in `openspec/architecture.md`; verify with OpenSpec validation.
 
 ## 2. Fix Linux executable staging
 
