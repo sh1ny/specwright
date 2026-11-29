@@ -55,6 +55,14 @@ TIER: FULL
 - **Important:** yes; sets the reviewer tool and permission boundary.
 - **Chosen by:** user, item 132 (event `e4210`).
 
+### D5: Use normal Git diff conversion
+
+- **Choice:** Keep Git's normal diff conversion for preflight and review. The operator trusts the machine and its Git configuration; configured converters are not part of the reviewer isolation boundary. Diff contents still count as untrusted input.
+- **Rejected:** Force raw diffs in every review route and disable configured conversion.
+- **Reversal cost:** low
+- **Important:** yes; determines which content the reviewer sees and preflight counts.
+- **Chosen by:** user, item 132 (event `e4280`).
+
 ### Decision summary
 
 | # | Decision | Choice | Rejected | Reversal cost | Important | Chosen by |
@@ -65,6 +73,7 @@ TIER: FULL
 | D2 | Full implementer | Pro; Flash for light | Inherit full model | low | yes | user |
 | D3 | Fallback reviewer model | Pro | Inherit host model | low | yes | user |
 | D4 | Fallback reviewer contract | Native tools; one report; read-only Git and OpenSpec by instruction | New orchestrator-owned data path | medium | yes | user |
+| D5 | Review diff | Normal Git conversion on a trusted checkout | Force raw diffs | low | yes | user |
 
 ## Assumptions
 
