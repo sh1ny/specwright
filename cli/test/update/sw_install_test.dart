@@ -4,6 +4,8 @@ import 'dart:ffi' show Abi;
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:specwright_cli/src/process/bounded_run.dart'
+    show ProcessStarter;
 import 'package:specwright_cli/src/update/file_ops.dart';
 import 'package:specwright_cli/src/update/options.dart'
     show parseUpdateOptions, updateInterface;
@@ -56,13 +58,45 @@ bool _isPart(String path) => _partName.hasMatch(p.basename(path));
 
 bool _isStage(String path) => p.basename(path).endsWith('.stage');
 
+ProcessStarter _startBuildWith(
+  String copier, {
+  Map<String, String>? copyEnvironment,
+  void Function(Process)? onCopy,
+  void Function(List<String>)? onVersion,
+}) =>
+    (
+      executable,
+      args, {
+      environment,
+      includeParentEnvironment = true,
+      workingDirectory,
+    }) async {
+      final isCopy = args.first == executableCopyCommand;
+      if (!isCopy) onVersion?.call([executable, ...args]);
+      final process = await Process.start(
+        isCopy ? copier : executable,
+        args,
+        environment: isCopy && copyEnvironment != null
+            ? {...?environment, ...copyEnvironment}
+            : environment,
+        includeParentEnvironment: includeParentEnvironment,
+        workingDirectory: workingDirectory,
+      );
+      if (isCopy) onCopy?.call(process);
+      return process;
+    };
+
 /// File operations whose `remove` fails for the paths [failRemove] names (as a
 /// held file does) and whose `rename` fails for those [failRename] names;
 /// everything else is the counted wrapper. [renamed] lists every rename's
 /// target, [refused] every refused removal.
 class _Ops extends UpdateFileOps {
-  _Ops(Map<String, String> env, {this.failRemove, this.failRename})
-    : super(environment: env);
+  _Ops(
+    Map<String, String> env, {
+    this.failRemove,
+    this.failRename,
+    super.startBuildProcess,
+  }) : super(environment: env);
 
   final bool Function(String path)? failRemove;
   final bool Function(String to)? failRename;
@@ -145,18 +179,25 @@ void main() {
     void Function(int code)? exitProcess,
     UpdateFileOps? fileOps,
   }) async {
+    final environment = {
+      'SPECWRIGHT_HOME': home,
+      'SPECWRIGHT_UPDATE_COUNT': log,
+      ...env,
+    };
     final out = <int>[];
     final code = await runUpdateCommand(
       args,
       writeOut: out.addAll,
       cwd: work.path,
       exitProcess: exitProcess,
-      fileOps: fileOps,
-      environment: {
-        'SPECWRIGHT_HOME': home,
-        'SPECWRIGHT_UPDATE_COUNT': log,
-        ...env,
-      },
+      fileOps:
+          fileOps ??
+          UpdateFileOps(
+            environment: environment,
+            exitProcess: exitProcess,
+            startBuildProcess: _startBuildWith(fake),
+          ),
+      environment: environment,
     );
     final text = utf8.decode(out);
     expect(text.endsWith('\n'), isTrue);
@@ -180,6 +221,7 @@ void main() {
       String file, {
       String? tree_,
       List<String> more = const [],
+      UpdateFileOps? ops,
     }) => run([
       '--code',
       work.path,
@@ -189,7 +231,247 @@ void main() {
       file,
       ...more,
       'sw-install',
-    ]);
+    ], fileOps: ops);
+
+    void seedInstall() {
+      Directory(bin()).createSync(recursive: true);
+      File('${bin()}/$_exe').writeAsStringSync('previous executable');
+      File('${bin()}/$_notice').writeAsStringSync('previous notice');
+    }
+
+    void expectPreviousInstall() {
+      expect(File('${bin()}/$_exe').readAsStringSync(), 'previous executable');
+      expect(File('${bin()}/$_notice').readAsStringSync(), 'previous notice');
+    }
+
+    void expectNoStages() {
+      expect(
+        Directory(bin()).listSync().map((e) => e.path).where(_isStage),
+        isEmpty,
+      );
+    }
+
+    for (final copyExit in [0, 7]) {
+      test(
+        copyExit == 0
+            ? 'waits for a successful copy child exit before checking'
+            : 'a failed copy child leaves the installation unchanged',
+        () async {
+          seedInstall();
+          final source = copyFakeSw(fake, '${work.path}/build', _exe);
+          final server = await ServerSocket.bind(
+            InternetAddress.loopbackIPv4,
+            0,
+          );
+          final clients = StreamIterator<Socket>(server);
+          final versions = <List<String>>[];
+          Process? copier;
+          Socket? peer;
+          StreamIterator<String>? lines;
+          final install = build(
+            source,
+            ops: _Ops(
+              {'SPECWRIGHT_UPDATE_COUNT': log},
+              startBuildProcess: _startBuildWith(
+                fake,
+                copyEnvironment: {'FAKE_SW_COPY_GATE': '${server.port}'},
+                onCopy: (process) => copier = process,
+                onVersion: versions.add,
+              ),
+            ),
+          );
+
+          Future<T> beforeExit<T>(Future<T> event) => Future.any([
+            event,
+            install.then<T>(
+              (result) => fail('installer returned before copy exit: $result'),
+            ),
+          ]).timeout(fakeSwGuard);
+
+          try {
+            expect(await beforeExit(clients.moveNext()), isTrue);
+            final socket = peer = clients.current;
+            final responses = lines = StreamIterator(
+              utf8.decoder.bind(socket).transform(const LineSplitter()),
+            );
+            expect(await beforeExit(responses.moveNext()), isTrue);
+            final staged = responses.current;
+
+            void expectNotChecked() {
+              expect(File(staged).statSync().mode & 0x49, 0);
+              expect(versions, isEmpty);
+              expectPreviousInstall();
+            }
+
+            expectNotChecked();
+            socket.writeln('close');
+            await socket.flush();
+            expect(await beforeExit(responses.moveNext()), isTrue);
+            expect(responses.current, 'closed');
+            expectNotChecked();
+
+            socket.writeln(copyExit);
+            await socket.flush();
+            final (code, doc) = await install.timeout(fakeSwGuard);
+            if (copyExit == 0) {
+              expect(code, 0, reason: '$doc');
+              expect(doc['action'], 'replaced');
+              expect(versions, [
+                [staged, 'version', '--json'],
+              ]);
+              expect(fileSha('${bin()}/$_exe'), fileSha(source));
+              expect(File('${bin()}/$_notice').readAsStringSync(), _noticeText);
+            } else {
+              expect(code, 1);
+              expect(doc['error'], 'file_operation_failed');
+              expect(versions, isEmpty);
+              expectPreviousInstall();
+            }
+            expectNoStages();
+          } finally {
+            peer?.destroy();
+            await lines?.cancel();
+            await clients.cancel();
+            await server.close();
+            try {
+              await install.timeout(fakeSwGuard);
+            } on TimeoutException {
+              final process = copier;
+              if (process != null) {
+                process.kill(ProcessSignal.sigkill);
+                await process.exitCode;
+              }
+              rethrow;
+            }
+          }
+        },
+        skip: !Platform.isLinux,
+        timeout: const Timeout(Duration(minutes: 8)),
+      );
+    }
+
+    test('copy child start failure preserves the installation', () async {
+      seedInstall();
+      final source = copyFakeSw(fake, '${work.path}/build', _exe);
+      final (code, doc) = await build(
+        source,
+        ops: _Ops({
+          'SPECWRIGHT_UPDATE_COUNT': log,
+        }, startBuildProcess: _startBuildWith('${work.path}/missing')),
+      );
+      expect(code, 1);
+      expect(doc['error'], 'file_operation_failed');
+      expectPreviousInstall();
+      expectNoStages();
+    }, skip: !Platform.isLinux);
+
+    test('copy child overflow does not report child output', () async {
+      seedInstall();
+      final source = copyFakeSw(fake, '${work.path}/build', _exe);
+      final (code, doc) = await build(
+        source,
+        ops: _Ops(
+          {'SPECWRIGHT_UPDATE_COUNT': log},
+          startBuildProcess: _startBuildWith(
+            fake,
+            copyEnvironment: {'FAKE_SW_COPY_OVERFLOW': '1'},
+          ),
+        ),
+      );
+      expect(code, 1);
+      expect(doc['error'], 'file_operation_failed');
+      expect(doc['message'], contains('copy helper output exceeds 4 KiB'));
+      expect(doc['message'], isNot(contains('fixture-private-diagnostic')));
+      expectPreviousInstall();
+      expectNoStages();
+    }, skip: !Platform.isLinux);
+
+    test(
+      'the compiled installer refuses its replacement',
+      () async {
+        final source = copyFakeSw(fake, '${work.path}/build', _exe);
+        final installer = '${work.path}/installer';
+        final compiled = await Process.run(Platform.resolvedExecutable, [
+          'compile',
+          'exe',
+          '--define=SW_VERSION=0.37.0',
+          '-o',
+          installer,
+          'test/update/fixtures/gated_sw_main.dart',
+        ]);
+        expect(
+          compiled.exitCode,
+          0,
+          reason: '${compiled.stdout}${compiled.stderr}',
+        );
+        final marker = '${work.path}/replacement-ran';
+
+        Future<(int, Map<String, Object?>)> runInstaller({
+          required bool replace,
+        }) async {
+          final process = await Process.start(
+            installer,
+            [
+              'update',
+              '--code',
+              work.path,
+              '--download',
+              tree(),
+              '--build',
+              source,
+              'sw-install',
+            ],
+            environment: {
+              'SPECWRIGHT_HOME': home,
+              'FAKE_SW_COPY_MARKER': marker,
+            },
+            workingDirectory: work.path,
+          );
+          final diagnostics = process.stderr.drain<void>();
+          final stdout = StreamIterator(
+            process.stdout
+                .transform(utf8.decoder)
+                .transform(const LineSplitter()),
+          );
+          try {
+            expect(await stdout.moveNext().timeout(fakeSwGuard), isTrue);
+            expect(stdout.current, 'ready');
+            if (replace) {
+              final replacement = copyFakeSw(fake, work.path, 'replacement');
+              File(replacement).renameSync(installer);
+            }
+            await process.stdin.close();
+            expect(await stdout.moveNext().timeout(fakeSwGuard), isTrue);
+            final doc = jsonDecode(stdout.current) as Map<String, Object?>;
+            return (await reapFakeSw(process), doc);
+          } finally {
+            try {
+              await process.stdin.close();
+            } finally {
+              await stdout.cancel();
+              await reapFakeSw(process);
+              await diagnostics;
+            }
+          }
+        }
+
+        final (success, installed) = await runInstaller(replace: false);
+        expect(success, 0, reason: '$installed');
+        expect(installed['action'], 'installed');
+        expect(fileSha('${bin()}/$_exe'), fileSha(source));
+
+        seedInstall();
+        final (code, stop) = await runInstaller(replace: true);
+        expect(code, 1, reason: '$stop');
+        expect(stop['error'], 'file_operation_failed');
+        expect(stop['message'], contains('running sw executable was replaced'));
+        expect(File(marker).existsSync(), isFalse);
+        expectPreviousInstall();
+        expectNoStages();
+      },
+      skip: !Platform.isLinux,
+      timeout: const Timeout(Duration(minutes: 5)),
+    );
 
     test('places the binary and the notice, notice first', () async {
       final source = copyFakeSw(fake, '${work.path}/build', _exe);
@@ -284,7 +566,11 @@ void main() {
 
     test('a failed .stage delete keeps the build result', () async {
       final source = copyFakeSw(fake, '${work.path}/build', _exe);
-      final ops = _Ops({'SPECWRIGHT_UPDATE_COUNT': log}, failRemove: _isStage);
+      final ops = _Ops(
+        {'SPECWRIGHT_UPDATE_COUNT': log},
+        failRemove: _isStage,
+        startBuildProcess: _startBuildWith(fake),
+      );
       List<String> stages() =>
           Directory(bin())
               .listSync()

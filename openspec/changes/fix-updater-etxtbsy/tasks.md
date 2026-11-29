@@ -6,10 +6,10 @@ Source-build regressions, including the amended `install-update` scenario.
 
 | Requirement | Scenario | Test file | Test name | State |
 |---|---|---|---|---|
-| install-update → A main install builds sw from the clone | Linux fixture replaces an inode that still has a writer | `cli/test/update/place_test.dart` | `replacement runs while a writer holds the old fixture` | red |
-| install-update → A main install builds sw from the clone | Copy child closes its writer, then exits | `cli/test/update/sw_install_test.dart` | `waits for a successful copy child exit before checking` | red |
-| install-update → A main install builds sw from the clone | Copy fails before placement | `cli/test/update/sw_install_test.dart` | `a failed copy child leaves the installation unchanged` | red |
-| install-update → Linux source-build staging refuses a replaced installer | An install replaces the running sw before its copy child starts | `cli/test/update/sw_install_test.dart` | `the compiled installer refuses its replacement` | red |
+| install-update → A main install builds sw from the clone | Linux fixture replaces an inode that still has a writer | `cli/test/update/place_test.dart` | `replacement runs while a writer holds the old fixture` | green |
+| install-update → A main install builds sw from the clone | Copy child closes its writer, then exits | `cli/test/update/sw_install_test.dart` | `waits for a successful copy child exit before checking` | green |
+| install-update → A main install builds sw from the clone | Copy fails before placement | `cli/test/update/sw_install_test.dart` | `a failed copy child leaves the installation unchanged` | green |
+| install-update → Linux source-build staging refuses a replaced installer | An install replaces the running sw before its copy child starts | `cli/test/update/sw_install_test.dart` | `the compiled installer refuses its replacement` | green |
 
 ## 1. Document executable copy ownership
 
@@ -17,9 +17,9 @@ Source-build regressions, including the amended `install-update` scenario.
 
 ## 2. Fix Linux executable staging
 
-- [ ] 2.1 [evidence] Verify A2 and A3 against the pinned SDK and Linux pipe-gated probes; add the fixture regression and record its red run → evidence/linux-regression.md.
-- [ ] 2.2 Add installer regressions for the two copy barriers, start and exit failures, capped diagnostics, and the compiled entry point after pathname replacement; run the updater test modules.
-- [ ] 2.3 Implement the private production copy child and carry C2 in the shared fixture helper; run both updater test modules green with pinned Dart on Linux.
+- [x] 2.1 [evidence] Verify A2 and A3 against the pinned SDK and Linux pipe-gated probes; add the fixture regression and record its red run → evidence/linux-regression.md.
+- [x] 2.2 Add installer regressions for the two copy barriers, start and exit failures, capped diagnostics, and the compiled entry point after pathname replacement; run the updater test modules.
+- [x] 2.3 Implement the private production copy child and carry C2 in the shared fixture helper; run both updater test modules green with pinned Dart on Linux.
 
 ## 3. Prepare the patch release
 

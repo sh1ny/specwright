@@ -301,11 +301,15 @@ Future<Map<String, Object?>> _placeBuild({
   files.mkdir(stage);
   try {
     // copies, so the file named by --build is never the one that is renamed
-    files.copy(build, stage);
+    await files.copyExecutable(build, stage);
     files.copy(noticeSource, stage);
     final part = '$stage/$asset';
     makeExecutable(part);
-    final check = await checkBinary(part, version: version);
+    final check = await checkBinary(
+      part,
+      version: version,
+      startProcess: files.startBuildProcess,
+    );
     if (!check.ok) {
       throw UpdateStop(
         'sw_check_failed',

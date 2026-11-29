@@ -292,6 +292,9 @@ Step 3 - Choose the version, download and compare versions
     before Step 4, name `main`, the failure or the interface found (or that
     there is none) and interface 3, delete `<tmp>` and write no file. Record
     `sw built from main` and the path for Step 8.
+    If a Linux source install says the running executable was replaced,
+    start again using the current `sw`. The failed run places neither the
+    build nor its notice.
 
 Step 4 - Install files (`sw update` stages, then swaps)
 `sw update` below is `<sw> update`, the binary Step 3 placed for the
