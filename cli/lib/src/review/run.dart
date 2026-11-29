@@ -29,7 +29,10 @@ part 'design_inputs.dart';
 part 'design_progress.dart';
 
 const List<String> _acceptedRoutes = ['codex', 'claude', 'omp'];
-const List<String> _runtimes = ['claude', 'codex', 'omp', 'other'];
+
+/// Host names supplied by the caller. Selecting from Antigravity does not
+/// detect or probe `agy`; reviewer CLI names are validated separately.
+const List<String> _runtimes = ['claude', 'codex', 'omp', 'agy', 'other'];
 const int _maxAnswer = 2 * 1024 * 1024;
 const int _maxEventLine = 16 * 1024 * 1024;
 const int _maxStdout = 64 * 1024 * 1024;
@@ -346,7 +349,11 @@ class _ReviewOperations {
     final heads = <String, Object?>{
       'code': await _codeTip(args.values, codeDir),
     };
-    final codeBase = await _resolveBase(codeDir, args.values['base']);
+    final codeBase = await _resolveBase(
+      codeDir,
+      args.values['base'],
+      pin: true,
+    );
     final codeRange = (codeDir, codeBase, heads['code'] as String);
     (String?, String?, String?) storeRange = (null, null, null);
     if (storeArg != null) {
@@ -354,7 +361,7 @@ class _ReviewOperations {
       heads['store'] = storeTip;
       storeRange = (
         storeArg,
-        await _resolveBase(storeArg, args.values['store_base']),
+        await _resolveBase(storeArg, args.values['store_base'], pin: true),
         storeTip,
       );
     }
@@ -374,6 +381,7 @@ class _ReviewOperations {
     return {
       'ok': true,
       'heads': heads,
+      'bases': {'code': codeBase, 'store': ?storeRange.$2},
       'diff_bytes': total,
       'artifacts': artifacts,
     };
@@ -656,21 +664,28 @@ class _ReviewOperations {
     final started = _now();
     final skipped = _loadSelection(args.values['selection'], route);
     Map<String, Object?>? preHeads;
+    Map<String, Object?>? preBases;
     if (kind == 'preship') {
       try {
         final value = jsonDecode(
           File(args.values['preflight']!).readAsStringSync(),
         );
-        if (value is Map && value['heads'] is Map) {
+        if (value is Map && value['heads'] is Map && value['bases'] is Map) {
           preHeads = (value['heads'] as Map).cast<String, Object?>();
+          preBases = (value['bases'] as Map).cast<String, Object?>();
         }
       } on Object {
         preHeads = null;
+        preBases = null;
       }
-      if (preHeads == null || preHeads['code'] is! String) {
+      if (preHeads == null ||
+          preHeads['code'] is! String ||
+          preBases == null ||
+          preHeads.length != preBases.length ||
+          preHeads.keys.any((key) => preBases![key] is! String)) {
         throw ReviewStop(
           'usage',
-          '--preflight ${args.values['preflight']} is not the output of `preflight` (no heads)',
+          '--preflight ${args.values['preflight']} is not the output of `preflight` (missing heads or bases)',
           code: 2,
         );
       }
@@ -745,10 +760,13 @@ class _ReviewOperations {
       return result;
     }
 
-    final findings = _jsonFromText(text);
-    if (findings == null) {
+    final Object? findings;
+    try {
+      findings = jsonDecode(text);
+    } on FormatException {
+      final sample = text.trim();
       invalid(
-        'output is not JSON: ${text.trim().isEmpty ? '(empty)' : text.trim().substring(0, min(120, text.trim().length))}',
+        'output is not JSON: ${sample.isEmpty ? '(empty)' : sample.substring(0, min(120, sample.length))}',
       );
     }
     final problem = _validateFindings(findings);
@@ -784,19 +802,6 @@ class _ReviewOperations {
         },
       );
     }
-    final base = <String, Object?>{};
-    for (final (key, dir, override) in <(String, String?, String?)>[
-      ('code', codeDir, args.values['base']),
-      ('store', storeDir, args.values['store_base']),
-    ]) {
-      if (dir == null) continue;
-      try {
-        final ref = await _mainRefFor(settings.values, key, dir, override);
-        base[key] = await _gitOut(dir, ['rev-parse', ref]);
-      } on ReviewStop {
-        base[key] = null;
-      }
-    }
     final receipt = _makeReceipt(
       route: route,
       skipped: skipped,
@@ -813,7 +818,7 @@ class _ReviewOperations {
       'kind': 'preship',
       'change': args.values['change']!,
       'heads': heads,
-      'base': base,
+      'base': preBases!,
       'route': route,
       'receipt': receipt,
       'findings': findings,
@@ -1096,17 +1101,23 @@ class _ReviewOperations {
     return text;
   }
 
-  Future<String> _resolveBase(String dir, String? base) async {
+  Future<String> _resolveBase(
+    String dir,
+    String? base, {
+    bool pin = false,
+  }) async {
     for (final name
         in base == null || base.isEmpty ? const ['main', 'master'] : [base]) {
       for (final ref in ['refs/heads/$name', 'refs/remotes/origin/$name']) {
-        final found = await git.run(dir, [
-          'show-ref',
-          '--verify',
-          '--quiet',
-          ref,
-        ]);
-        if (found.exitCode == 0) return ref;
+        final found = await git.run(
+          dir,
+          pin
+              ? ['rev-parse', '--verify', '--quiet', '$ref^{commit}']
+              : ['show-ref', '--verify', '--quiet', ref],
+        );
+        if (found.exitCode == 0) {
+          return pin ? _decodeText(found.stdout).trim() : ref;
+        }
       }
     }
     throw ReviewStop(
@@ -1169,7 +1180,7 @@ class _ReviewOperations {
     var total = 0;
     final capture = await git.run(
       dir,
-      ['diff', '--no-color', '--no-ext-diff', '$ref...$tip'],
+      ['diff', '--no-color', '$ref...$tip'],
       stdoutSink: (chunk) async {
         final before = total;
         total += chunk.length;
@@ -1194,12 +1205,7 @@ class _ReviewOperations {
   }
 
   Future<List<String>> _changedFiles(String dir, String ref, String tip) async {
-    final result = await git.run(dir, [
-      'diff',
-      '--name-only',
-      '--no-ext-diff',
-      '$ref...$tip',
-    ]);
+    final result = await git.run(dir, ['diff', '--name-only', '$ref...$tip']);
     if (result.exitCode != 0) return const [];
     return _universalLines(_decodeText(result.stdout))
         .where((line) => line.trim().isNotEmpty)
@@ -1214,9 +1220,9 @@ class _ReviewOperations {
     String tip,
   ) async {
     prefix = prefix.replaceAll(RegExp(r'^/+|/+$'), '');
-    final active = p.join(root, prefix, 'changes', change);
-    var top = active;
-    if (baseRef != null && !Directory(active).existsSync()) {
+    final active = '$prefix/changes/$change';
+    var top = p.join(root, active);
+    if (baseRef != null && !await _isTreeAt(root, tip, active)) {
       final added = await git.run(root, [
         'diff',
         '--no-renames',
@@ -1249,6 +1255,11 @@ class _ReviewOperations {
       ])
         _normal(p.join(top, name)),
     ];
+  }
+
+  Future<bool> _isTreeAt(String root, String tip, String path) async {
+    final result = await git.run(root, ['cat-file', '-t', '$tip:$path']);
+    return result.exitCode == 0 && _decodeText(result.stdout).trim() == 'tree';
   }
 
   Future<String> _buildPrompt({

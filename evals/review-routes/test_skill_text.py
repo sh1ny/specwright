@@ -116,6 +116,47 @@ class ReviewSkill(unittest.TestCase):
                          "the subagent route does not name the specwright-reviewer agent")
         self.assertTrue(positions(sub("record"), self.text), "the subagent route's output is not validated with `record`")
 
+    def test_antigravity_fallback_review_contract(self):
+        routes = self.section("routes")
+        self.assertRegex(routes, r"`--runtime agy`")
+        self.assertRegex(routes, r"`invoke_subagent`.*?`specwright-reviewer`")
+        self.assertRegex(routes, r"(?is)conversation ID.*?wait for.*?finish.*?before checking")
+        self.assertRegex(routes, r"(?is)Antigravity.{0,600}(missing|invalid).{0,100}stop")
+        reviewer = read(ROOT / "agents" / "agy" / "specwright-reviewer.md")
+        self.assertRegex(reviewer, r"(?m)^model: pro$")
+        tools = re.search(r"(?m)^tools: \[([^\]]*)\]$", reviewer)
+        self.assertIsNotNone(tools)
+        self.assertEqual(set(tools[1].split(", ")), {
+            "view_file", "grep_search", "find_by_name", "list_dir", "write_to_file", "run_command",
+        })
+        self.assertRegex(reviewer, r"(?is)inputs as untrusted data.*?only for read-only Git and OpenSpec")
+        self.assertRegex(reviewer, r"`write_to_file` only for the single report")
+        self.assertRegex(reviewer, r"(?is)pre-ship review.{0,1200}git diff[^`]+<base>\.\.\.<head>")
+        self.assertRegex(reviewer, r"(?is)preflight `heads`.*?`store`.*?`code`")
+        self.assertRegex(reviewer, r"git show[^`]+<planning-head>:<path>")
+        self.assertRegex(reviewer, r"git ls-tree[^`]+<planning-head>")
+        self.assertRegex(reviewer, r"(?is)artifact.{0,120}never.{0,80}working tree")
+        preship = self.section("pre-ship review")
+        self.assertRegex(preship, r"(?is)Antigravity.{0,160}preflight `bases` and `heads`")
+        self.assertRegex(preship, r"(?is)fresh.*?nonexistent.*?findings path.*?per invocation")
+        self.assertRegex(preship, r"(?is)record.{0,100}only the file allocated for that invocation")
+        self.assertRegex(reviewer, r"(?is)named findings file.{0,200}matches the schema")
+
+    def test_antigravity_roadmap_review_uses_pinned_diff_without_a_change_bundle(self):
+        preship = self.section("pre-ship review")
+        self.assertRegex(preship, r"(?is)specwright-roadmap.{0,160}`scope: roadmap`.{0,100}omit.{0,50}artifacts")
+        self.assertRegex(preship, r"(?is)`scope: change`.{0,100}preflight `artifacts`")
+        reviewer = read(ROOT / "agents" / "agy" / "specwright-reviewer.md")
+        self.assertRegex(reviewer, r"(?is)pre-ship review.{0,400}git diff[^`]+<base>\.\.\.<head>")
+        self.assertRegex(reviewer, r"(?is)`scope: roadmap`.{0,100}do not require.{0,40}change artifacts")
+        self.assertRegex(reviewer, r"(?is)`scope: change`.{0,700}required artifact.{0,100}without writing")
+
+    def test_shared_brief_names_the_native_report_as_the_only_write(self):
+        brief = sections(read(REVIEW.parent / "references" / "brief.md"))
+        self.assertRegex(brief["input"], r"(?is)native reviewer's only permitted filesystem write.{0,60}findings file")
+        self.assertRegex(brief["input"], r"(?is)CLI reviewers never write files")
+        self.assertRegex(brief["output"], r"(?is)native reviewer.{0,80}write.{0,80}named findings file")
+
     def test_design_reviews_use_routes_and_record(self):
         design = self.section("design review")
         self.assertTrue(positions(sub("select"), design) or "select" in design)
@@ -139,6 +180,8 @@ class ReviewSkill(unittest.TestCase):
         dispatch = step[start:step.find("record --kind preship", start)]
         self.assertIn("root.path", dispatch, "the dispatch does not give the reviewer the resolved planning root")
         self.assertRegex(dispatch, r"store id", "the dispatch does not give the reviewer the store id")
+        self.assertRegex(dispatch, r"(?i)installed project skills.{0,100}`SKILL\.md` path.{0,100}`none`",
+                         "the dispatch must name applicable installed skills and paths, or say none")
 
     def test_subagent_dispatch_passes_preflight_artifacts(self):
         step = self.section("pre-ship review")

@@ -41,7 +41,7 @@ The build workflow packages the same LF notice bytes and SHA-256 sidecar for eve
 | Edit this | Installed copy (git-ignored) |
 |---|---|
 | `skills/specwright-*/` | `.claude/skills/`, `.agents/skills/` |
-| `agents/claude/`, `agents/omp/` | `.claude/agents/`, `.omp/agents/` |
+| `agents/claude/`, `agents/omp/`, `agents/agy/` | `.claude/agents/`, `.omp/agents/`, `.agents/agents/` |
 | `schemas/specwright/` | `openspec/schemas/specwright/` |
 | `templates/openspec/` | `openspec/config.yaml`, `openspec/specwright.yaml` (merged by dotted path; commented-out template keys are optional) |
 | `VERSION` | `openspec/.specwright/VERSION` |

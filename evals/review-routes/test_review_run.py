@@ -249,6 +249,33 @@ class SelectTests(Base):
         self.assertEqual(out["route"], "codex")
         self.assertEqual(self.by_route(out), {"claude": "current runtime"})
 
+    def test_antigravity_runtime_selects_existing_route(self):
+        self.install("codex")
+        out = self.select("agy")
+        self.assertEqual(out["route"], "codex")
+        self.assertEqual(out["skipped"], [])
+
+    def test_antigravity_runtime_falls_back(self):
+        self.set_settings("review:\n  order: [codex]\n")
+        out = self.select("agy")
+        self.assertEqual(out["route"], "subagent")
+        self.assertEqual(self.by_route(out), {"codex": "not installed"})
+
+    def test_antigravity_runtime_respects_cross_model_opt_out(self):
+        self.install("codex")
+        self.set_settings("review:\n  cross_model: false\n  order: [codex]\n")
+        out = self.select("agy")
+        self.assertEqual(out["route"], "subagent")
+        self.assertEqual(self.calls("codex"), [])
+
+    def test_antigravity_runtime_is_not_a_reviewer_route(self):
+        self.install("codex")
+        self.set_settings("review:\n  order: [codex, agy]\n")
+        out = self.select("agy", expect=1)
+        self.assertEqual(out["error"], "unknown_route")
+        self.assertEqual(out["unknown"], ["agy"])
+        self.assertEqual(self.calls("codex"), [])
+
     def test_select_missing_first_route_takes_omp(self):
         self.install("claude", "omp")
         out = self.select("claude")
@@ -896,13 +923,30 @@ class RunTests(Base):
             args += ["--store", self.store, "--store-base", "main"]
         return self.script(*args, expect=expect)
 
-    def test_preflight_prints_heads_and_diff_bytes(self):
+    def test_preflight_pins_both_diff_bases(self):
         out = self.preflight()
-        self.assertEqual(out["ok"], True)
-        self.assertEqual(out["heads"], {"code": self.git(self.code, "rev-parse", "HEAD"),
-                                        "store": self.git(self.store, "rev-parse", "HEAD")})
+        repos = {"code": self.code, "store": self.store}
+        self.assertEqual(out["heads"], {key: self.git(repo, "rev-parse", "HEAD") for key, repo in repos.items()})
+        self.assertEqual(out["bases"], {key: self.git(repo, "rev-parse", "main") for key, repo in repos.items()})
         self.assertGreater(out["diff_bytes"], 0)
-        self.assertEqual(self.preflight(store=False)["heads"], {"code": self.git(self.code, "rev-parse", "HEAD")})
+        for key, repo in repos.items():
+            head = out["heads"][key]
+            self.git(repo, "update-ref", "refs/heads/main", head)
+            self.assertEqual(self.git(repo, "diff", f"main...{head}"), "")
+            self.assertNotEqual(self.git(repo, "diff", f"{out['bases'][key]}...{head}"), "")
+        record = self.script(
+            "record", "--kind", "preship", "--change", CHANGE, "--route", "subagent",
+            "--result", self.put("findings.json", json.dumps(VALID)),
+            "--preflight", self.put("preflight.json", json.dumps(out)),
+            "--settings", self.settings, "--base", "main", "--store", self.store, "--store-base", "main",
+        )
+        saved = json.loads(Path(record["record"]).read_text(encoding="utf-8"))
+        self.assertEqual(saved["heads"], out["heads"])
+        self.assertEqual(saved["base"], out["bases"])
+        local = self.preflight(store=False)
+        self.assertEqual(local["heads"], {"code": out["heads"]["code"]})
+        self.assertEqual(local["bases"], {"code": out["heads"]["code"]})
+        self.assertEqual(local["diff_bytes"], 0)
 
     def test_preflight_diff_over_bound_exit_1(self):
         self.commit(self.code, {"big.txt": ("x" * 99 + "\n") * 15500}, "feat: big file")
@@ -1191,11 +1235,17 @@ class ArtifactPathTests(Base):
     def test_preflight_lists_archived_artifacts(self):
         self.plan(self.code)
         self.archive(self.code)
+        active = self.code / "openspec" / "changes" / CHANGE
+        active.mkdir()
+        (active / "proposal.md").write_text("Uncommitted active proposal\n", encoding="utf-8")
         self.assertEqual(self.preflight_artifacts(), self.named(self.code, f"archive/2026-10-14-{CHANGE}"))
 
     def test_preflight_lists_archived_artifacts_store_backed(self):
         self.plan(self.store)
         self.archive(self.store)
+        active = self.store / "openspec" / "changes" / CHANGE
+        active.mkdir()
+        (active / "proposal.md").write_text("Uncommitted store proposal\n", encoding="utf-8")
         self.assertEqual(self.preflight_artifacts(store=True), self.named(self.store, f"archive/2026-10-14-{CHANGE}"))
 
     def test_preflight_lists_active_artifacts(self):
@@ -1330,12 +1380,43 @@ class RecordGateTests(Base):
         self.assertEqual(out["status"], "invalid")
         self.assertEqual(self.record_files(), [])
 
+    def test_missing_native_report_is_not_published(self):
+        absent = self.tmp / "missing-result.md"
+        published = self.put("published-review.md", VERDICT_OK)
+        out = self.record_out(absent, published, expect=2)
+        self.assertIn("does not exist", out["message"])
+        self.assertEqual(published.read_text(encoding="utf-8"), VERDICT_OK)
+        previous = {"summary": "Earlier pass", "findings": []}
+        old_record = Path(self.record(previous)["record"])
+        stale = self.tmp / "subagent-findings.json"
+        self.commit(self.code, {"extra.py": "x = 1\n"}, f"feat({CHANGE}): new diff")
+        fresh = self.tmp / "current-findings.json"
+        out = self.script("record", "--kind", "preship", "--change", CHANGE, "--result", fresh,
+                          "--route", "subagent", "--settings", self.settings, "--preflight", self.preflight_file(),
+                          expect=2)
+        self.assertIn("does not exist", out["message"])
+        self.assertEqual(self.gate()["status"], "missing")
+        self.assertEqual(json.loads(stale.read_text(encoding="utf-8")), previous)
+        self.assertEqual(self.record_files(), [old_record])
+
     def test_record_preship_prose_exit_3_no_record(self):
         p = self.put("prose.json", "no issues found\n")
         out = self.script("record", "--kind", "preship", "--change", CHANGE, "--result", p, "--route", "subagent",
                           "--settings", self.settings, "--preflight", self.preflight_file(), expect=3)
         self.assertEqual(out["status"], "invalid")
         self.assertEqual(self.record_files(), [])
+
+    def test_record_preship_fenced_example_cannot_replace_blocked_record(self):
+        previous = Path(self.record()["record"])
+        before = previous.read_bytes()
+        example = json.dumps({"summary": "Example only", "findings": []})
+        report = self.put("fenced-example.json", f"Example:\n```json\n{example}\n```\nReview failed.\n")
+        out = self.script("record", "--kind", "preship", "--change", CHANGE, "--result", report,
+                          "--route", "subagent", "--settings", self.settings, "--preflight", self.preflight_file(),
+                          expect=3)
+        self.assertEqual((out["status"], out["error"]), ("invalid", "invalid_output"))
+        self.assertEqual(previous.read_bytes(), before)
+        self.assertEqual(self.gate()["status"], "blocked")
 
     def test_record_design_valid_writes_no_record(self):
         review = self.put("review.md", VERDICT_OK)
@@ -1425,6 +1506,18 @@ class RecordGateTests(Base):
         out = self.record(preflight=False, expect=2)
         self.assertIn("preflight", out["message"])
         self.assertEqual(self.record_files(), [])
+
+    def test_record_preship_rejects_missing_or_mismatched_bases(self):
+        preflight = json.loads(self.preflight_file(store=True).read_text(encoding="utf-8"))
+        heads_only = {"heads": preflight["heads"]}
+        wrong_keys = {**heads_only, "bases": {"code": preflight["bases"]["code"],
+                                             "other": preflight["bases"]["store"]}}
+        for name, payload in (("old preflight", heads_only), ("mismatched repositories", wrong_keys)):
+            with self.subTest(name=name):
+                path = self.put("invalid-preflight.json", json.dumps(payload))
+                out = self.record(store=True, preflight=path, expect=2)
+                self.assertIn("missing heads or bases", out["message"])
+                self.assertEqual(self.record_files(), [])
 
     def test_record_heads_moved_since_preflight(self):
         pre = self.preflight_file()

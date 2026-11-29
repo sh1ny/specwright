@@ -237,16 +237,17 @@ class TestPackPlan(Base):
     def test_user_level_skills_refused(self):
         self.checkout()
         self.download()
-        home = self.tmp / "home" / ".claude" / "skills"
-        self.co.skills.append(home)
+        homes = [self.tmp / "home" / sub / "skills" for sub in (".claude", ".gemini/config")]
+        self.co.skills.extend(homes)
         before = fx.snapshot(self.co.code)
         code, doc = self.plan("--pack", WEB)
         self.assertEqual(code, 1, doc)
-        (r,) = self.refusals(doc, "packs_user_level")
-        self.assertEqual(r["dir"], fx.posix(home))
-        self.assertIn(fx.posix(home), r["message"])
+        refusals = self.refusals(doc, "packs_user_level")
+        self.assertEqual({r["dir"] for r in refusals}, {fx.posix(home) for home in homes})
+        for refusal in refusals:
+            self.assertIn(refusal["dir"], refusal["message"])
         self.assertEqual(fx.snapshot(self.co.code), before)
-        self.assertFalse(home.exists())
+        self.assertTrue(all(not home.exists() for home in homes))
         code, doc = self.plan()  # the same directory without a pack is Specwright's own business
         self.assertEqual(code, 0, doc)
         self.assertEqual(self.refusals(doc, "packs_user_level"), [])

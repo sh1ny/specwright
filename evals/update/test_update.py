@@ -219,6 +219,46 @@ class TestStage(Base):
         r = fx.openspec(["schema", "validate", "specwright"], cwd=co.root)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
+    def test_antigravity_targets(self):
+        co = self.checkout(None, skills_dirs=(".agents/skills",), agents=(("agy", ".agents/agents"),))
+        dl = self.download()
+        skill = "specwright-review/SKILL.md"
+        names = ("specwright-implementer.md", "specwright-implementer-light.md", "specwright-reviewer.md")
+        expected = {name: dl / "agents" / "agy" / name for name in names}
+
+        def install(target):
+            for sub in ("plan", "stage", "swap", "finish"):
+                if sub == "finish":
+                    co.version_file.write_text("0.6.0\n", encoding="utf-8")
+                code, doc, err = self.run_sub(sub, co=target)
+                self.assertEqual(code, 0, f"{sub}: {doc} {err}")
+                self.assertTrue(doc["ok"], doc)
+            self.assertEqual((target.skills[0] / skill).read_bytes(), (dl / "skills" / skill).read_bytes())
+
+        install(co)
+        self.assertEqual({p.name for p in co.agents["agy"].glob("*.md")}, set(names))
+        for name, source in expected.items():
+            self.assertEqual((co.agents["agy"] / name).read_bytes(), source.read_bytes())
+        project_skill = co.skills[0] / skill
+        project_skill.write_bytes(b"project override\n")
+        project_before = fx.tree(co.agents["agy"])
+
+        home = self.tmp / "home" / ".gemini" / "config"
+        user_agents = home / "agents"
+        user_agents.mkdir(parents=True)
+        reviewer = user_agents / "specwright-reviewer.md"
+        reviewer.write_bytes(b"---\nname: specwright-reviewer\nmodel: inherit\n---\nold body\n")
+        user = fx.Checkout(co.code, co.root, [home / "skills"], {"agy": user_agents}, "0.6.0", dl)
+        install(user)
+        self.assertEqual(project_skill.read_bytes(), b"project override\n")
+        self.assertEqual(fx.tree(co.agents["agy"]), project_before)
+        self.assertEqual({p.name for p in user_agents.glob("*.md")}, set(names))
+        for name, source in expected.items():
+            content = source.read_bytes()
+            if name == reviewer.name:
+                content = content.replace(b"model: pro", b"model: inherit", 1)
+            self.assertEqual((user_agents / name).read_bytes(), content)
+
     def test_repeated_agent_kind_keeps_each_directory_model(self):
         co = self.checkout("0.5.0")
         dl = self.download("0.6.0")
