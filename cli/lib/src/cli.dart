@@ -20,6 +20,8 @@ import 'finish/undo_plan.dart';
 import 'process/exec_helper.dart';
 import 'process/platform_tree.dart';
 import 'settings/rules.dart';
+import 'update/file_ops.dart'
+    show executableCopyCommand, runExecutableCopyChild;
 import 'vcs/document.dart' show documentBytes;
 
 const _usage =
@@ -117,6 +119,11 @@ Future<int> runCli(
       hello: platformHello(),
       contain: platformContainment(),
     );
+  }
+  if (io.Platform.isLinux &&
+      args.isNotEmpty &&
+      args.first == executableCopyCommand) {
+    return runExecutableCopyChild(args.sublist(1), err);
   }
   if (args.isNotEmpty && args.first == 'run') {
     return runCommand(

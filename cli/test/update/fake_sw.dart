@@ -1,7 +1,23 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:specwright_cli/src/commands/version.dart' show interfaceVersion;
+import 'package:specwright_cli/src/update/chmod.dart';
+import 'package:specwright_cli/src/update/file_ops.dart'
+    show executableCopyCommand;
 import 'package:test/test.dart';
+
+const fakeSwGuard = Duration(minutes: 2);
+
+Future<int> reapFakeSw(Process process) async {
+  try {
+    return await process.exitCode.timeout(fakeSwGuard);
+  } on TimeoutException {
+    process.kill(ProcessSignal.sigkill);
+    await process.exitCode;
+    rethrow;
+  }
+}
 
 /// Compiles `fixtures/fake_sw_main.dart` once (run from `cli/`) into [dir]
 /// and returns the path of the executable. [version] and [interface] are what
@@ -38,9 +54,7 @@ String installFakeSw(
   String version = '0.37.0',
   String? config,
 }) {
-  Directory(dir).createSync(recursive: true);
-  final path = '$dir/$name';
-  File(compiled).copySync(path);
+  final path = copyFakeSw(compiled, dir, name);
   File('$dir/fake_sw.txt').writeAsStringSync(
     config ?? 'print\n{"version":"$version","interface":$interfaceVersion}\n',
   );
@@ -50,9 +64,30 @@ String installFakeSw(
 /// Puts a copy of the compiled fake sw at `<dir>/<name>` with no
 /// `fake_sw.txt`, so that it reports what it was compiled to report wherever
 /// it is moved. Returns that path.
+///
+/// On Linux, use a fresh inode and wait for the copy child to exit before
+/// making it runnable and renaming over the destination. A writer holding the
+/// old inode must not be able to block execution of the returned path.
 String copyFakeSw(String compiled, String dir, String name) {
-  Directory(dir).createSync(recursive: true);
+  final targetDir = Directory(dir)..createSync(recursive: true);
   final path = '$dir/$name';
-  File(compiled).copySync(path);
+  if (!Platform.isLinux) {
+    File(compiled).copySync(path);
+    return path;
+  }
+  final scratch = targetDir.createTempSync('.fake-sw-');
+  try {
+    final staged = '${scratch.path}/$name';
+    final result = Process.runSync(compiled, [
+      executableCopyCommand,
+      compiled,
+      staged,
+    ]);
+    expect(result.exitCode, 0, reason: '${result.stderr}');
+    expect(makeExecutable(staged), isTrue, reason: 'chmod $staged failed');
+    File(staged).renameSync(path);
+  } finally {
+    scratch.deleteSync(recursive: true);
+  }
   return path;
 }
