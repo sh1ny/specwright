@@ -8,8 +8,15 @@ import 'package:specwright_cli/src/pr/context.dart';
 /// The bounded peer exclusively owns its connection. Fire the live timer
 /// after readiness and wait for peer EOF; do not release it on the passing
 /// path. Local Git and jj peers must have no live timer before release.
-/// The Python fixture checks ordered credentials, cwd and token in a fresh
-/// log captured at read readiness, not in the setup log.
+///
+/// Remove inherited network overrides and start the monotonic hang guard
+/// before dispatch, outside the timer probe. Guard expiry or a bounded
+/// result without manual expiry is a sticky failure. Check the stopwatch
+/// again before accepting the result, even if the guard callback is late.
+///
+/// Before accepting either bounded result, the Python fixture checks
+/// `auth token` followed by `api user`, with the expected cwd and token state
+/// for each identity, in the fresh log captured at read readiness.
 Future<void> main(List<String> args) async {
   final bounded = args[0] == 'bounded';
   final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
@@ -25,9 +32,6 @@ Future<void> main(List<String> args) async {
   String? failure;
   var reached = false;
   const hangGuard = Duration(minutes: 2);
-  // Start the guard before dispatch, outside the timer probe. Network limits
-  // have no inherited overrides; the earlier stopwatch also detects a late
-  // guard callback. Neither guard expiry nor driver release can pass the test.
   final clock = Stopwatch()..start();
   final guard = Timer(hangGuard, () {
     failure ??= 'transport fixture hung';
