@@ -310,9 +310,13 @@ final _copyLinuxGate = RegExp(
   r'if\s*\(\s*!Platform\.isLinux\s*\)\s*\{\s*copy\(source\s*,\s*destDir\);\s*return;\s*\}',
   multiLine: true,
 );
+// Match from the end of the Linux gate to the launch. The target declaration
+// cannot satisfy the check if a nearer binding shadows it at the call.
 final _copyTarget = RegExp(
-  r"""^\s*final\s+target\s*=\s*(['"])\$destDir/\$\{_basename\(source\)\}\1\s*;""",
-  multiLine: true,
+  r"""^\s*if\s*\(\s*!_before\((['"])cp \$source \$destDir\1\)\s*\)\s*return;\s*"""
+  r'\s*_requireNamedRunningImage\(\);\s*'
+  r"""final\s+target\s*=\s*(['"])\$destDir/\$\{_basename\(source\)\}\2\s*;"""
+  r'\s*String\?\s+failure;\s*try\s*\{\s*final\s+result\s*=\s*await\s*$',
 );
 final _copyArgv = RegExp(
   r'^\s*\[\s*_runningImage\s*,\s*executableCopyCommand\s*,\s*source\s*,\s*target\s*,?\s*\]\s*,',
@@ -760,8 +764,16 @@ class UpdateFileOps {
       copy(source, destDir);
       return;
     }
+    if (!_before('cp $source $destDir')) return;
+    _requireNamedRunningImage();
     final target = '$destDir/${_basename(source)}';
-    await launch([_runningImage, executableCopyCommand, source, target], cwd: '.');
+    String? failure;
+    try {
+      final result = await launch([_runningImage, executableCopyCommand, source, target], cwd: '.');
+      failure = _copyFailure(result);
+    } on Unrepresentable {
+      failure = 'copy helper arguments cannot be represented';
+    }
   }
 }
 ''',
@@ -803,6 +815,11 @@ void main() {
         ('source, target]', 'source, target, extra]', 'ordered operands'),
         ('!Platform.isLinux', 'false', 'non-Linux return'),
         (r"'$destDir/${_basename(source)}'", 'source', 'staged target'),
+        (
+          'final result = await launch(',
+          'final target = source; final result = await launch(',
+          'staged target',
+        ),
         ('copyExecutable(', 'other(', 'not a listed runner'),
       ]) {
         final sources = _miniSources();
