@@ -6,7 +6,6 @@ import shlex
 import signal
 import subprocess
 import sys
-import time
 import unittest
 from pathlib import Path
 
@@ -14,23 +13,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'vcs'))
 import sentinels
 import fakeexe  # sentinels puts evals/ on sys.path
+import runner_proc
 import oracle_capture
 import test_workflow_parity as wp
-
-
-def pid_alive(pid):
-    """Whether a process still runs (a zombie an unreaping parent has not collected is stopped all the same)."""
-    if os.name == 'nt':
-        out = subprocess.run(['tasklist', '/FI', f'PID eq {pid}', '/FO', 'CSV', '/NH'], capture_output=True, text=True).stdout
-        return f'"{pid}"' in out
-    try:
-        os.kill(pid, 0)
-    except OSError:
-        return False
-    try:
-        return Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()[0] != 'Z'
-    except (OSError, IndexError):
-        return not subprocess.run(['ps', '-o', 'stat=', '-p', str(pid)], capture_output=True, text=True).stdout.strip().startswith('Z')
 
 
 class WorkflowTransport(wp.WorkflowParity):
@@ -38,6 +23,89 @@ class WorkflowTransport(wp.WorkflowParity):
         result = self.side(args, cwd or self.tmp)
         self.assertTrue(result['stdout'], result)
         return result, json.loads(result['stdout'])
+
+    def deadline_peer(self):
+        """Only the peer holds the socket. Refusal or EOF releases it on driver
+        loss, even without a POSIX marker; the fake Git parent reaps its child."""
+        script = self.tmp / 'deadline-peer.py'
+        script.write_text('''import os
+import socket
+import subprocess
+import sys
+from pathlib import Path
+
+if sys.argv[1:] == ['--spawn']:
+    raise SystemExit(subprocess.call([sys.executable, __file__]))
+if before := os.environ.get('WF_AUTH_AT_READ'):
+    log = Path(os.environ['FAKE_GH_LOG'])
+    Path(before).write_bytes(log.read_bytes() if log.exists() else b'')
+port = int(Path(os.environ['WF_TRANSPORT_PORT']).read_text())
+with socket.create_connection(('127.0.0.1', port)) as peer:
+    peer.recv(1)
+''', encoding='utf-8')
+        return ' '.join(map(shlex.quote, (wp.parity.fixtures.posix(sys.executable), script.as_posix())))
+
+    def transport_with_deadline_probe(self, args, mode):
+        dart = shutil.which('dart')
+        self.assertIsNotNone(dart, 'run the transport eval with mise exec')
+        cli = wp.parity.ROOT / 'cli'
+        driver = cli / 'test/pr/transport_deadline_driver.dart'
+        sw = Path(wp.swcall.argv([])[0]).resolve()
+        scratch = self.tmp / ('transport-' + mode)
+        scratch.mkdir()
+        env = self.env('me', SPECWRIGHT_HOME=str(self.home), GIT_CONFIG_GLOBAL=os.devnull,
+                       GIT_CONFIG_NOSYSTEM='1', WF_TRANSPORT_PORT=str(scratch / 'port'),
+                       WF_LOCAL_PROBE=mode, FAKE_GH_LOG=str(scratch / 'gh.jsonl'))
+        if mode == 'bounded':
+            env['WF_AUTH_AT_READ'] = str(scratch / 'auth-at-read.jsonl')
+        env = {name: value for name, value in env.items() if not name.startswith('SPECWRIGHT_NET_')}
+        suite_spawns = env.get('SPECWRIGHT_TEST_SPAWN_DIR')
+        joins_suite = os.name != 'nt' and suite_spawns
+        spawn_dir = Path(suite_spawns) if suite_spawns else scratch / 'spawns'
+        spawn_dir.mkdir(exist_ok=True)
+        env['SPECWRIGHT_TEST_SPAWN_DIR'] = str(spawn_dir)
+        prior = set(spawn_dir.iterdir())
+        cmd = [dart, f'--packages={cli / ".dart_tool/package_config.json"}', str(driver), mode, str(sw), *args]
+        out, err = scratch / 'stdout', scratch / 'stderr'
+        with out.open('wb') as stdout, err.open('wb') as stderr:
+            process = runner_proc.spawn(cmd, cwd=self.tmp, env=env, stdout=stdout, stderr=stderr,
+                                        start_new_session=not joins_suite)
+            try:
+                status = process.wait(timeout=180)
+            except BaseException:
+                if joins_suite:
+                    process.kill()
+                else:
+                    runner_proc.kill(process)
+                process.wait()
+                if os.name != 'nt':
+                    for path in set(spawn_dir.iterdir()) - prior:
+                        if path.name.isdigit():
+                            try:
+                                os.killpg(int(path.name), signal.SIGKILL)
+                            except OSError:
+                                pass  # The detached group may already have exited.
+                raise
+            finally:
+                runner_proc.close_job(process)
+        result = {'code': status, 'stdout': out.read_bytes(), 'stderr': err.read_bytes()}
+        self.assertNotEqual(status, 2, result)
+        self.assertTrue(result['stdout'], result)
+        return result, json.loads(result['stdout']), scratch / 'auth-at-read.jsonl'
+
+    def assert_credentials_at_read(self, log, *directories):
+        token_call = ['auth', 'token', '--hostname', 'github.com', '--user', 'me']
+        identity_call = ['api', '--hostname', 'github.com', 'user', '--jq', '.login']
+        calls = wp.parity.calls_of(log, lambda call: call)
+        observed = [(Path(call['cwd']).resolve(), call['argv'], call['env']['GH_TOKEN'])
+                    for call in calls if call['argv'] in (token_call, identity_call)]
+        token = self.st()['tokens']['me']
+        self.assertEqual(observed, [
+            item
+            for directory in directories
+            for item in [(Path(directory).resolve(), token_call, None),
+                         (Path(directory).resolve(), identity_call, token)]
+        ])
 
     def test_internal_scripts_are_not_launched(self):
         code, store = self.merged_pair()
@@ -245,31 +313,31 @@ sys.exit(subprocess.call([{real!r}, *args]))
 
     def test_unbounded_vcs_calls_remain_unbounded(self):
         code, store = self.merged_pair()
-        self.extra_env['SPECWRIGHT_NET_DEADLINE'] = '2'
-        delayed = self.tmp / 'delayed-vcs-calls'
-        self.extra_env['WF_VCS_DELAY_LOG'] = delayed.as_posix()
-        real = shutil.which('git').replace('\\', '/')
-        script = self.tmp / 'bin' / 'git'
-        script.write_text('#!/bin/sh\nif [ "$1" = status ]; then echo git-state >> "$WF_VCS_DELAY_LOG"; sleep 3; fi\nexec '+shlex.quote(real)+' "$@"\n', encoding='utf-8')
-        script.chmod(0o755)
-        fakeexe.add_launcher(script, exe=True)  # sw starts it by PATHEXT name on Windows (D9)
+        peer = self.deadline_peer()
+        real = shlex.quote(shutil.which('git').replace('\\', '/'))
+        fakeexe.write_fake(self.tmp / 'bin' / 'git',
+                           '#!/bin/sh\nif [ "$WF_LOCAL_PROBE" = git ] && [ "$1" = status ]; then\n'
+                           f'  {peer} || exit $?\nfi\nexec {real} "$@"\n', exe=True)
         self.mutate(lambda st: st['repos'][self.SLUG].update(pulls=[]))
-        result, doc = self.native_document(['cleanup-plan', '--code', code, '--store', store, '--branch', 'feat/x'])
-        self.assertEqual(result['code'], 0, doc)
-        self.assertIn('git-state', delayed.read_text().splitlines())
-        delayed.unlink()
+        args = ['cleanup-plan', '--code', code, '--store', store, '--branch', 'feat/x']
+        result, doc, _ = self.transport_with_deadline_probe(args, 'git')
+        self.assertEqual((result['code'], doc['ok']), (0, True), result)
         self.select_backend(code, store, 'jj')
         jj = self.tmp / 'bin' / 'jj'
-        jj.write_text(jj.read_text().replace('case ', 'echo jj-plan >> "$WF_VCS_DELAY_LOG"\nsleep 3\ncase ', 1), encoding='utf-8')
+        # In the Dart source driver, use an exe so the unbounded launcher does
+        # not need to start the current VM as its Windows batch-file helper.
+        fakeexe.write_fake(jj, '#!/bin/sh\ncase "$1" in\n'
+                           '  --version) echo "jj 0.46.0";;\n'
+                           f'  root) {peer} && printf "%s\\n" {shlex.quote(code)};;\n'
+                           '  *) exit 91;;\nesac\n', exe=True)
         def restore_code_pr(st):
             pull = wp.copy.deepcopy(st['repos']['o/plans']['pulls'][0])
             pull['html_url'] = f'https://github.com/{self.SLUG}/pull/{pull["number"]}'
             pull['head']['repo']['full_name'] = self.SLUG
             st['repos'][self.SLUG]['pulls'] = [pull]
         self.mutate(restore_code_pr)
-        result, doc = self.native_document(['cleanup-plan', '--code', code, '--store', store, '--branch', 'feat/x'])
-        self.assertEqual(result['code'], 0, doc)
-        self.assertIn('jj-plan', delayed.read_text().splitlines())
+        result, doc, _ = self.transport_with_deadline_probe(args, 'jj')
+        self.assertEqual((result['code'], doc['ok']), (0, True), result)
 
     def test_nested_vcs_fetch_runs_the_fence_in_process(self):
         code, store = self.pair_repos()
@@ -305,7 +373,7 @@ sys.exit(subprocess.call([{real!r}, *args]))
                 self.assertEqual(token, 'tok-other' if login else 'tok-me')
 
     def test_fenced_read_uses_one_deadline(self):
-        code, store = self.setup_remote(github=True)
+        code, store = self.setup_remote(github=True, hold=f'{self.deadline_peer()} --spawn')
         self.git(code, 'add', 'openspec/specwright.yaml')
         self.git(code, 'commit', '-m', 'settings before the pass')
         intent = self.tmp / "intent.json"
@@ -321,53 +389,15 @@ sys.exit(subprocess.call([{real!r}, *args]))
         self.git(code, 'add', 'fix.txt')
         self.git(code, 'commit', '-m', 'fix\n\nFeedback-Round: 1')
         snapshot = self.pass_snapshot('snapshot.json', self.git(code, 'rev-parse', 'HEAD'))
-        started, child_pid = self.tmp / 'fence-start', self.tmp / 'child-pid'
-        hanging = self.tmp / 'hung-git.py'
-        hanging.write_text('import os, pathlib, subprocess, sys, time\n'
-            'child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])\n'
-            'pathlib.Path(os.environ["WF_CHILD_PID"]).write_text(str(child.pid))\n'
-            'time.sleep(60)\n', encoding='utf-8')
-        python = wp.parity.fixtures.posix(sys.executable)
-        tool = self.tmp / 'bin' / 'git'
-        tool.write_text(tool.read_text(encoding='utf-8').replace('if [ "$1" = ls-remote ]; then',
-            f'if [ "$1" = ls-remote ]; then exec "{python}" "{hanging.as_posix()}"; fi\n'
-            'if [ "$1" = ls-remote ]; then'), encoding='utf-8', newline='\n')
-        gh = self.tmp / 'bin' / 'gh'
-        real = gh.with_name('gh-real')
-        gh.rename(real)
-        gh.write_text('#!/bin/bash\n'
-            'if [ "$1" = auth ] && [ "${2:-}" = token ] && [ "${3:-}" = --hostname ]; then\n'
-            f'  "{python}" -c \'import os,pathlib; target=pathlib.Path(os.environ["WF_FENCE_DIR"]); pathlib.Path(os.environ["WF_FENCE_START"]).touch() if pathlib.Path.cwd()==target else None\'\n'
-            'fi\n'
-            f'exec "{real.as_posix()}" "$@"\n', encoding='utf-8', newline='\n')
-        gh.chmod(0o755)
-        fakeexe.add_launcher(gh, exe=True)  # sw starts it by PATHEXT name on Windows (D9)
-        self.extra_env.update(WF_FENCE_START=started.as_posix(), WF_CHILD_PID=child_pid.as_posix(),
-                              WF_FENCE_DIR=code, SPECWRIGHT_NET_DEADLINE='25')
-        try:
-            result = self.side(['pass', 'plan', *common, '--owner', json.loads(written['stdout'])['owner'],
-                                      '--snapshot', f'code={snapshot}'], self.tmp)
-            doc = json.loads(result['stdout'])
-            self.assertEqual(result['code'], 3, result)
-            self.assertEqual((doc['error'], doc['unknown']), ('deadline_exceeded', True), result)
-            # Historical token_for preflight runs from the caller before net.
-            # Only the later target-cwd fence lookup shares the launch budget.
-            credentials = [call for call in result['raw_calls'] if
-                           call['argv'][:2] == ['auth', 'token'] and '--hostname' in call['argv']]
-            self.assertTrue(any(Path(call['cwd']).resolve() == self.tmp.resolve() for call in credentials))
-            self.assertTrue(any(Path(call['cwd']).resolve() == Path(code).resolve() for call in credentials))
-            self.assertTrue(started.exists(), 'the target-cwd credential check was not reached')
-            self.assertTrue(child_pid.exists(), 'the bounded Git command did not start its descendant')
-            pid = int(child_pid.read_text())
-            end = time.monotonic() + 20
-            while pid_alive(pid) and time.monotonic() < end: time.sleep(0.05)
-            self.assertFalse(pid_alive(pid), 'the hung descendant survived the caller deadline')
-        finally:
-            if child_pid.exists():
-                pid = int(child_pid.read_text())
-                if pid_alive(pid): os.kill(pid, signal.SIGTERM)
+        result, doc, before = self.transport_with_deadline_probe(
+            ['pass', 'plan', *common, '--owner', json.loads(written['stdout'])['owner'],
+             '--snapshot', f'code={snapshot}'], 'bounded')
+        self.assertEqual(result['code'], 3, result)
+        self.assertEqual((doc['error'], doc['unknown']), ('deadline_exceeded', True), result)
+        self.assertIn('git ls-remote', doc['message'])
+        self.assert_credentials_at_read(before, self.tmp, code)
 
-    def setup_remote(self, github=False):
+    def setup_remote(self, github=False, hold=None):
         code, store = self.pair_repos()
         if not github:
             self.git(code, 'remote', 'set-url', 'origin', str(self.tmp / 'local.git'))
@@ -375,11 +405,11 @@ sys.exit(subprocess.call([{real!r}, *args]))
         sha = self.git(code, 'rev-parse', 'HEAD')
         real = shutil.which('git').replace('\\', '/')
         tool = self.tmp / 'bin' / 'git'
+        read = f'  exec {hold}\n' if hold else '  printf "%s\\n" "${WF_SHA}"; exit 0\n'
         tool.write_text('#!/bin/bash\n'
             'if [ "$1" = ls-remote ]; then\n'
             '  if [ -n "${WF_ENV_FILE:-}" ]; then printf "%s|%s|%s" "${GH_TOKEN-unset}" "${GIT_SSH_COMMAND-unset}" "${GH_HOST-unset}" > "$WF_ENV_FILE"; fi\n'
-            '  [ "${WF_DELAY:-}" = yes ] && sleep 3\n'
-            '  printf "%s\\n" "${WF_SHA}"; exit 0\n'
+            f'{read}'
             'fi\n'
             f'exec "{real}" "$@"\n', encoding='utf-8', newline='\n')
         tool.chmod(0o755)
@@ -411,12 +441,13 @@ sys.exit(subprocess.call([{real!r}, *args]))
         self.assertGreater(len(wp.parity.calls_of(self.gh_log, lambda c: c)), before, 'the valid call never reached gh')
 
     def test_rounds_reports_an_outer_read_deadline_as_unreadable(self):
-        code, _ = self.setup_remote()
-        self.extra_env.update(WF_DELAY='yes', SPECWRIGHT_NET_DEADLINE='0.3')
-        result, doc = self.native_rounds(code)
+        code, _ = self.setup_remote(hold=self.deadline_peer())
+        result, doc, before = self.transport_with_deadline_probe(
+            ['rounds', '--code', code, '--branch', 'feat/x'], 'bounded')
         self.assertEqual(result['code'], 0, result)
-        self.assertEqual(doc['remote_unreadable'], ['code'])
-        self.assertEqual(doc['rounds'], 1)
+        self.assertEqual((doc['ok'], doc['remote_unreadable'], doc['rounds'], doc['unpushed']),
+                         (True, ['code'], 1, {}), result)
+        self.assert_credentials_at_read(before, self.tmp)
 
     def test_nested_fence_lookup_limit_retains_refusal_mapping(self):
         code, _ = self.setup_remote(github=True)

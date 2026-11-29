@@ -459,8 +459,9 @@ Every JSON document `sw` prints SHALL be one compact JSON value followed by a si
 - **WHEN** the resolved closure holds a package the notice does not name
 - **THEN** the notice check fails naming that package
 
-### Requirement: sw starts itself only for its helper and the reviewer evaluator
-For its own work `sw` SHALL start its own binary only as the bounded process helper and as the reviewer evaluator under a poll deadline. It SHALL never start a shipped script or a Python interpreter. Running another installed or downloaded `sw` to read its version and interface SHALL stay allowed. Printing a command for an agent or user to run is not a launch.
+### Requirement: sw starts itself only for listed internal commands
+
+For its own work, `sw` SHALL start itself only as the bounded process helper, the reviewer evaluator under a poll deadline, or `/proc/self/exe __copy-executable SOURCE TARGET` at the Linux `sw update sw-install --build` executable staging site. `sw` SHALL never start a shipped script or Python interpreter. It MAY run another installed or downloaded `sw` to read its version and interface. Printing a command does not start it.
 
 #### Scenario: Retrofitted paths with sentinels and no Python
 - **WHEN** `sw vcs` fetch, pull and push against github.com, `sw pr snapshot` with a reviewer config, and the PR workflow commands run with no shipped script on disk and failing `python` and `python3` first on `PATH`, on Linux, Windows and macOS
@@ -479,11 +480,12 @@ For its own work `sw` SHALL start its own binary only as the bounded process hel
 - **THEN** the downloaded binary ran only as `version --json`, and neither interpreter ran
 
 ### Requirement: A launch-site allowlist guards process starts
-A test over `cli/lib/src`, run on Linux, Windows and macOS, SHALL list every call that starts a process and every caller of the process runners, and SHALL fail on a launch site missing from its allowlist, on a self-launch other than the helper and the evaluator, on a shipped script name in a launch's arguments, and on a retired script name written anywhere under `cli/lib/src` outside a listed message or label site.
+
+A test over `cli/lib/src`, run on Linux, Windows and macOS, SHALL list every call that starts a process and every caller of the process runners, and SHALL fail on a launch site missing from its allowlist, on a self-launch outside the allowed commands and sites, on a shipped script name in a launch's arguments, and on a retired script name written anywhere under `cli/lib/src` outside a listed message or label site.
 
 #### Scenario: Current tree passes
 - **WHEN** the allowlist test runs on the tree this change produces
-- **THEN** it passes, and its allowlist names each launch site with its permitted kind: external tool, process helper, reviewer evaluator or binary check
+- **THEN** it passes, and its allowlist names each launch site with its permitted kind: external tool, process helper, reviewer evaluator, executable copy helper or binary check
 
 #### Scenario: A new unlisted launch fails
 - **WHEN** a source file under `cli/lib/src` adds a call to a process runner that the allowlist does not name
@@ -494,8 +496,12 @@ A test over `cli/lib/src`, run on Linux, Windows and macOS, SHALL list every cal
 - **THEN** the test fails, naming the script and the site
 
 #### Scenario: A self-launch outside the allowed two fails
-- **WHEN** a call starts `sw`'s own executable with arguments other than the `__exec` helper or `pr reviewers` under a deadline, including a listed site whose subcommand is changed, whose argument list is not a literal, or whose evaluator runs without its bound, while every call count stays the same
+- **WHEN** a self-launch other than the Linux copy helper starts `sw` with arguments other than the `__exec` helper or `pr reviewers` under a deadline, including a listed site whose subcommand is changed, whose argument list is not a literal, or whose evaluator runs without its bound, while every call count stays the same
 - **THEN** the test fails, naming the site
+
+#### Scenario: The Linux copy helper only accepts its fixed launch form
+- **WHEN** the only copy-helper launch changes the executable, command or ordered source and destination operands, loses its non-Linux early return, no longer derives its target from the private stage and source basename, or moves to another launch site
+- **THEN** the test fails even if every call count stays the same
 
 #### Scenario: A script name built away from the launch fails
 - **WHEN** a source file under `cli/lib/src` writes `vcs.sh`, `as.sh` or another retired script name into a printed command

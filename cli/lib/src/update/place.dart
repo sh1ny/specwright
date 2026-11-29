@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
 import '../commands/version.dart';
+import '../process/bounded_run.dart' show ProcessStarter;
 import '../process/launch.dart';
 import 'chmod.dart';
 import 'file_ops.dart';
@@ -67,6 +68,7 @@ Future<BinaryCheck> checkBinary(
   int expectedInterface = interfaceVersion,
   Duration deadline = const Duration(seconds: 10),
   int cap = _oneMiB,
+  ProcessStarter? startProcess,
 }) async {
   BinaryCheck fail(String detail) => BinaryCheck(false, detail);
   final path = p.absolute(file);
@@ -81,6 +83,7 @@ Future<BinaryCheck> checkBinary(
       stdoutCap: cap,
       stderrCap: cap,
       deadline: deadline,
+      startProcess: startProcess,
     );
   } on Object catch (e) {
     return fail('$path cannot be run: $e');

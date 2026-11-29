@@ -61,6 +61,39 @@ void main() {
       deadline: deadline,
     );
 
+    test(
+      'replacement runs while a writer holds the old fixture',
+      () async {
+        final dir = '${work.path}/replacement';
+        final path = installFakeSw(fake, dir, _exe);
+        final holder = await Process.start(fake, ['__hold-writer', path]);
+        final stderrDone = holder.stderr.drain<void>();
+        try {
+          final ready = holder.stdout
+              .transform(utf8.decoder)
+              .transform(const LineSplitter())
+              .first;
+          expect(await ready.timeout(fakeSwGuard), 'ready');
+          final blocked = await check(path);
+          expect(blocked.ok, isFalse);
+          expect(blocked.detail, contains('Text file busy'));
+
+          final replacement = installFakeSw(fake, dir, _exe);
+          final result = await check(replacement);
+          expect(result.ok, isTrue, reason: result.detail);
+        } finally {
+          try {
+            await holder.stdin.close();
+          } finally {
+            expect(await reapFakeSw(holder), 0);
+            await stderrDone;
+          }
+        }
+      },
+      skip: !Platform.isLinux,
+      timeout: const Timeout(Duration(minutes: 5)),
+    );
+
     test('a binary reporting the version and the interface passes', () async {
       final path = installFakeSw(fake, '${work.path}/a', _exe);
       final result = await check(path);
