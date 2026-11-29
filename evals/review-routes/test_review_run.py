@@ -1406,6 +1406,18 @@ class RecordGateTests(Base):
         self.assertEqual(out["status"], "invalid")
         self.assertEqual(self.record_files(), [])
 
+    def test_record_preship_fenced_example_cannot_replace_blocked_record(self):
+        previous = Path(self.record()["record"])
+        before = previous.read_bytes()
+        example = json.dumps({"summary": "Example only", "findings": []})
+        report = self.put("fenced-example.json", f"Example:\n```json\n{example}\n```\nReview failed.\n")
+        out = self.script("record", "--kind", "preship", "--change", CHANGE, "--result", report,
+                          "--route", "subagent", "--settings", self.settings, "--preflight", self.preflight_file(),
+                          expect=3)
+        self.assertEqual((out["status"], out["error"]), ("invalid", "invalid_output"))
+        self.assertEqual(previous.read_bytes(), before)
+        self.assertEqual(self.gate()["status"], "blocked")
+
     def test_record_design_valid_writes_no_record(self):
         review = self.put("review.md", VERDICT_OK)
         out = self.script("record", "--kind", "design", "--change", CHANGE, "--result", review, "--route", "subagent",

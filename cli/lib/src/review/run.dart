@@ -760,10 +760,13 @@ class _ReviewOperations {
       return result;
     }
 
-    final findings = _jsonFromText(text);
-    if (findings == null) {
+    final Object? findings;
+    try {
+      findings = jsonDecode(text);
+    } on FormatException {
+      final sample = text.trim();
       invalid(
-        'output is not JSON: ${text.trim().isEmpty ? '(empty)' : text.trim().substring(0, min(120, text.trim().length))}',
+        'output is not JSON: ${sample.isEmpty ? '(empty)' : sample.substring(0, min(120, sample.length))}',
       );
     }
     final problem = _validateFindings(findings);
