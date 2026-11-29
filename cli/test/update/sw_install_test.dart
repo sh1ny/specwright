@@ -61,7 +61,7 @@ bool _isStage(String path) => p.basename(path).endsWith('.stage');
 ProcessStarter _startBuildWith(
   String copier, {
   Map<String, String>? copyEnvironment,
-  void Function(Process)? onCopy,
+  Process Function(Process)? wrapCopy,
   void Function(List<String>)? onVersion,
 }) =>
     (
@@ -82,9 +82,54 @@ ProcessStarter _startBuildWith(
         includeParentEnvironment: includeParentEnvironment,
         workingDirectory: workingDirectory,
       );
-      if (isCopy) onCopy?.call(process);
-      return process;
+      return isCopy && wrapCopy != null ? wrapCopy(process) : process;
     };
+
+/// Observes the real process streams at the launcher seam. The socket is
+/// independent of these pipes and controls when the real exit can occur.
+class _ObservedCopy implements Process {
+  _ObservedCopy(this._process) {
+    stdout = _observePipe(_process.stdout);
+    stderr = _observePipe(_process.stderr);
+  }
+
+  final Process _process;
+  final _pipesDone = Completer<void>();
+  final _exitRequested = Completer<void>();
+  int _pipesClosed = 0;
+
+  Stream<List<int>> _observePipe(Stream<List<int>> pipe) => pipe.transform(
+    StreamTransformer.fromHandlers(
+      handleDone: (sink) {
+        sink.close();
+        if (++_pipesClosed == 2) _pipesDone.complete();
+      },
+    ),
+  );
+
+  Future<void> get awaitingExit async {
+    await _pipesDone.future;
+    await _exitRequested.future;
+  }
+
+  @override
+  late final Stream<List<int>> stdout;
+  @override
+  late final Stream<List<int>> stderr;
+  @override
+  IOSink get stdin => _process.stdin;
+  @override
+  int get pid => _process.pid;
+  @override
+  Future<int> get exitCode {
+    if (!_exitRequested.isCompleted) _exitRequested.complete();
+    return _process.exitCode;
+  }
+
+  @override
+  bool kill([ProcessSignal signal = ProcessSignal.sigterm]) =>
+      _process.kill(signal);
+}
 
 /// File operations whose `remove` fails for the paths [failRemove] names (as a
 /// held file does) and whose `rename` fails for those [failRename] names;
@@ -265,6 +310,8 @@ void main() {
           );
           final clients = StreamIterator<Socket>(server);
           final versions = <List<String>>[];
+          final versionStarted = Completer<void>();
+          final copyObservation = Completer<_ObservedCopy>();
           Process? copier;
           Socket? peer;
           StreamIterator<String>? lines;
@@ -275,8 +322,16 @@ void main() {
               startBuildProcess: _startBuildWith(
                 fake,
                 copyEnvironment: {'FAKE_SW_COPY_GATE': '${server.port}'},
-                onCopy: (process) => copier = process,
-                onVersion: versions.add,
+                wrapCopy: (process) {
+                  copier = process;
+                  final observed = _ObservedCopy(process);
+                  copyObservation.complete(observed);
+                  return observed;
+                },
+                onVersion: (command) {
+                  versions.add(command);
+                  if (!versionStarted.isCompleted) versionStarted.complete();
+                },
               ),
             ),
           );
@@ -308,6 +363,16 @@ void main() {
             await socket.flush();
             expect(await beforeExit(responses.moveNext()), isTrue);
             expect(responses.current, 'closed');
+            // EOF on both diagnostic pipes is not the child's exit status.
+            final observed = await beforeExit(copyObservation.future);
+            await beforeExit(
+              Future.any([
+                observed.awaitingExit,
+                versionStarted.future.then<void>(
+                  (_) => fail('version check started before copy exit'),
+                ),
+              ]),
+            );
             expectNotChecked();
 
             socket.writeln(copyExit);

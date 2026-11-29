@@ -6,6 +6,7 @@
 // FAKE_INTERFACE, compiled in with --define. See fake_sw.dart.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi';
 import 'dart:io';
 
 import 'package:specwright_cli/src/update/file_ops.dart'
@@ -85,6 +86,11 @@ Future<int> _gateCopy(String target, String port) async {
     } finally {
       writer.closeSync();
     }
+    // Keep the control socket open after the diagnostic pipes reach EOF.
+    // Only the second control message lets this child exit.
+    final close = DynamicLibrary.process()
+        .lookupFunction<Int Function(Int), int Function(int)>('close');
+    if (close(1) != 0 || close(2) != 0) return 2;
     peer.writeln('closed');
     await peer.flush();
     return await commands.moveNext() ? int.parse(commands.current) : 2;

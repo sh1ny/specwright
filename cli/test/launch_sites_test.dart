@@ -318,9 +318,11 @@ final _copyArgv = RegExp(
   r'^\s*\[\s*_runningImage\s*,\s*executableCopyCommand\s*,\s*source\s*,\s*target\s*,?\s*\]\s*,',
 );
 final _copyIntoStage = RegExp(r'^\s*build\s*,\s*stage\s*,?\s*$');
+// The copy is the first statement in the try block after the private stage is
+// created. Binding the whole prefix to this call excludes a shadowing local.
 final _copyStage = RegExp(
-  r"""^\s*final\s+stage\s*=\s*(['"])\$vdir/\.sw-\$\{_token\(\)\}\.stage\1\s*;""",
-  multiLine: true,
+  r"""(?<![\w$])final\s+stage\s*=\s*(['"])\$vdir/\.sw-\$\{_token\(\)\}\.stage\1\s*;"""
+  r'\s*files\.mkdir\(stage\);\s*try\s*\{\s*await\s+files\.$',
 );
 
 final RegExp _scriptName = RegExp(
@@ -766,7 +768,12 @@ class UpdateFileOps {
   'stage.dart': r'''
 Future<void> _placeBuild(String build, String vdir, UpdateFileOps files) async {
   final stage = '$vdir/.sw-${_token()}.stage';
-  await files.copyExecutable(build, stage);
+  files.mkdir(stage);
+  try {
+    await files.copyExecutable(build, stage);
+  } finally {
+    files.removeQuietly(stage);
+  }
 }
 ''',
   'transport.dart': '''
@@ -832,6 +839,20 @@ void main() {
       );
       expect(
         _mentions(scanLaunchSites(wrongStage, _miniAllow), [
+          'stage.dart',
+          'copyExecutable',
+          'private stage',
+        ]),
+        isTrue,
+      );
+
+      final shadowedStage = _miniSources();
+      shadowedStage['stage.dart'] = shadowedStage['stage.dart']!.replaceFirst(
+        'await files.copyExecutable(build, stage);',
+        '{ final stage = vdir; await files.copyExecutable(build, stage); }',
+      );
+      expect(
+        _mentions(scanLaunchSites(shadowedStage, _miniAllow), [
           'stage.dart',
           'copyExecutable',
           'private stage',
