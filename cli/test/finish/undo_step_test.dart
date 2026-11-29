@@ -1,14 +1,13 @@
+@Timeout(Duration(minutes: 3))
+library;
+
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:specwright_cli/src/finish/undo_step.dart';
 import 'package:test/test.dart';
 
-String _git(String dir, List<String> args) {
-  final r = Process.runSync('git', args, workingDirectory: dir);
-  if (r.exitCode != 0) fail('git ${args.join(' ')}: ${r.stderr}');
-  return (r.stdout as String).trim();
-}
+import 'undo_fixture.dart';
 
 /// The doc comment directly above the declaration that starts with
 /// [signature] (leading spaces ignored) in [file], joined and unwrapped.
@@ -28,26 +27,23 @@ String _docOf(
 
 void main() {
   late Directory tmp;
+  late UndoFixture fixture;
   late String repo;
+  final test = fixtureTests(() => fixture);
+
+  String _git(String dir, List<String> args) => fixture.git(dir, args);
 
   setUp(() {
-    tmp = Directory.systemTemp.createTempSync('claude-ncrs-g4-');
+    tmp = Directory.systemTemp.createTempSync('sw-fus-');
+    fixture = UndoFixture(tmp);
     repo = '${tmp.path}/work';
     Directory(repo).createSync();
-    _git(repo, ['init', '-q', '-b', 'main']);
-    for (final kv in [
-      ['user.name', 'T'],
-      ['user.email', 't@example.com'],
-      ['commit.gpgsign', 'false'],
-      ['core.autocrlf', 'false'],
-    ]) {
-      _git(repo, ['config', kv[0], kv[1]]);
-    }
+    fixture.init(repo);
     File('$repo/a.txt').writeAsStringSync('one\n');
     _git(repo, ['add', '-A']);
     _git(repo, ['commit', '-q', '-m', 'initial']);
   });
-  tearDown(() => tmp.deleteSync(recursive: true));
+  tearDown(() => fixture.close());
 
   /// Runs one step in [repo]: its exit code and the document it printed.
   Future<(int, Map<String, Object?>?)> step(
@@ -64,7 +60,7 @@ void main() {
       cwd: at ?? repo,
       stateReader: reader,
       foreignReader: foreign,
-      environment: environment,
+      environment: {...fixture.environment, ...?environment},
     );
     return (
       code,
@@ -128,7 +124,6 @@ void main() {
         expect(doc['message'], contains('marker.yaml'));
         expect(File('$repo/backup.yaml').existsSync(), isFalse);
       },
-      timeout: const Timeout(Duration(seconds: 60)),
     );
 
     test('move renames a directory and a file', () async {
@@ -278,6 +273,7 @@ void main() {
         writeOut: out.addAll,
         writeErr: said.add,
         cwd: repo,
+        environment: fixture.environment,
       );
       expect(code, 1);
       expect(said, ['move a.txt away']);
@@ -312,7 +308,6 @@ void main() {
         expect(code, 1);
         expect(doc!['error'], 'vcs_error');
       },
-      timeout: const Timeout(Duration(seconds: 60)),
     );
 
     for (final backend in ['jj', 'gitbutler']) {
@@ -379,7 +374,7 @@ void main() {
     ];
 
     Map<String, String> envWith(Map<String, String> extra) => {
-      ...Platform.environment,
+      ...fixture.environment,
       ...extra,
     };
 
@@ -552,9 +547,7 @@ void main() {
     test(
       'index sees a staged gitlink that diff.ignoreSubmodules hides',
       () async {
-        _git(repo, ['config', 'diff.ignoreSubmodules', 'all']);
-        final oid = _git(repo, ['rev-parse', 'HEAD']);
-        _git(repo, ['update-index', '--add', '--cacheinfo', '160000,$oid,sub']);
+        fixture.stageHiddenGitlink(repo);
         final doc = await fails(['check', 'index']);
         expect(doc['message'], contains('index'));
       },
@@ -956,7 +949,6 @@ void main() {
         expect(doc['message'], contains('marker.yaml'));
         expect(File('$repo/backup.yaml').existsSync(), isFalse);
       },
-      timeout: const Timeout(Duration(seconds: 60)),
     );
 
     test('a failed marker copy stops before any index change', () async {

@@ -13,9 +13,9 @@ No spec deltas. Product behavior remains unchanged.
 
 ## 1. Isolate finish/undo fixtures
 
-- [ ] 1.1 Record the completed A2 source check and red evidence: the two linked CI jobs and the barrier regression's second `git rev-parse` failing because unconditional teardown removed its cwd. Do not rerun the historical flaky cases.
-- [ ] 1.2 Give each fixture a private repository, config and environment. Carry C2, C4 and C5 into setup, archive and shared gitlink fixtures. Verify C4 with a missing staged review path and unchanged HEAD. Carry C6 into the affected planner case by running its real CLI under the fixture environment, without changing other state-probe scenarios. Verify both staged-gitlink cases with an invalid parent `GIT_DIR`.
-- [ ] 1.3 Carry C1 and C3 into full-body teardown and the bounded-size fileset fixture. Verify the lifetime regression, the real POSIX byte-boundary case, and the existing ordered jj plan. Run the suite map test after tracking the fixture helper.
+- [x] 1.1 Record the completed A2 source check and red evidence: the two linked CI jobs and the barrier regression's second `git rev-parse` failing because unconditional teardown removed its cwd. Do not rerun the historical flaky cases.
+- [x] 1.2 Give each fixture a private repository, config and environment. Carry C2, C4 and C5 into setup, archive and shared gitlink fixtures. Verify C4 with a missing staged review path and unchanged HEAD. Carry C6 into the affected planner case by running its real CLI under the fixture environment, without changing other state-probe scenarios. Verify both staged-gitlink cases with an invalid parent `GIT_DIR`.
+- [x] 1.3 Carry C1 and C3 into full-body teardown and the bounded-size fileset fixture. Verify the lifetime regression, the real POSIX byte-boundary case, and the existing ordered jj plan. Run the suite map test after tracking the fixture helper.
 
 ## Workflow follow-up
 
