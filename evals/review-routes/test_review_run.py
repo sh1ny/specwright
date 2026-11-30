@@ -512,6 +512,69 @@ class RunTests(Base):
         self.assertFalse((self.tmp / "findings.json").exists())
         self.assertFalse(self.state_dir.exists() and list(self.state_dir.rglob("*.json")))
 
+    def patches_with_external_driver_disabled(self):
+        driver = self.tmp / "missing-diff-driver"
+        patches = []
+        for repo in (self.code, self.store):
+            self.git(repo, "config", "diff.external", f'"{driver.as_posix()}"')
+            patches.append(subprocess.check_output(
+                ["git", "diff", "--no-color", "--no-ext-diff", "main...HEAD"],
+                cwd=repo, env=self.env(),
+            ))
+        return patches
+
+    def test_preship_disables_external_diff_drivers(self):
+        self.install("claude")
+        self.claude_result({"summary": "No findings", "findings": []})
+        patches = self.patches_with_external_driver_disabled()
+        self.assertEqual(self.preflight()["diff_bytes"], sum(map(len, patches)))
+        heads = {self.git(repo, "rev-parse", "HEAD") for repo in (self.code, self.store)}
+        trace = self.tmp / "git-trace.jsonl"
+        self.extra_env["GIT_TRACE2_EVENT"] = str(trace)
+
+        self.preship("claude")
+
+        prompt = self.runs("claude")[0]["stdin"]
+        for label, path, patch in zip(
+            ("code repository", "planning store"),
+            ("mathutil.py", f"openspec/changes/{CHANGE}/proposal.md"),
+            patches,
+        ):
+            self.assertIn(f"### Changed files of the {label}\n- {path}\n", prompt)
+            self.assertIn(f"### Diff of the {label}\n{patch.decode('utf-8')}", prompt)
+
+        # Git can list names without consulting a driver. Check that sw still
+        # requests the guard at the Git boundary for both changed-path reads.
+        path_reads = []
+        for line in trace.read_text(encoding="utf-8").splitlines():
+            event = json.loads(line)
+            if event["event"] == "start":
+                args = event["argv"][1:]
+                if args[:1] == ["diff"] and "--name-only" in args and "..." in args[-1]:
+                    head = args[-1].split("...", 1)[1]
+                    if head in heads:
+                        self.assertIn("--no-ext-diff", args)
+                        path_reads.append(head)
+        self.assertCountEqual(path_reads, heads)
+
+    def test_preship_rejects_combined_diff_over_bound_with_external_driver(self):
+        self.install("claude")
+        self.claude_result()
+        self.set_settings("review:\n  max_diff_kb: 1\n")
+        self.commit(self.code, {"mathutil.py": "x" * 640 + "\n"}, "test: code patch")
+        self.commit(self.store, {f"openspec/changes/{CHANGE}/proposal.md": "y" * 640 + "\n"}, "test: store patch")
+        sizes = [len(patch) for patch in self.patches_with_external_driver_disabled()]
+        self.assertLessEqual(max(sizes), 1024)
+        self.assertGreater(sum(sizes), 1024)
+
+        for phase, result in (("preflight", self.preflight(expect=1)), ("run", self.preship("claude", expect=1))):
+            with self.subTest(phase=phase):
+                self.assertEqual(result["error"], "diff_too_large")
+                self.assertEqual(result["size_bytes"], sum(sizes))
+        self.assertEqual(self.calls("claude"), [])
+        self.assertFalse((self.tmp / "findings.json").exists())
+        self.assertFalse(list(self.state_dir.rglob("*.json")))
+
     def test_valid_findings_recorded(self):
         self.install("codex")
         self.stdout_file("codex", json.dumps(VALID))

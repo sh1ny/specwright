@@ -64,7 +64,7 @@ Each route SHALL retain fixed isolation flags alongside its effective tools, dis
 - **THEN** the command line adds no `windows.sandbox` setting
 
 ### Requirement: The review input is built by Specwright, within a bound
-For a pre-ship review, Specwright SHALL put the diff of the code range, and of the store range when store-backed, into the reviewer's prompt itself, so every route reviews the same change whatever its tools. When the combined diff exceeds `review.max_diff_kb` (default 1024), the review SHALL stop before any reviewer starts, and SHALL never run on a truncated diff.
+For pre-ship, `sw` SHALL put the code patch and, when store-backed, the store patch into the prompt for a CLI reviewer. `sw` SHALL disable external diff drivers when it reads those patches and their changed paths, including patch reads for preflight. If the combined patch exceeds `review.max_diff_kb` (default 1024), preflight and run SHALL stop before any reviewer starts. A reviewer SHALL NOT receive a truncated patch from `sw`. Native reviewers retain their own input instructions.
 
 #### Scenario: Route without a shell
 - **WHEN** a store-backed pre-ship review runs on `claude`, whose tools include no shell
@@ -73,6 +73,14 @@ For a pre-ship review, Specwright SHALL put the diff of the code range, and of t
 #### Scenario: Diff over the bound
 - **WHEN** the combined diff of a change is 1.5 MB and `review.max_diff_kb` is unset
 - **THEN** the run exits with `diff_too_large` and the size, no reviewer process starts, and no record is written
+
+#### Scenario: External diff configured for an ordinary review
+- **WHEN** the code and planning store configure an external diff driver, Git reads succeed, and the combined patch fits the limit with the driver disabled
+- **THEN** preflight reports the exact combined patch size, and the CLI review gets the patches and changed paths from both repositories without using the driver
+
+#### Scenario: External diff configured for a combined diff over the bound
+- **WHEN** an external diff driver is configured and the code and store patches each fit the limit on their own but exceed it together with the driver disabled
+- **THEN** preflight and run report `diff_too_large` with the exact combined `size_bytes`, no reviewer executable is probed or run, and no findings or review record are written
 
 ### Requirement: Review output is validated and fails closed
 A review from any route, the subagent included, SHALL count as done only when its output validates: a pre-ship review against the findings schema, a design review as a review file with exactly one `VERDICT:` line and exactly one `CHANGES_APPLIED:` line. A route that ran but whose output fails validation, or that passes the deadline, SHALL be a failed review that stops the caller. It SHALL NOT fall through to another route.
