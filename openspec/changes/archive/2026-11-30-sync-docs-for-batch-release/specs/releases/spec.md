@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Batch guidance distinguishes first publication from a retry
-Batch release instructions SHALL tell maintainers to publish each batch before preparing the next and stop before first publication if the order is unknown. If GitHub release creation failed after the tag reached the remote, ask the maintainer to verify by hand that the intended remote has the tag with the reviewed notes. Retry the named version only after confirmation. Do not advise a write on conflict or unknown state. These instructions add no verification to the release commands.
+Batch release instructions SHALL require publishing each batch before preparing the next. Stop before first publication if the order is unknown. After a failed GitHub release create, retry the same version only after the maintainer verifies the remote tag and reviewed notes and confirms the destination has not changed. Stop on conflict or unknown state. The CLI does not verify publication order or the original retry destination.
 
 #### Scenario: First publication after sequential preparation
 - **WHEN** the maintainer prepared a new batch after any preceding batch was published and landed the version and notes on main
