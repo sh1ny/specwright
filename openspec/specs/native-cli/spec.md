@@ -228,7 +228,7 @@ The macOS download-and-run job SHALL set the `com.apple.quarantine` attribute on
 - **THEN** the job fails, showing the error, so signing becomes the next decision
 
 ### Requirement: Each published release carries checked binaries
-Release jobs SHALL use one SHA: the resolved tag, matching the event commit on publication. Build and verify all five `sw` targets with the PR checks. Attachment SHALL use that SHA's `VERSION` and verified artifacts, run the helper from the workflow revision, and recheck the tag before uploading binaries and `SHA256SUMS`. Artifact names SHALL bind SHA and target and stay immutable within a run. Retried builds that collide with retained names SHALL fail instead of replacing them.
+Release jobs SHALL use one SHA: the resolved tag, matching the event commit on publication or the expected commit on manual dispatch. Build and verify all five `sw` targets with the PR checks. Attachment SHALL use that SHA's `VERSION` and verified artifacts, run the helper from the workflow revision, and recheck the tag before uploading binaries and `SHA256SUMS`. Artifact names SHALL bind SHA and target and stay immutable within a run. Rebuilds SHALL fail rather than replace retained artifacts.
 
 #### Scenario: Release published
 - **WHEN** `v0.24.0` is published as a GitHub release
@@ -255,8 +255,8 @@ Release jobs SHALL use one SHA: the resolved tag, matching the event commit on p
 - **THEN** the workflow refuses that source before the build starts
 
 #### Scenario: Run is retried
-- **WHEN** attachment is retried after the tag moves, or a full manual rerun resolves the tag to a new commit
-- **THEN** attachment-only retry can reuse verified artifacts only while the live tag matches. Partial retry can reuse unchanged artifacts from successful jobs. A full rerun verifies its artifacts again and cannot select artifacts from the previous commit.
+- **WHEN** attachment is retried, a partial run is retried, or a full manual run is retried
+- **THEN** attachment-only retry reuses verified artifacts only while the live tag matches. Partial retry can reuse unchanged artifacts from successful jobs. A full manual rerun stops before build if the resolved tag differs from the expected commit supplied at dispatch; otherwise it verifies its artifacts again and cannot select artifacts from another commit.
 
 #### Scenario: Full rerun rebuilds the same source differently
 - **WHEN** a full rerun produces different bytes for the same SHA and target while the earlier verified artifact remains
@@ -1005,3 +1005,22 @@ The release and shared build workflows SHALL reference every external action by 
 #### Scenario: A workflow uses a mutable external action ref
 - **WHEN** an action in either workflow is replaced with a tag, branch, or abbreviated SHA
 - **THEN** the workflow eval fails and identifies the unpinned action
+
+### Requirement: Manual release dispatch verifies the expected commit
+A manual run of this repository's release workflow SHALL require the tag and an expected commit supplied as a full 40-digit hexadecimal Git SHA. The resolver SHALL stop before any build if the SHA is missing, invalid, or differs from the tag's resolved commit. Publication events SHALL still compare the tag against the event commit.
+
+#### Scenario: Manual dispatch supplies the correct commit
+- **WHEN** a publisher supplies a valid SHA that matches the release tag's commit, and the dispatch branch points elsewhere
+- **THEN** the resolver exports the tag's commit for the build
+
+#### Scenario: Manual dispatch supplies no usable commit
+- **WHEN** a manual dispatch omits the expected SHA, supplies an empty value, a short SHA, or a non-hex value
+- **THEN** the dispatch is rejected or the resolver fails without exporting a build commit
+
+#### Scenario: Manual dispatch supplies a different commit
+- **WHEN** a publisher supplies a full SHA that differs from the release tag's commit
+- **THEN** the resolver names the tag, its actual commit and the expected commit, then fails without starting a build
+
+#### Scenario: Automatic publication remains pinned to the event commit
+- **WHEN** a publication event runs without any manual input
+- **THEN** the resolver exports the source commit only if the tag resolves to the event commit
