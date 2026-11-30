@@ -185,7 +185,7 @@ Future<Map<String, Object?>> prepareBatch(
   final slug = destination?.slug;
   final hasPr = settings.finish != 'local' && slug != null;
   final handoffLogin = hasPr ? await git.batchHandoffLogin() : null;
-  await git.requireUnflaggedCheckout();
+  await git.requireVisibleBatchCheckout(scanUntracked: backend != 'git');
   var stage = 'creating the branch';
   try {
     await vcs('branch-create', requested: branch);
@@ -200,7 +200,7 @@ Future<Map<String, Object?>> prepareBatch(
         '$branch does not start cleanly at ${main.commit}',
       );
     }
-    await git.requireUnflaggedCheckout();
+    await git.requireVisibleBatchCheckout(scanUntracked: backend != 'git');
     await _checkNotesPath(git, path);
     stage = 'writing the version files and notes';
     writePlan(git.root, plan, version, batch: true);

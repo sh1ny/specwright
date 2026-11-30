@@ -110,7 +110,7 @@ Show the error and tag nothing more. None is fixed by moving, deleting or forcin
 | 1 | `bad_version_files` from bump: a version file it would rewrite is not valid UTF-8 | nothing was written; the user fixes the file's encoding, or bumps it by hand |
 | 1 | `bad_settings`: a line in `openspec/specwright.yaml` the settings reader would misread (a tab indent, a key given twice, a plain `yes` or `no` for a boolean: write `true` or `false`) | the user fixes the line it names; `notes` is unaffected |
 | 1 | an older version is untagged | publish it first (`untagged` lists it) |
-| 1 | `version_not_ahead_of_main`: the branch bumped to a version not greater than main's | remove the bump in batch mode; in per-change mode rerun `bump --to` with a greater version |
+| 1 | `version_not_ahead_of_main`: the branch is no longer ahead of main | For `ship`, prepare a new batch above main and leave the old candidate unchanged. For a change branch, remove the bump in batch mode or rerun `bump --to` with a greater version in per-change mode. |
 | 1 | `missing_batch_notes`, `invalid_batch_notes` or `tag_notes_mismatch` | report the committed notes path and reason; do not publish or change a tag |
 | 3 | network or fence failure | report it; a re-run of publish resumes |
 | 3 | `deadline_exceeded` or `response_too_large`: a network command exceeded its deadline or byte bound | report the call; do not retry blindly. After a cut-off write, read only from the original destination. Count a matching tag or existing release as done. For a batch, compare the tag to the object verified before the push, not the current local ref. |

@@ -4,7 +4,7 @@ import 'dart:math';
 
 import '../fence/fence.dart';
 import '../fence/urls.dart';
-import '../finish/git_guard.dart' show firstFlaggedEntry;
+import '../finish/git_guard.dart' show firstFlaggedEntry, untrackedUnder;
 import '../pr/identity.dart' show parseRepo;
 import '../pr/pair.dart' show PairStop;
 import '../pr/workflow_transport.dart' show hostGhArgs, hostGhEnvironment;
@@ -517,10 +517,28 @@ class ReleaseGit {
     stdoutSink: stdoutSink,
   );
 
-  /// Git status and diff may skip paths with either index flag.
-  Future<void> requireUnflaggedCheckout() async {
+  /// Git can hide flagged index entries, and other backends can omit untracked
+  /// files even when their workspace state is clean.
+  Future<void> requireVisibleBatchCheckout({
+    required bool scanUntracked,
+  }) async {
     final String? flagged;
     try {
+      if (scanUntracked) {
+        final untracked = await untrackedUnder(
+          cwd: root,
+          environment: _ambient,
+          dir: '.',
+          keep: 1,
+          includeIgnored: false,
+        );
+        if (untracked.isNotEmpty) {
+          throw ReleaseStop(
+            'release_checkout_unverifiable',
+            'untracked file in the release checkout: ${untracked.single}',
+          );
+        }
+      }
       flagged = await firstFlaggedEntry(cwd: root, environment: _ambient);
     } on VcsStop catch (e) {
       throw ReleaseStop(e.error, e.message, code: e.code, extra: e.extra);

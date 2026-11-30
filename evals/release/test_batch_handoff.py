@@ -233,6 +233,24 @@ sys.exit(subprocess.call([real, *args], timeout=30))
         self.assertEqual(doc['error'], 'release_branch_not_ready', raw)
         self.assertEqual(self.remote_tip(), '')
 
+    def test_jj_snapshot_limit_cannot_hide_untracked_validator_input(self):
+        validator = (f'"{sys.executable}" -c "from pathlib import Path; import sys; '
+                     "sys.exit(not Path('local-only.txt').is_file())\"")
+        self.setup_batch(backend='jj', validate=validator)
+        config = self.tmp / 'jj.toml'
+        with config.open('a', encoding='utf-8') as stream:
+            stream.write('snapshot.max-new-file-size = "1KiB"\n')
+        fx.write(self.work, 'local-only.txt', 'x' * 2048)
+        code, doc, raw = self.ship()
+        self.assertNotEqual(code, 0, raw)
+        self.assertIn('untracked', doc['message'], raw)
+        self.assertIn('local-only.txt', doc['message'], raw)
+        self.assertEqual(self.remote_tip(), '')
+        self.run_backend(self.jj, 'new', 'main')
+        self.assertStops(self.prepare('0.7.0', env=self.backend_env), 'untracked', 'local-only.txt')
+        self.assertEqual(fx.git(self.work, 'show-ref', '--verify',
+                                'refs/heads/release/v0.7.0', check=False), '')
+
     def test_stale_fsmonitor_cannot_hide_validator_input(self):
         self.setup_batch(validate='exit 17', files={'validator.txt': 'committed\n'})
         self.hook('stale-fsmonitor', "printf 'idle\\000'")

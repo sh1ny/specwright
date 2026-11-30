@@ -140,8 +140,10 @@ Future<Map<String, Object?>> shipBatch(
           'check out a clean $branch at $commit before shipping',
         );
       }
+      await git.requireVisibleBatchCheckout(
+        scanUntracked: state['backend'] != 'git',
+      );
       if (!forValidation) return;
-      await git.requireUnflaggedCheckout();
       if (state['backend'] == 'gitbutler') {
         final workspaceTree = await git.text(['rev-parse', 'HEAD^{tree}']);
         if (!gitOid.hasMatch(workspaceTree) ||
