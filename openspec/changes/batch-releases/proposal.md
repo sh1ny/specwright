@@ -61,4 +61,5 @@ Projects can collect several changes into one release and choose when to publish
 
 ### Added
 
-- Opt into batch releases to collect archived change notes and bump version files in a dedicated release PR. Publish after that PR merges, without backfilling earlier untagged bumps (#255).
+- Opt into batch releases to collect archived change notes and bump version files on a dedicated branch. Publish after merging that branch through a PR or locally, without backfilling earlier untagged bumps (#255).
+- Finish, PR watch and roadmap close no longer offer to publish in batch mode.

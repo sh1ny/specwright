@@ -172,11 +172,24 @@ class TestPrepare(BatchRepo):
         self.assertStops(self.prepare(), 'release/v0.6.0', 'README.md')
         self.assertIn('Extra text', fx.git(self.work, 'show', 'release/v0.6.0:README.md'))
 
-    def test_hook_modes_and_symlink_refused(self):
+    def test_hook_changes_version_mode_refused(self):
         self.batch_repo()
         self.hook('pre-commit', 'git update-index --chmod=+x README.md')
         self.assertStops(self.prepare(), 'release/v0.6.0', 'README.md')
         self.assertTrue(fx.git(self.work, 'ls-tree', 'release/v0.6.0', 'README.md').startswith('100755 '))
+
+    def test_hook_commits_notes_as_symlink_refused(self):
+        self.batch_repo()
+        path = 'release-notes/v0.6.0.md'
+        self.hook('pre-commit', f"oid=$(git rev-parse ':{path}') || exit 1\n"
+                               f'git update-index --cacheinfo "120000,$oid,{path}"')
+        code, doc, raw = self.prepare()
+        self.assertNotEqual(code, 0, raw)
+        self.assertEqual(doc.get('branch'), 'release/v0.6.0', raw)
+        self.assertIn(path, doc['message'], raw)
+        mode, _, oid = fx.git(self.work, 'ls-tree', 'release/v0.6.0', path).split('\t')[0].split()
+        self.assertEqual(mode, '120000')
+        self.assertEqual(fx.git(self.work, 'hash-object', '--no-filters', path), oid)
 
     def test_checkout_hook_failure(self):
         self.batch_repo()
@@ -185,6 +198,66 @@ class TestPrepare(BatchRepo):
         self.assertStops(self.prepare(), 'release/v0.6.0', 'checkout hook refused')
         self.assertEqual(self.sha('release/v0.6.0'), base)
         self.assertEqual(fx.snapshot(self.work), before)
+
+    def test_same_stamp_source_install_enables_prepare(self):
+        self.batch_repo()
+        self.archive('included')
+        stamp = self.work / fx.swcall.STAMP
+        stamped = stamp.read_bytes()
+        built = Path(fx.swcall.argv([])[0])
+        home = self.tmp / 'install-home'
+        target = home / '.specwright/bin' / stamped.decode().strip() / (
+            'sw.exe' if os.name == 'nt' else 'sw')
+        target.parent.mkdir(parents=True)
+        env = dict(os.environ, SPECWRIGHT_HOME=str(home))
+        version = fx.swcall.version()
+        legacy.fakeexe.write_python_fake(target.with_name('sw'), f"""
+import json, sys
+if sys.argv[1:] == ['version', '--json']:
+    print(json.dumps({{'version': {version!r}, 'interface': 3}}))
+elif sys.argv[1:3] == ['release', 'prepare']:
+    sys.exit('unknown release subcommand: prepare')
+else:
+    sys.exit('unexpected command')
+""")
+
+        def run(executable, *args):
+            return subprocess.run([str(executable), *args], cwd=self.work, env=env,
+                                  capture_output=True, encoding='utf-8', timeout=75)
+
+        before = fx.snapshot(self.work)
+        self.assertEqual(json.loads(run(target, 'version', '--json').stdout)['version'], version)
+        unavailable = run(target, 'release', 'prepare', '--to', '0.6.0')
+        self.assertNotEqual(unavailable.returncode, 0, unavailable.stdout)
+        self.assertIn('unknown release subcommand: prepare', unavailable.stderr)
+        self.assertEqual(fx.snapshot(self.work), before)
+        self.no_branch()
+
+        exclude = self.work / '.git/info/exclude'
+        with exclude.open('a', encoding='utf-8') as f:
+            f.write('\n/.omp/\n/openspec/schemas/\n/openspec/.specwright/\n')
+        source = str(legacy.ROOT)
+        install = run(built, 'update', 'sw-install', '--build', str(built), '--download', source)
+        self.assertEqual(install.returncode, 0, install.stdout + install.stderr)
+        args = ('--code', '.', '--skills', '.omp/skills', '--agents', 'omp=.omp/agents',
+                '--download', source, '--ref', 'batch-source')
+        for phase in ('plan', 'stage', 'swap', 'finish'):
+            done = run(target, 'update', phase, *args)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        installed_skill = self.work / '.omp/skills/specwright-release/SKILL.md'
+        source_skill = legacy.ROOT / 'skills/specwright-release/SKILL.md'
+        self.assertEqual(installed_skill.read_bytes(), source_skill.read_bytes())
+        self.assertEqual(fx.git(self.work, 'status', '--porcelain'), '')
+        self.assertEqual({p: (self.work / p).read_bytes() for p in legacy.VERSION_FILES},
+                         {p: before[p] for p in legacy.VERSION_FILES})
+        self.assertEqual(stamp.read_bytes(), stamped)
+
+        ready = run(target, 'release', 'prepare', '--to', '0.6.0')
+        self.assertEqual(ready.returncode, 0, ready.stdout + ready.stderr)
+        doc = json.loads(ready.stdout)
+        self.assertEqual(self.sha('release/v0.6.0'), doc['commit'])
+        self.assertIn('- included', doc['notes'])
+        self.assertEqual(stamp.read_bytes(), stamped)
 
 
 class TestRange(BatchRepo):
@@ -248,6 +321,22 @@ class TestRange(BatchRepo):
         self.assertNotEqual(code, 0, raw)
         self.assertIn('release-notes/v0.5.0.md', doc['message'])
         self.no_branch()
+
+    def test_unreadable_primary_history_refused(self):
+        self.batch_repo()
+        fx.squash_merge(self.work, 'previously-released', '0.5.0', 10)
+        self.tag('v0.5.0')
+        blob = self.sha('v0.5.0:VERSION')
+        fx.squash_merge(self.work, 'unpublished', '0.5.1', 11)
+        loose = self.work / '.git/objects' / blob[:2] / blob[2:]
+        loose.chmod(0o600)
+        loose.unlink()
+        before = fx.snapshot(self.work)
+        code, doc, raw = self.prepare()
+        self.assertNotEqual(code, 0, raw)
+        self.assertIn('VERSION', doc['message'], raw)
+        self.no_branch()
+        self.assertEqual(fx.snapshot(self.work), before)
 
     def test_local_tag_failure(self):
         self.batch_repo()

@@ -84,6 +84,20 @@ class TestHandoff(BatchRepo, legacy.GhFlow):
         self.assertEqual(self.remote_tip(), self.candidate['commit'])
         self.assert_no_other_refs()
 
+    def test_concurrent_remote_branch_is_not_advanced(self):
+        self.setup_batch()
+        self.pull()
+        remote = self.tmp / 'origin.git'
+        env = git_filter(self.tmp, "args and args[0] == 'push' and 'release/v0.6.0' in ' '.join(args)", f"""
+    subprocess.run([real, '-C', {str(remote)!r}, 'update-ref', {self.ref!r}, {self.preflight_main!r}],
+                   check=True)
+    sys.exit(subprocess.call([real, *args]))""", self.env(), fx.transport_git(self.tmp))
+        code, _, raw = self.ship(env=env)
+        self.assertNotEqual(code, 0, raw)
+        self.assertEqual(self.remote_tip(), self.preflight_main)
+        self.assertFalse(any(call['argv'][:2] == ['pr', 'create'] for call in self.gh_calls()))
+        self.assert_no_other_refs()
+
     def test_remote_change_refuses(self):
         self.setup_batch()
         fx.git(self.work, 'remote', 'set-url', 'origin', 'https://github.com/acme/another.git')

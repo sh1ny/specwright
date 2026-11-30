@@ -977,6 +977,26 @@ Future<Map<String, Object?>> jjPush(VcsSession s, String? login) async {
         '$branch is at $pinned, expected $expected',
       );
     }
+    // jj's push lease is against the operation's last observed remote tip.
+    // For a new release branch it must expect absence, not a cached ancestor.
+    final remote = await jjResult(s, [
+      '--at-operation',
+      operation,
+      'log',
+      '--no-graph',
+      '-r',
+      'remote_bookmarks(${exactPattern(branch)}, '
+          'remote=${exactPattern(s.info.remote.name)})',
+      '-T',
+      'commit_id',
+    ]);
+    if (remote.isNotEmpty) {
+      throw VcsStop(
+        'release_branch_moved',
+        '${s.info.remote.name}/$branch exists in the pinned jj operation; '
+            'fetch the current bookmark before retrying',
+      );
+    }
   }
   const template =
       r'json({"commit" => commit_id, "conflict" => conflict, "subject" => description.first_line(), '

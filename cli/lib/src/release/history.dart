@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'batch_notes.dart' show batchTreeEntries;
 import 'git.dart';
 import 'glob.dart';
 import 'settings.dart';
@@ -28,13 +29,21 @@ Iterable<String> _captures(VersionEntry entry, Uint8List raw) => [
 /// of every file the entry names); null when it reads none or several. One
 /// `git log` and one `cat-file --batch`; for a glob the log's first-parent
 /// name-status tracks which matching files exist at each commit.
+/// Strict reads fail if a known file's blob cannot be read; a deleted file
+/// still supplies no version.
 Future<List<(String, String?)>> primaryHistory(
   ReleaseGit git,
   List<VersionEntry> entries,
-  String ref,
-) async {
+  String ref, {
+  bool strict = false,
+}) async {
   final entry = entries.first;
   final spec = _pathspec(entry.path);
+  Never unreadable(String sha, String path) => throw ReleaseStop(
+    'incomplete_batch_history',
+    'cannot read primary version file $path at $sha',
+    code: 3,
+  );
   var r = await git.run([
     'log',
     '--first-parent',
@@ -88,23 +97,38 @@ Future<List<(String, String?)>> primaryHistory(
       }
     }
     if (sha != null) perSha[sha] = present.toList()..sort();
-    final files = [for (final s in shas) perSha[s] ?? <String>[]];
+    final files = [
+      for (final sha in shas)
+        perSha[sha] ?? (strict ? unreadable(sha, entry.path) : <String>[]),
+    ];
     final got = (await catBlobs(git.root, [
       for (var i = 0; i < shas.length; i++)
         for (final f in files[i]) '${shas[i]}:$f',
     ])).iterator;
-    for (final fs in files) {
-      blobs.add([
-        for (final _ in fs)
-          if (got.moveNext() && got.current != null) got.current!,
-      ]);
+    for (var i = 0; i < shas.length; i++) {
+      final row = <Uint8List>[];
+      for (final path in files[i]) {
+        final blob = got.moveNext() ? got.current : null;
+        if (blob != null) {
+          row.add(blob);
+        } else if (strict) {
+          unreadable(shas[i], path);
+        }
+      }
+      blobs.add(row);
     }
   } else {
     final got = await catBlobs(git.root, [
       for (final s in shas) '$s:${entry.path}',
     ]);
-    for (final b in got) {
-      blobs.add([?b]);
+    for (var i = 0; i < shas.length; i++) {
+      final blob = got[i];
+      if (strict &&
+          blob == null &&
+          (await batchTreeEntries(git, shas[i], [entry.path])).isNotEmpty) {
+        unreadable(shas[i], entry.path);
+      }
+      blobs.add([?blob]);
     }
   }
   return [

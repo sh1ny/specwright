@@ -419,7 +419,9 @@ _previousBatch(
       );
     }
   }
-  final releases = Releases(await primaryHistory(git, entries, head));
+  final releases = Releases(
+    await primaryHistory(git, entries, head, strict: true),
+  );
   if (releases.first.containsKey(targetVersion)) {
     throw ReleaseStop(
       'version_already_used',

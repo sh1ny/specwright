@@ -829,7 +829,13 @@ class GitButler {
       await networkGit(
         scripts,
         root,
-        ['push', '--no-follow-tags', s.info.remote.name, refspec],
+        [
+          'push',
+          '--no-follow-tags',
+          if (expected != null) '--force-with-lease=refs/heads/$branch:',
+          s.info.remote.name,
+          refspec,
+        ],
         login,
         remote: s.info.remote.name,
         connection: s.info.connection,

@@ -44,14 +44,14 @@
 | releases → A batch is prepared on its own branch | A write fails after branch creation | `evals/release/test_batch_release.py` | `TestPrepare.test_failed_commit_leaves_branch` | green |
 | releases → A batch is prepared on its own branch | Backend reports a commit on the wrong base | `evals/release/test_batch_release.py` | `TestPrepare.test_wrong_parent_refused` | green |
 | releases → A batch is prepared on its own branch | A commit hook edits a version file outside its capture | `evals/release/test_batch_release.py` | `TestPrepare.test_hook_edits_candidate_refused` | green |
-| releases → A batch is prepared on its own branch | A hook changes a version file mode or makes the notes a symlink | `evals/release/test_batch_release.py` | `TestPrepare.test_hook_modes_and_symlink_refused` | green |
+| releases → A batch is prepared on its own branch | A hook changes a version file mode or makes the notes a symlink | `evals/release/test_batch_release.py` | `TestPrepare.test_hook_changes_version_mode_refused`, `TestPrepare.test_hook_commits_notes_as_symlink_refused` | green |
 | releases → A batch is prepared on its own branch | Git checkout hook fails after creating the branch | `evals/release/test_batch_release.py` | `TestPrepare.test_checkout_hook_failure` | green |
 | releases → A batch is prepared on its own branch | jj cannot advance the release bookmark | `evals/release/test_batch_release.py` | `TestBackends.test_jj_advance_failure` | green |
 | releases → A batch is prepared on its own branch | GitButler reports a different target or foreign assignment | `evals/release/test_batch_release.py` | `TestBackends.test_gitbutler_checks_target_and_assignment` | green |
 | releases → The release skill ships only the prepared batch branch | Prepared batch is ready for review | `evals/release/test_batch_handoff.py` | `TestHandoff.test_release_pr_has_pinned_head` | green |
 | releases → The release skill ships only the prepared batch branch | Validation fails or the branch tip changed | `evals/release/test_batch_handoff.py` | `TestHandoff.test_invalid_handoff_stops_before_push` | green |
 | releases → The release skill ships only the prepared batch branch | Branch moves after the push reads the expected tip | `evals/release/test_batch_handoff.py` | `TestHandoff.test_push_uses_captured_commit` | green |
-| releases → The release skill ships only the prepared batch branch | Release remote changes | `evals/release/test_batch_handoff.py` | `TestHandoff.test_remote_change_refuses` | green |
+| releases → The release skill ships only the prepared batch branch | Release remote changes | `evals/release/test_batch_handoff.py` | `TestHandoff.test_remote_change_refuses`, `TestHandoff.test_concurrent_remote_branch_is_not_advanced` | green |
 | releases → The release skill ships only the prepared batch branch | Pull request creation fails | `evals/release/test_batch_handoff.py` | `TestHandoff.test_create_retry_reuses_branch` | green |
 | releases → The release skill ships only the prepared batch branch | PR lookup returns a different head or base | `evals/release/test_batch_handoff.py` | `TestHandoff.test_pr_wrong_head_or_base_refused` | green |
 | releases → The release skill ships only the prepared batch branch | Release branch will merge locally | `evals/release/test_batch_handoff.py` | `TestHandoff.test_local_finish_reports_manual_handoff` | green |
@@ -60,7 +60,7 @@
 | releases → A batch collects archives across unpublished versions | First batch with no published release | `evals/release/test_batch_release.py` | `TestRange.test_first_batch` | green |
 | releases → A batch collects archives across unpublished versions | An archive lands between preparation and the release merge | `evals/release/test_batch_publish.py` | `TestPublishBatch.test_late_archive_appears_once` | green |
 | releases → A batch collects archives across unpublished versions | Prior batch notes do not name a main commit | `evals/release/test_batch_release.py` | `TestRange.test_invalid_boundary` | green |
-| releases → A batch collects archives across unpublished versions | The prior notes entry is unreadable | `evals/release/test_batch_release.py` | `TestRange.test_unreadable_boundary` | green |
+| releases → A batch collects archives across unpublished versions | The prior notes entry is unreadable | `evals/release/test_batch_release.py` | `TestRange.test_unreadable_boundary`; also checks unreadable version history in `TestRange.test_unreadable_primary_history_refused` | green |
 | releases → A batch collects archives across unpublished versions | Main history is too shallow to select a range | `evals/release/test_batch_release.py` | `TestRange.test_shallow_history_refused` | green |
 | releases → A batch collects archives across unpublished versions | A published tag disagrees with main history | `evals/release/test_batch_release.py` | `TestRange.test_unusable_remote_anchor` | green |
 | releases → A batch collects archives across unpublished versions | Lightweight previous release tag without batch notes | `evals/release/test_batch_release.py` | `TestRange.test_lightweight_boundary` | green |
@@ -89,7 +89,7 @@
 | releases → Batch publication uses committed release notes | A release page is missing for an existing matching tag | `evals/release/test_batch_publish.py` | `TestPublishBatch.test_resume_uses_matching_annotation` | green |
 | releases → Batch status reads the committed candidate | Notes changed in the working tree | `evals/release/test_batch_publish.py` | `TestPublishBatch.test_status_uses_committed_notes` | green |
 | releases → Batch status reads the committed candidate | Notes missing on main but present on another branch | `evals/release/test_batch_publish.py` | `TestPublishBatch.test_missing_notes` | green |
-| releases → Batch preparation requires a batch-capable installation | The matching binary predates batch preparation | `evals/release/test_skill_text.py` | `TestBatchSkill.test_explicit_release_stops_without_prepare` | green |
+| releases → Batch preparation requires a batch-capable installation | The matching binary predates batch preparation | `evals/release/test_batch_release.py`, `evals/release/test_skill_text.py` | `TestPrepare.test_same_stamp_source_install_enables_prepare`, `TestBatchSkill.test_explicit_release_stops_without_prepare` | green |
 | releases → Releases are opt-in | Enabled project | `evals/release/test_release.py` | `TestOptIn.test_enabled_runs` | green |
 | releases → Releases are opt-in | Missing release block | `evals/release/test_release.py` | `TestOptIn.test_missing_block_refuses` | green |
 | releases → Bump writes one commit across the version files | Minor bump | `evals/release/test_release.py` | `TestBump.test_minor_bump_rewrites_only_versions` | green |

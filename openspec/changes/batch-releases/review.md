@@ -62,3 +62,9 @@ The owner accepted the changes in this round after the author applied them. No r
 - Repairs before round 4: "Pin verified tag object and body, verify the returned PR head and base, preserve version file modes and require regular notes, and align four inherited requirements"
 - Owner round 4: `scoped-pass` — "Use the tag object verified before the push for cut-off read-back. Record the prepared main in batch notes and use it as the next batch archive boundary; if the earlier tag has no notes file use its commit. Keep D4 and add no publication gate."
 - Repairs before round 5: "Align cut-off read-back with the verified pre-push tag object. Record preparation main and use it as the following archive boundary, with fallback for a prior tag missing batch notes; no publication freshness gate"
+
+## Pre-ship owner decision
+
+**Choice (owner):** Fix F1–F6 and rerun full pre-ship review. For this PR, fix in-scope findings from pre-ship review, Codex or CI and rerun checks without asking each time. Ask before waiving any finding, changing the approved design or scope, or addressing a finding outside the trusted-publisher and honest-mistakes threat model.
+
+**Rejected:** Waive the findings or broaden release publication checks. The version, tags and releases stay unchanged. Archive on the PR branch without merging.

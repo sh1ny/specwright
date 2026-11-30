@@ -57,7 +57,9 @@ Future<LoadedMain> loadMain(
   return (
     entries: entries,
     ref: ref,
-    rel: Releases(await primaryHistory(git, entries, ref)),
+    rel: Releases(
+      await primaryHistory(git, entries, ref, strict: settings.batch),
+    ),
   );
 }
 
