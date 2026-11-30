@@ -44,7 +44,7 @@ Batch mode only; run when the maintainer chooses a version. Run batches one at a
 2. Run `<sw> release prepare --to <version>` with those options. Pass the bound `--login <login>` in fenced mode when supplied; omit it in ambient mode. It commits the version files and `release-notes/v<version>.md` together on `release/v<version>`. It does not push, tag or publish. Report the branch, commit, notes path and `warnings`. If it stops after creating a branch, show that branch and the failure; do not reset or delete it.
    If this version-matched `sw` does not recognize `release prepare`, stop. Never substitute `bump`. Install a batch-capable binary and skills; for a source checkout, use its source installation steps to build and install both from the same tree and keep the checked-in version stamp.
 3. Inspect the collected notes. The range starts after the main commit recorded by the previous batch, or after the previous release tag if it has no batch notes. It ends at the captured main. Untagged older versions need no backfill.
-4. If `handoff` is null, report the branch and its commit. Leave the merge and any push of main to the maintainer. Otherwise use the returned evidence to open the release PR:
+4. If `handoff` is null, report the branch and its commit. Leave the merge and any push of main to the maintainer. Otherwise use the returned evidence to open the release PR. Before invoking `release ship`, check out submodules at the revisions in the prepared commit if `pr.validate` is set. Then run:
 
    ```text
    <sw> release ship --version <version> --commit <commit> --main <main>
@@ -52,8 +52,6 @@ Batch mode only; run when the maintainer chooses a version. Run batches one at a
    ```
 
    Add `--login <handoff.run_login>` in fenced mode. Ship checks the version against freshly fetched main, verifies the clean prepared checkout, runs `pr.validate` if set, pushes only the prepared commit to `release/v<version>`, and verifies the PR's head and base. Report the PR URL only on success. On failure, keep the original evidence and login. `branch_pushed: null` means ship could not confirm the push. Retry with the same evidence; if the push landed, ship finds or creates the PR without pushing again. Do not run change **ship** or **watch**, merge, or publish as part of preparation.
-
-   Before running a configured validator, check out submodules at the revisions in the prepared commit.
 
 ## Release notes
 
