@@ -58,7 +58,7 @@
 | releases → A batch collects archives across unpublished versions | Earlier bumps were never tagged | `evals/release/test_batch_release.py` | `TestRange.test_crosses_untagged_versions` | green |
 | releases → A batch collects archives across unpublished versions | A previous tag is local only | `evals/release/test_batch_release.py` | `TestRange.test_remote_only_tags_set_boundary` | green |
 | releases → A batch collects archives across unpublished versions | First batch with no published release | `evals/release/test_batch_release.py` | `TestRange.test_first_batch` | green |
-| releases → A batch collects archives across unpublished versions | An archive lands between preparation and the release merge | `evals/release/test_batch_release.py` | `TestRange.test_late_archive_appears_once` | red |
+| releases → A batch collects archives across unpublished versions | An archive lands between preparation and the release merge | `evals/release/test_batch_publish.py` | `TestPublishBatch.test_late_archive_appears_once` | green |
 | releases → A batch collects archives across unpublished versions | Prior batch notes do not name a main commit | `evals/release/test_batch_release.py` | `TestRange.test_invalid_boundary` | green |
 | releases → A batch collects archives across unpublished versions | The prior notes entry is unreadable | `evals/release/test_batch_release.py` | `TestRange.test_unreadable_boundary` | green |
 | releases → A batch collects archives across unpublished versions | Main history is too shallow to select a range | `evals/release/test_batch_release.py` | `TestRange.test_shallow_history_refused` | green |
@@ -71,24 +71,24 @@
 | releases → A batch collects archives across unpublished versions | An archive is only on a change branch | `evals/release/test_batch_release.py` | `TestRange.test_branch_only_archive` | green |
 | releases → A batch collects archives across unpublished versions | A separate planning store supplies the archive | `evals/release/test_batch_release.py` | `TestRange.test_store_range` | green |
 | releases → A batch collects archives across unpublished versions | A store archive arrives too late | `evals/release/test_batch_release.py` | `TestRange.test_late_store_archive_excluded` | green |
-| releases → Batch publication uses committed release notes | A release branch reaches main | `evals/release/test_batch_release.py` | `TestPublishBatch.test_merged_candidate` | red |
-| releases → Batch publication uses committed release notes | Release PR has not merged | `evals/release/test_batch_release.py` | `TestPublishBatch.test_unmerged_candidate` | red |
-| releases → Batch publication uses committed release notes | Main advanced after preparation | `evals/release/test_batch_release.py` | `TestRange.test_late_archive_appears_once` | red |
-| releases → Batch publication uses committed release notes | Main carries the batch without a PR | `evals/release/test_batch_release.py` | `TestPublishBatch.test_direct_local_candidate` | red |
-| releases → Batch publication uses committed release notes | Non-GitHub target | `evals/release/test_batch_release.py` | `TestPublishBatch.test_non_github_remote` | red |
-| releases → Batch publication uses committed release notes | No remote is available for publication | `evals/release/test_batch_release.py` | `TestPublishBatch.test_missing_remote` | red |
-| releases → Batch publication uses committed release notes | An old bump has no batch notes | `evals/release/test_batch_release.py` | `TestPublishBatch.test_missing_notes` | red |
-| releases → Batch publication uses committed release notes | Committed versions disagree | `evals/release/test_batch_release.py` | `TestPublishBatch.test_version_mismatch` | red |
-| releases → Batch publication uses committed release notes | The committed notes cannot be used | `evals/release/test_batch_release.py` | `TestPublishBatch.test_invalid_notes` | red |
-| releases → Batch publication uses committed release notes | The committed notes contain metadata but no changelog | `evals/release/test_batch_release.py` | `TestPublishBatch.test_invalid_notes` | red |
-| releases → Batch publication uses committed release notes | A local-only tag has different notes | `evals/release/test_batch_release.py` | `TestPublishBatch.test_annotation_conflict` | red |
-| releases → Batch publication uses committed release notes | The local tag ref changes after verification | `evals/release/test_batch_release.py` | `TestPublishBatch.test_push_uses_verified_tag` | red |
-| releases → Batch publication uses committed release notes | A remote-only tag has different notes | `evals/release/test_batch_release.py` | `TestPublishBatch.test_annotation_conflict` | red |
-| releases → Batch publication uses committed release notes | A batch tag points at another commit | `evals/release/test_batch_release.py` | `TestPublishBatch.test_wrong_tag_target` | red |
-| releases → Batch publication uses committed release notes | The notes contain non-ASCII text and blank lines | `evals/release/test_batch_release.py` | `TestPublishBatch.test_body_byte_exact` | red |
-| releases → Batch publication uses committed release notes | A release page is missing for an existing matching tag | `evals/release/test_batch_release.py` | `TestPublishBatch.test_resume_uses_matching_annotation` | red |
-| releases → Batch status reads the committed candidate | Notes changed in the working tree | `evals/release/test_batch_release.py` | `TestPublishBatch.test_status_uses_committed_notes` | red |
-| releases → Batch status reads the committed candidate | Notes missing on main but present on another branch | `evals/release/test_batch_release.py` | `TestPublishBatch.test_missing_notes` | red |
+| releases → Batch publication uses committed release notes | A release branch reaches main | `evals/release/test_batch_publish.py` | `TestPublishBatch.test_merged_candidate` | green |
+| releases → Batch publication uses committed release notes | Release PR has not merged | `evals/release/test_batch_publish.py` | `TestPublishBatch.test_unmerged_candidate` | green |
+| releases → Batch publication uses committed release notes | Main advanced after preparation | `evals/release/test_batch_publish.py` | `TestPublishBatch.test_late_archive_appears_once` | green |
+| releases → Batch publication uses committed release notes | Main carries the batch without a PR | `evals/release/test_batch_publish.py` | `TestPublishBatch.test_direct_local_candidate` | green |
+| releases → Batch publication uses committed release notes | Non-GitHub target | `evals/release/test_batch_publish.py` | `TestPublishBatch.test_non_github_remote` | green |
+| releases → Batch publication uses committed release notes | No remote is available for publication | `evals/release/test_batch_publish.py` | `TestPublishBatch.test_missing_remote` | green |
+| releases → Batch publication uses committed release notes | An old bump has no batch notes | `evals/release/test_batch_publish.py` | `TestPublishBatch.test_missing_notes` | green |
+| releases → Batch publication uses committed release notes | Committed versions disagree | `evals/release/test_batch_publish.py` | `TestPublishBatch.test_version_mismatch` | green |
+| releases → Batch publication uses committed release notes | The committed notes cannot be used | `evals/release/test_batch_publish.py` | `TestPublishBatch.test_invalid_notes` | green |
+| releases → Batch publication uses committed release notes | The committed notes contain metadata but no changelog | `evals/release/test_batch_publish.py` | `TestPublishBatch.test_invalid_notes` | green |
+| releases → Batch publication uses committed release notes | A local-only tag has different notes | `evals/release/test_batch_publish.py` | `TestPublishBatch.test_annotation_conflict` | green |
+| releases → Batch publication uses committed release notes | The local tag ref changes after verification | `evals/release/test_batch_publish.py` | `TestPublishBatch.test_push_uses_verified_tag` | green |
+| releases → Batch publication uses committed release notes | A remote-only tag has different notes | `evals/release/test_batch_publish.py` | `TestPublishBatch.test_annotation_conflict` | green |
+| releases → Batch publication uses committed release notes | A batch tag points at another commit | `evals/release/test_batch_publish.py` | `TestPublishBatch.test_wrong_tag_target` | green |
+| releases → Batch publication uses committed release notes | The notes contain non-ASCII text and blank lines | `evals/release/test_batch_publish.py` | `TestPublishBatch.test_body_byte_exact` | green |
+| releases → Batch publication uses committed release notes | A release page is missing for an existing matching tag | `evals/release/test_batch_publish.py` | `TestPublishBatch.test_resume_uses_matching_annotation` | green |
+| releases → Batch status reads the committed candidate | Notes changed in the working tree | `evals/release/test_batch_publish.py` | `TestPublishBatch.test_status_uses_committed_notes` | green |
+| releases → Batch status reads the committed candidate | Notes missing on main but present on another branch | `evals/release/test_batch_publish.py` | `TestPublishBatch.test_missing_notes` | green |
 | releases → Batch preparation requires a batch-capable installation | The matching binary predates batch preparation | `evals/release/test_skill_text.py` | `TestBatchSkill.test_explicit_release_stops_without_prepare` | red |
 | releases → Releases are opt-in | Enabled project | `evals/release/test_release.py` | `TestOptIn.test_enabled_runs` | green |
 | releases → Releases are opt-in | Missing release block | `evals/release/test_release.py` | `TestOptIn.test_missing_block_refuses` | green |
@@ -109,7 +109,7 @@
 | releases → Older untagged versions are published first | Tag push failed earlier | `evals/release/test_release.py` | `TestUntagged.test_local_only_tag_is_not_published` | green |
 | releases → Older untagged versions are published first | First release's tag push failed | `evals/release/test_release.py` | `TestUntagged.test_first_release_push_failed` | green |
 | releases → Older untagged versions are published first | Backfill below the latest tag | `evals/release/test_release.py` | `TestUntagged.test_backfill_below_latest` | green |
-| releases → Older untagged versions are published first | Batch skips unpublished versions | `evals/release/test_batch_release.py` | `TestPublishBatch.test_unpublished_versions_do_not_block` | red |
+| releases → Older untagged versions are published first | Batch skips unpublished versions | `evals/release/test_batch_publish.py` | `TestPublishBatch.test_unpublished_versions_do_not_block` | green |
 | releases → The release summary comes from the bumping change | Bumping change archived with another in the same commit | `evals/release/test_release.py` | `TestSectionedNotes.test_summary_from_bump_task_in_same_commit` | green |
 | releases → The release summary comes from the bumping change | No change has a bump task | `evals/release/test_release.py` | `TestSectionedNotes.test_summary_from_last_section_without_bump_task` | green |
 | releases → The release summary comes from the bumping change | Bumping change without a valid section | `evals/release/test_release.py` | `TestSectionedNotes.test_summary_from_earlier_when_bumper_has_none` | green |
@@ -166,9 +166,9 @@
 | releases → A cut-off tag push or release creation is decided by a read-back | Release creation cut off before it landed | `evals/release/test_release.py` | `TestBoundedNetwork.test_release_create_cut_off_not_found` | green |
 | releases → A cut-off tag push or release creation is decided by a read-back | Read-back fails too | `evals/release/test_release.py` | `TestBoundedNetwork.test_push_cut_off_read_back_fails_state_unknown` | green |
 | releases → A cut-off tag push or release creation is decided by a read-back | Remote retargeted after the tag push is cut off | `evals/release/test_release.py` | `TestBoundedNetwork.test_publish_readback_does_not_follow_retargeted_remote` | green |
-| releases → A cut-off tag push or release creation is decided by a read-back | Batch push lands and the local tag moves before read-back | `evals/release/test_batch_release.py` | `TestPublishBatch.test_cutoff_uses_verified_tag` | red |
+| releases → A cut-off tag push or release creation is decided by a read-back | Batch push lands and the local tag moves before read-back | `evals/release/test_batch_publish.py` | `TestPublishBatch.test_cutoff_uses_verified_tag` | green |
 | releases → A release uses the tag on origin | Lost push race | `evals/release/test_release.py` | `TestPublish.test_lost_push_race_stops` | green |
-| releases → A release uses the tag on origin | Batch read-back proves the verified tag landed | `evals/release/test_batch_release.py` | `TestPublishBatch.test_cutoff_uses_verified_tag` | red |
+| releases → A release uses the tag on origin | Batch read-back proves the verified tag landed | `evals/release/test_batch_publish.py` | `TestPublishBatch.test_cutoff_uses_verified_tag` | green |
 
 ## 1. Record batch release policy
 
@@ -186,7 +186,7 @@
 
 ## 4. Publish from committed notes
 
-- [ ] 4.1 Confirm the batch status and publication tests fail. Select the first version commit on main, validate the version files and committed notes, and use the verified tag and annotation through push, read-back and release creation (C4, C9, C15). Run the mapped publication, status and per-change regression tests, including the sequential late-archive case.
+- [x] 4.1 Confirm the batch status and publication tests fail. Select the first version commit on main, validate the version files and committed notes, and use the verified tag and annotation through push, read-back and release creation (C4, C9, C15). Run the mapped publication, status and per-change regression tests, including the sequential late-archive case.
 
 ## 5. Open an explicit release PR
 

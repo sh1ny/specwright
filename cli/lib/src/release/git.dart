@@ -671,8 +671,76 @@ class ReleaseGit {
   ], writes: true);
 
   /// Pushes only `refs/tags/<tag>` to origin, under the network bounds.
-  Future<GhResult> pushTag(String tag) =>
-      net(['push', remote, 'refs/tags/$tag:refs/tags/$tag'], writes: true);
+  Future<GhResult> pushTag(String tag, {String? object}) => net([
+    'push',
+    if (object != null) '--no-follow-tags',
+    remote,
+    '${object ?? 'refs/tags/$tag'}:refs/tags/$tag',
+  ], writes: true);
+
+  /// Fetch and verify a remote tag under a private ref before adopting it.
+  /// update-ref's empty old value refuses to replace a concurrently made tag.
+  Future<void> adoptBatchTag(
+    String tag,
+    String object,
+    Future<void> Function(String) verify,
+  ) async {
+    final id = List.generate(
+      16,
+      (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ).join();
+    final private = 'refs/specwright/release/$id';
+    final String observed;
+    try {
+      final r = await net([
+        'fetch',
+        '--refmap=',
+        '--no-write-fetch-head',
+        '--no-tags',
+        '--no-prune',
+        '--no-prune-tags',
+        '--no-recurse-submodules',
+        remote,
+        'refs/tags/$tag:$private',
+      ]);
+      if (r.exitCode != 0) {
+        throw ReleaseStop(
+          'tag_fetch_failed',
+          'cannot fetch $tag: ${_why(r)}',
+          code: 3,
+        );
+      }
+      observed = await text(['rev-parse', '--verify', '--quiet', private]);
+      if (observed != object) {
+        throw ReleaseStop(
+          'tag_mismatch',
+          '$tag changed on $remote before it could be adopted',
+        );
+      }
+      await verify(observed);
+    } finally {
+      final tip = await text(['rev-parse', '--verify', '--quiet', private]);
+      if (_proofSha.hasMatch(tip) &&
+          !await succeeds(['update-ref', '-d', private, tip])) {
+        throw ReleaseStop(
+          'release_fetch_cleanup_failed',
+          'cannot remove the private release tag ref',
+          code: 3,
+        );
+      }
+    }
+    final installed = await guarded(
+      () => run(['update-ref', 'refs/tags/$tag', observed, '']),
+      writes: true,
+    );
+    if (installed.exitCode != 0) {
+      throw ReleaseStop(
+        'tag_adopt_failed',
+        'cannot adopt $tag: ${trimmed(installed.stderr)}',
+        code: 3,
+      );
+    }
+  }
 
   /// The `owner/name` of the GitHub release: the configured origin URL when it
   /// is a github.com URL, else the fetch URL after `insteadOf` rewriting (a
