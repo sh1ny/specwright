@@ -163,7 +163,6 @@ class AttachReleaseTests(unittest.TestCase):
         good = manifest(assets)
         lines = good.splitlines(keepends=True)
         bad_seals = {
-            "wrong digest": b"0" * 64 + good[64:],
             "missing asset": b"".join(lines[1:]),
             "duplicate asset": b"".join([*lines[:-1], lines[0]]),
             "unknown asset": good.replace(NAMES[0].encode(), b"unknown", 1),
@@ -179,6 +178,22 @@ class AttachReleaseTests(unittest.TestCase):
                 self.assertIn(SUMS, result.stderr)
                 self.assertEqual({p.name: p.read_bytes() for p in folder.iterdir()}, before)
         self.assertEqual(self.uploads(), [])
+
+    def test_sealed_release_checks_digest_of_every_asset(self):
+        tag = "v0.30.0"
+        self.version_file.write_text(tag[1:] + "\n", encoding="utf-8")
+        assets = {name: ("published " + name).encode("ascii") for name in NAMES + [NOTICE]}
+        for name in assets:
+            with self.subTest(name=name):
+                wrong = {**assets, name: b"stale bytes"}
+                before = {**assets, SUMS: manifest(wrong)}
+                folder = self.release(tag=tag, assets=before)
+                result = self.run_tool(tag=tag)
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(SUMS, result.stderr)
+                self.assertIn(name, result.stderr)
+                self.assertEqual(self.uploads(), [])
+                self.assertEqual({p.name: p.read_bytes() for p in folder.iterdir()}, before)
 
     def test_sealed_release_refuses_failed_download(self):
         assets = {name: b"published" for name in NAMES}
