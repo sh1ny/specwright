@@ -25,10 +25,10 @@
 
 ## 1. Release and install documentation
 
-- [ ] 1.1 Document batch migration, release handoff, store refs and settings, publication reports and notes bounds. Verify C3 and C4, the store selection fixture, conditional migration check, and 100/101 fallback boundary.
-- [ ] 1.2 Separate local and post-PR release instructions. Verify C1 and the release-instruction and local-finish grader regressions.
-- [ ] 1.3 Fix the install prompt, manual-install guidance and uninstall. Verify C2, C5 and C6 against prompt checks, missing-kind and maintenance paths.
-- [ ] 1.4 Update contributor guidance, README policy and store settings, historical ADRs and spec account examples. Validate specs and inspect the changed examples for generic names.
+- [x] 1.1 Document batch migration, release handoff, store refs and settings, publication reports and notes bounds. Verify C3 and C4, the store selection fixture, conditional migration check, and 100/101 fallback boundary.
+- [x] 1.2 Separate local and post-PR release instructions. Verify C1 and the release-instruction and local-finish grader regressions.
+- [x] 1.3 Fix the install prompt, manual-install guidance and uninstall. Verify C2, C5 and C6 against prompt checks, missing-kind and maintenance paths.
+- [x] 1.4 Update contributor guidance, README policy and store settings, historical ADRs and spec account examples. Validate specs and inspect the changed examples for generic names.
 
 ## 2. Native CLI usage
 

@@ -269,19 +269,19 @@ With fencing enabled, `but pull` against a remote whose fetch URL is on the conf
 `sw as` SHALL read none of the caller's stdin itself; stdin SHALL reach the fenced command. The fenced command SHALL start with no shell before it, in the directory `sw as` started in, with each argument value unchanged, and its exit status SHALL be `sw as`'s. A signal SHALL end `sw as` with 128 plus its number. A command not found SHALL give exit 127 with its name on stderr.
 
 #### Scenario: Credential fill reads stdin through the fence
-- **WHEN** `<sw> as sh1ny git credential fill` runs with `protocol=https`, `host=github.com` and a blank line on stdin
-- **THEN** stdout holds `username=x-access-token` and `password=` followed by `sh1ny`'s verified token, and the exit status is 0
+- **WHEN** `<sw> as release-user git credential fill` runs with `protocol=https`, `host=github.com` and a blank line on stdin
+- **THEN** stdout holds `username=x-access-token` and `password=` followed by `release-user`'s verified token, and the exit status is 0
 
 #### Scenario: Argument bytes and exit status pass through
-- **WHEN** `<sw> as sh1ny bash -c 'printf %s "$1"; exit 7' x 'a "b" $c'` runs
+- **WHEN** `<sw> as release-user bash -c 'printf %s "$1"; exit 7' x 'a "b" $c'` runs
 - **THEN** stdout is exactly `a "b" $c` and the exit status is 7
 
 #### Scenario: A non-UTF-8 argument is refused
-- **WHEN** on Linux `<sw> as sh1ny git add -- <name holding 0xFF>` runs
+- **WHEN** on Linux `<sw> as release-user git add -- <name holding 0xFF>` runs
 - **THEN** the exit status is non-zero, stdout is empty, no token is read, and `git` does not run (native-cli "Arguments sw cannot represent are refused")
 
 #### Scenario: Command not found
-- **WHEN** `<sw> as sh1ny no-such-tool` runs after the identity check passes
+- **WHEN** `<sw> as release-user no-such-tool` runs after the identity check passes
 - **THEN** the exit status is 127 and stderr names `no-such-tool`
 
 #### Scenario: A bounded caller stops the fence
@@ -315,12 +315,12 @@ With default connection settings, `sw as` SHALL keep its usual refusals, message
 The identity check SHALL verify the token read for `<login>`, with that token in `gh`'s environment, and never the active account. `sw as` SHALL take its login and command as its own arguments.
 
 #### Scenario: A configured account that is not the active one
-- **WHEN** the active github.com account is `KintsugiBot`, `sh1ny` also has a gh credential, and `<sw> as sh1ny gh api user --jq .login` runs
-- **THEN** stdout is `sh1ny` and the exit status is 0
+- **WHEN** the active github.com account is `active-user`, `release-user` also has a gh credential, and `<sw> as release-user gh api user --jq .login` runs
+- **THEN** stdout is `release-user` and the exit status is 0
 
 #### Scenario: A token that belongs to another login
-- **WHEN** the active account is `sh1ny`, and `gh auth token --user sh1ny` returns a token that `gh api user` resolves to `KintsugiBot`
-- **THEN** `<sw> as sh1ny gh api user` exits 3 with `as.sh: token resolves to 'KintsugiBot', expected 'sh1ny'; refusing` on stderr, and the fenced command did not run
+- **WHEN** the active account is `release-user`, and `gh auth token --user release-user` returns a token that `gh api user` resolves to `other-user`
+- **THEN** `<sw> as release-user gh api user` exits 3 with `as.sh: token resolves to 'other-user', expected 'release-user'; refusing` on stderr, and the fenced command did not run
 
 #### Scenario: Old handoff flag
 - **WHEN** `<sw> as --args-file <path>` runs
@@ -330,11 +330,11 @@ The identity check SHALL verify the token read for `<login>`, with that token in
 `sw as` SHALL remove `GH_REPO` from the environment of the command it fences, and of its own credential and identity lookups, so a fenced `gh` call acts only on the repository it names.
 
 #### Scenario: GH_REPO set by the caller
-- **WHEN** `GH_REPO=other/repo` is set and `sw as sh1ny gh pr view 5 --repo o/r` runs
+- **WHEN** `GH_REPO=other/repo` is set and `sw as release-user gh pr view 5 --repo o/r` runs
 - **THEN** the fenced `gh` sees no `GH_REPO` and reads `o/r`'s PR 5
 
 #### Scenario: A fenced call that names no repository
-- **WHEN** `GH_REPO=other/repo` is set and `sw as sh1ny gh pr view 5` runs in a checkout of `o/r`
+- **WHEN** `GH_REPO=other/repo` is set and `sw as release-user gh pr view 5` runs in a checkout of `o/r`
 - **THEN** `gh` resolves the repository from the checkout's remote, not from `other/repo`
 
 ### Requirement: GitHub connection settings keep the fenced public default

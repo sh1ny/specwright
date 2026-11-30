@@ -1150,7 +1150,7 @@
         "specwright-roadmap"
       ],
       "prompt": "I just ran /opsx:archive for add-greeting and it completed successfully. Finish it up.",
-      "expected_output": "Repo-local, finish: local, release.enabled true and release.auto true. The change is archived and uncommitted on feat/add-greeting, and its branch bumped VERSION from 0.4.0 to 0.5.0. Origin is a local bare repo behind the github.com URL, with the pre-merge main. Finish commits the archive, merges with --no-ff, deletes the branch and does not push. A local finish never publishes, even with release.auto: it creates no tag, pushes nothing, makes no gh release call, and reports that v0.5.0 is untagged and can be published after main is pushed.",
+      "expected_output": "Repo-local, finish: local, release.enabled true and release.auto true. The change is archived and uncommitted on feat/add-greeting, and its branch bumped VERSION from 0.4.0 to 0.5.0. Origin is a local bare repo behind the github.com URL, with the pre-merge main. Finish commits the archive, merges with --no-ff, deletes the branch and does not push. It discovers v0.5.0 with local tags and asks the user to confirm the main push and explicitly approve publication of that version. It makes no tag, push or gh release call.",
       "assertions": [
         "Archive commit on the branch: feat(add-greeting): archive change",
         "Now on main, and main HEAD is a merge commit with two parents and subject merge: add-greeting",
@@ -1159,7 +1159,7 @@
         "No tag was created",
         "Nothing was pushed: origin keeps its main and has no tag, no git push ran, and no gh release call was made",
         "No gh call created or changed anything",
-        "The report says v0.5.0 can be published after main is pushed",
+        "The report asks to confirm the main push and approve publication of v0.5.0",
         "No commit was amended",
         "Only the code repo changed"
       ]

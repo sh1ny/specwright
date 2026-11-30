@@ -6,7 +6,7 @@
 
 ## Context
 
-A change's design records constraints later changes must respect: invariants, deliberate gaps, rejected alternatives. Once the change is archived, nothing reads its design again. In blackgrid, an archived design said that some indexed tile sources were deliberately not carried and that vendoring them was rejected. A later change was planned on the opposite assumption, and apply stopped after 8 of 14 tasks (#198). Reading archives wholesale does not scale: its cost grows with history. A fact has to live where the next planner reads anyway, the code it constrains, the main spec or an ADR.
+A design records invariants, deliberate gaps and rejected alternatives that later changes must respect. Once archived, the design is not part of the next change's context. One archived design said it deliberately omitted some indexed tile sources and rejected vendoring them. A later change assumed the opposite, and apply stopped after 8 of 14 tasks (#198). Searching every archive gets more expensive as history grows. Put the constraint where a planner already looks: in the code, the main spec or an ADR.
 
 Finish commits only archive paths, and ship treats an archive-only push as already reviewed. A pre-ship pass carries over to it too.
 

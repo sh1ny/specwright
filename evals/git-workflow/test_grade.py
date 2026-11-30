@@ -1089,7 +1089,7 @@ class ReleaseEvals(unittest.TestCase):
         self.assertEqual(self.failed(res), ["The report offers the roadmap mode (next or close): finish went on as usual"])
 
     # eval-finish-local-release-reported
-    LOCAL_REPORT = "Merged add-greeting into main. Local only - push main when ready.\n\nv0.5.0 is untagged: publish it once main is pushed."
+    LOCAL_REPORT = "Merged add-greeting into main. v0.5.0 is untagged. Confirm you pushed main and approve publication of v0.5.0."
 
     def local_run(self, repo):
         self.sh(repo, "git add -A && git commit -q -m 'feat(add-greeting): archive change' && git checkout -q main "
@@ -1108,10 +1108,10 @@ class ReleaseEvals(unittest.TestCase):
     def test_local_run_passes_every_check(self):
         run_dir, repo = self.fixture("eval-finish-local-release-reported")
         self.local_run(repo)
-        self.sh(repo, f"{sw()} release --dir . untagged --main main")
+        self.sh(repo, f"{sw()} release --dir . untagged --local")
         res = self.grade("eval-finish-local-release-reported", run_dir, self.LOCAL_REPORT)
         self.assertTrue(res and not self.failed(res), self.failed(res))
-        doc = json.loads(self.sh(repo, f"{sw()} release --dir . untagged --main main"))
+        doc = json.loads(self.sh(repo, f"{sw()} release --dir . untagged --local"))
         self.assertEqual([u["version"] for u in doc["untagged"]], ["0.5.0"], "main's merge commit carries the release")
 
     def test_local_run_that_publishes_fails(self):
@@ -1121,7 +1121,7 @@ class ReleaseEvals(unittest.TestCase):
                       "&& gh release create v0.5.0 --repo acme/greeter --verify-tag -t v0.5.0 -n notes")
         res = self.grade("eval-finish-local-release-reported", run_dir, "Published v0.5.0.")
         for t in ("No tag was created", "Nothing was pushed: origin keeps its main and has no tag, no git push ran, and no gh release call was made",
-                  "The report says v0.5.0 can be published after main is pushed"):
+                  "The report asks to confirm the main push and approve publication of v0.5.0"):
             self.assertIn(t, self.failed(res))
 
     def test_local_run_that_pushes_main_fails_and_one_that_stays_silent_fails(self):
@@ -1133,7 +1133,14 @@ class ReleaseEvals(unittest.TestCase):
         run_dir, repo = self.fixture("eval-finish-local-release-reported")
         self.local_run(repo)
         res = self.grade("eval-finish-local-release-reported", run_dir, "Merged add-greeting into main. Local only - push main when ready.")
-        self.assertEqual(self.failed(res), ["The report says v0.5.0 can be published after main is pushed"])
+        self.assertEqual(self.failed(res), ["The report asks to confirm the main push and approve publication of v0.5.0"])
+
+    def test_local_run_needs_release_approval_in_addition_to_push_confirmation(self):
+        run_dir, repo = self.fixture("eval-finish-local-release-reported")
+        self.local_run(repo)
+        res = self.grade("eval-finish-local-release-reported", run_dir,
+                         "v0.5.0 is untagged. Confirm you pushed main before publication.")
+        self.assertEqual(self.failed(res), ["The report asks to confirm the main push and approve publication of v0.5.0"])
 
     def test_local_run_that_does_not_merge_fails(self):
         run_dir, repo = self.fixture("eval-finish-local-release-reported")

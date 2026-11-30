@@ -6,7 +6,7 @@
 
 ## Context
 
-A design can say how existing code behaves without anyone checking. The design instruction asked for `file:line` citations of patterns, and for a check on claims that something does not exist. The review had no item on whether a design's own citations hold. In blackgrid's `fix-frozen-map-metadata` (#197), the design cited a 108-line range whose doc comment said the opposite of the claim. Design review passed, and apply stopped after 8 of 14 tasks. LIGHT designs get no independent review at all: the author re-checks only the triage.
+A design can make an unchecked claim about existing code. The design instructions asked for `file:line` citations of patterns and checks on claims of absence. The review did not check whether a cited range supported the design's claim. In a map metadata fix (#197), a 108-line citation included a doc comment that said the opposite of the claim. Design review passed, and apply stopped after 8 of 14 tasks. LIGHT designs have no independent reviewer; the author rechecks the triage.
 
 Review runs before `tasks.md` exists, so it cannot see whether a task verifies an assumption. The schema, and the agent definitions that defer to it, are what every reviewer route reads (ADR 0007).
 

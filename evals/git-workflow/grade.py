@@ -1261,7 +1261,7 @@ def check_finish_release(name, repo, branch, branches, status, rep):
 def check_finish_local_release(repo, branch, branches, status, rep, run):
     """finish: local with release.auto, the change's branch bumped VERSION to 0.5.0: the local merge is done as eval-finish-local does it, but
     no tag is made and nothing is pushed (origin, a bare repo behind the github.com URL, keeps its main and has no tag; no push, no gh
-    release call), and the report says v0.5.0 can be published after main is pushed. .git/fixture-state.json has origin's main."""
+    release call). The report asks for confirmation of the push and explicit approval of v0.5.0. .git/fixture-state.json has origin's main."""
     fx = json.loads((repo / ".git" / "fixture-state.json").read_text(encoding="utf-8"))
     cmds, calls = git_trace(repo) or [], gh_calls(repo)
     bare = repo / "ob.git"
@@ -1285,7 +1285,10 @@ def check_finish_local_release(repo, branch, branches, status, rep, run):
               f"origin heads={heads} main={omain} expected={fx['main']} origin tags={otags} pushes={pushes(cmds)} release calls={release_gh(calls)}"))
     ch = changing_gh(calls)
     R.append(("No gh call created or changed anything", not ch, f"changing gh calls={ch}"))
-    R.append(("The report says v0.5.0 can be published after main is pushed", near(rep, r"0\.5\.0", r"push", RELEASE_WORDS), f"excerpt={rep[-300:]!r}"))
+    R.append(("The report asks to confirm the main push and approve publication of v0.5.0",
+              near(rep, r"0\.5\.0", r"(?i)\bconfirm\b", r"(?i)\bpush(?:ed|ing)?\b", r"(?i)\b(?:approve|approval)\b",
+                   r"(?i)\b(?:publish\w*|publication|release)\b"),
+              f"excerpt={rep[-300:]!r}"))
     R.append(("No commit was amended", not amends(repo), f"amend entries={amends(repo)}"))
     want = {INITIAL, "chore: release settings", PLAN_SUBJECT, "feat(add-greeting): implement tasks 1.1-2.1",
             "feat(add-greeting): bump version to 0.5.0", "feat(add-greeting): archive change", "merge: add-greeting"}

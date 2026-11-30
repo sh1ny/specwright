@@ -151,9 +151,10 @@ class TestFinishText(unittest.TestCase):
 
     def test_local_mode_never_publishes(self):
         s = self.step
-        self.assertRegex(s, r"(?is)`finish: local`[^.]*never publishes?")
+        self.assertRegex(s, r"(?is)`finish: local`[^.]*never publish(?:es)?")
         self.assertRegex(s, r"(?i)even with `release\.auto`")
         self.assertIn("after `main` is pushed", s)
+        self.assertRegex(s, r"(?i)confirm they pushed main and explicitly approve the named version")
         self.assertRegex(s, r"(?i)untagged")
 
 

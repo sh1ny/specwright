@@ -6,7 +6,7 @@
 
 ## Context
 
-A project rule may govern tests the current design preserves, even if the change does not add those tests. In the Kumiko replay, giving the existing reviewer the standing test rules surfaced a profile-lock race in all three first passes; two baseline replays missed it. Later rounds found other real failures without a falling finding count.
+A project rule can apply to tests a design preserves even if the change adds no tests. In a replay of a profile-lock change, reviewers given the standing test rules found a race on all three first passes. Two baseline replays missed it. Later rounds found other failures even when the finding count did not fall.
 
 ## Decision
 

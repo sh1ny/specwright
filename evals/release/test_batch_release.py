@@ -51,6 +51,17 @@ sys.exit('release settings must be checked before Git')
         self.assertStops(out, '0.5.0', 'Remove the bump', 'release prepare')
         self.assertEqual(out[1]['error'], 'version_not_ahead_of_main')
 
+    def test_batch_check_can_accept_an_in_flight_higher_bump(self):
+        self.repo(extra_release='  mode: batch\n')
+        fx.git(self.work, 'switch', '-c', 'feat/higher')
+        fx.squash_merge(self.work, 'higher', '0.5.0', 12)
+        fx.git(self.work, 'switch', 'main')
+        fx.squash_merge(self.work, 'landed', '0.4.1', 13)
+        fx.git(self.work, 'switch', 'feat/higher')
+        code, doc, raw = self.release('check', '--main', 'main', '--branch', 'feat/higher')
+        self.assertEqual(code, 0, raw)
+        self.assertEqual(doc['version'], '0.5.0')
+
 
 def write_delegating_fake(path, source):
     """A real tool can itself be a shim that searches PATH again."""
