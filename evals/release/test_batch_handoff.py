@@ -16,7 +16,7 @@ class TestHandoff(BatchRepo, legacy.GhFlow):
     ref = 'refs/heads/' + branch
 
     def setup_batch(self, *, validate=None, github=True, finish='pr',
-                    backend='git', fenced=False, files=None, signed=False):
+                    backend='git', fenced=False, files=None, signed=False, submodule=None):
         self.batch_repo(remote=True, finish=finish)
         if github:
             self.connect()
@@ -31,6 +31,9 @@ class TestHandoff(BatchRepo, legacy.GhFlow):
         if extra:
             settings = self.work / 'openspec/specwright.yaml'
             fx.write(self.work, 'openspec/specwright.yaml', settings.read_text(encoding='utf-8') + extra)
+        if submodule is not None:
+            fx.git(self.work, '-c', 'protocol.file.allow=always',
+                   'submodule', 'add', submodule.as_posix(), 'validator')
         if signed:
             key = self.tmp / 'signing-key'
             self.run_backend_keygen(key)
@@ -203,6 +206,26 @@ sys.exit(subprocess.call([real, *args], timeout=30))
         self.assertIn('exit 23', doc['message'], raw)
         self.assertEqual(self.remote_tip(), '')
         self.assertFalse(any(call['argv'][:2] == ['pr', 'create'] for call in self.gh_calls()))
+
+    def test_submodule_ignore_cannot_hide_validator_input(self):
+        module = self.tmp / 'module'
+        module.mkdir()
+        fx.git(module, 'init', '-b', 'main')
+        fx.git(module, 'config', 'user.name', fx.NAME)
+        fx.git(module, 'config', 'user.email', fx.EMAIL)
+        fx.commit(module, 'Passing when checked out', {'result.txt': 'OK\n'})
+        passing = fx.git(module, 'rev-parse', 'HEAD')
+        fx.commit(module, 'Fails in prepared commit', {'result.txt': 'FAIL\n'})
+        validator = (f'"{sys.executable}" -c "from pathlib import Path; import sys; '
+                     "sys.exit(Path('validator/result.txt').read_text().strip() != 'OK')\"")
+        self.setup_batch(validate=validator, submodule=module)
+        fx.git(self.work / 'validator', 'switch', '--detach', passing)
+        fx.git(self.work, 'config', 'submodule.validator.ignore', 'all')
+        self.assertEqual(fx.git(self.work, 'status', '--porcelain'), '')
+        code, doc, raw = self.ship()
+        self.assertNotEqual(code, 0, raw)
+        self.assertEqual(doc['error'], 'release_branch_not_ready', raw)
+        self.assertEqual(self.remote_tip(), '')
 
     def test_flagged_local_edit_cannot_make_validation_pass(self):
         validator = (f'"{sys.executable}" -c "from pathlib import Path; import sys; '

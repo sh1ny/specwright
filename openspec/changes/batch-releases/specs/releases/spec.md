@@ -78,6 +78,10 @@ The release skill SHALL check the prepared version against freshly fetched main 
 - **WHEN** a tracked file is marked assume-unchanged or skip-worktree and `pr.validate` is configured
 - **THEN** ship names the flagged file and stops before validation or push
 
+#### Scenario: Git settings hide a changed submodule
+- **WHEN** a submodule differs from the prepared commit and Git is configured to ignore it
+- **THEN** ship refuses the dirty checkout before validation or push
+
 #### Scenario: Branch moves after the push reads the expected tip
 - **WHEN** the release branch moves after the push has bound the verified commit
 - **THEN** the push sends at most the verified commit to `release/vV`, never its unverified replacement
@@ -132,6 +136,10 @@ Preparation SHALL collect archives through captured main and record it in the no
 #### Scenario: Main history is too shallow to select a range
 - **WHEN** shallow history prevents establishing the first-parent version history or checking the recorded preparation commit
 - **THEN** prepare reports insufficient history and creates no release branch
+
+#### Scenario: A merged side branch has shallow history
+- **WHEN** store-backed batch preparation needs PR merge evidence and the code clone is shallow, even though the code main's first-parent chain is complete
+- **THEN** prepare asks for full code history and creates no release branch
 
 #### Scenario: A published tag disagrees with main history
 - **WHEN** the highest release tag that names a version from main points at a different commit, or the selected remote's tags cannot be read

@@ -191,7 +191,3 @@
 ## 5. Open an explicit release PR
 
 - [x] 5.1 Confirm the handoff tests fail. Implement a pinned release-branch push and PR handoff, retry from the same evidence, and give the source installation instructions when the installed CLI lacks prepare (C12, C13). Verify the mapped handoff and skill tests. Preparation and handoff do not merge or publish.
-
-## Workflow follow-up
-
-- Ship and watch the change PR. Archive on its PR branch when reviewed and green; do not merge, bump, tag or publish this change.

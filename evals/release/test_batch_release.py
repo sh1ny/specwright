@@ -698,6 +698,28 @@ class TestStoreDiscovery(BatchRepo, legacy.GhFlow):
         self.assertIn('New code.', doc['notes'])
         self.assertNotIn('Old code.', doc['notes'])
 
+    def test_shallow_side_history_cannot_drop_eligible_archive(self):
+        self.batch_repo(remote=True)
+        self.connect()
+        fx.git(self.work, 'switch', '-c', 'feat/side')
+        eligible = fx.commit(self.work, 'Eligible code merge', allow_empty=True)
+        side = fx.commit(self.work, 'Shallow side boundary', allow_empty=True)
+        fx.git(self.work, 'switch', 'main')
+        fx.git(self.work, 'merge', '--no-ff', 'feat/side')
+        fx.push(self.work)
+        fx.write(self.work, '.git/shallow', side + '\n')
+        self.assertEqual(fx.git(self.work, 'rev-parse', '--is-shallow-repository'), 'true')
+        self.assertNotIn(side, fx.git(self.work, 'rev-list', '--first-parent', 'main').splitlines())
+        self.assertNotIn(eligible, fx.git(self.work, 'rev-list', 'main').splitlines())
+        store = fx.make_store(self.tmp, [('side', 'Eligible archive.', False)])
+        legacy.TestStoreNotes.pull(self, 42, 'side', eligible)
+        self.save()
+        code, doc, raw = self.prepare('0.6.0', '--store', str(store), env=self.env())
+        self.assertEqual(code, 3, raw)
+        self.assertEqual(doc['error'], 'incomplete_batch_history', raw)
+        self.assertIn('shallow', doc['message'], raw)
+        self.no_branch()
+
     def assert_ancestry_failure_stops(self, *, at_previous):
         self.batch_repo(remote=True)
         self.connect()

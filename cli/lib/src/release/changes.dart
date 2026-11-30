@@ -80,6 +80,17 @@ Future<Set<String>> _reachablePulls(
   Set<String> candidates,
 ) async {
   if (candidates.isEmpty) return const {};
+  // A shallow cut in either side of the range can change its membership,
+  // even when the main branch's first-parent history is complete.
+  final shallow = await git.run(['rev-parse', '--is-shallow-repository']);
+  if (shallow.exitCode != 0 || trimmed(shallow.stdout) != 'false') {
+    throw ReleaseStop(
+      'incomplete_batch_history',
+      'cannot verify store PR merges in shallow or unreadable code history; '
+          'fetch full history before preparing',
+      code: 3,
+    );
+  }
   final intersection = _PullIntersection(candidates);
   final lines = ascii.decoder.startChunkedConversion(
     const LineSplitter().startChunkedConversion(intersection),

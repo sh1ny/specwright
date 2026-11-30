@@ -69,7 +69,7 @@ Future<Map<String, Object?>> prepareBatch(
             paths: paths,
             messageFile: messageFile,
           ),
-          showUntrackedFiles: true,
+          strictCheckout: true,
         ),
       );
     } on VcsStop catch (e) {
