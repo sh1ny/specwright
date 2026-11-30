@@ -149,6 +149,16 @@ class TestPrepare(BatchRepo):
         self.no_branch()
         self.assertFalse((self.work / path).exists())
 
+    def test_missing_sparse_version_glob_match_refuses_before_branch(self):
+        self.batch_repo()
+        missing = 'skills/specwright-debug/SKILL.md'
+        fx.git(self.work, 'sparse-checkout', 'set', '--cone', 'openspec', 'skills/specwright-pr')
+        self.assertFalse((self.work / missing).exists())
+        before = fx.snapshot(self.work)
+        self.assertStops(self.prepare(), missing)
+        self.no_branch()
+        self.assertEqual(fx.snapshot(self.work), before)
+
     def test_version_must_exceed_published(self):
         self.batch_repo()
         fx.squash_merge(self.work, 'higher', '0.7.0', 10)

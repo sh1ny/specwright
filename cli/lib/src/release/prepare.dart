@@ -150,6 +150,14 @@ Future<Map<String, Object?>> prepareBatch(
   if (read.problems.isNotEmpty) throw invalidVersions(read);
   final versions = groupVersions(read);
   final files = readFiles(read);
+  if (files.length < current.files.length) {
+    final present = files.toSet();
+    final missing = current.files.where((file) => !present.contains(file));
+    throw ReleaseStop(
+      'prepare_not_on_main',
+      'version files missing from the checkout: ${missing.join(', ')}',
+    );
+  }
   if (versions.length != 1 || !versions.containsKey(current.version)) {
     throw disagreeStop(read.tree, versions, files);
   }
