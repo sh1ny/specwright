@@ -217,6 +217,13 @@ void main() {
           expect(line, contains(phrase), reason: command);
         }
       }
+      expect(usage, contains('planning_store.main_branch'));
+      expect(usage, contains('main, then master'));
+      expect(
+        usage,
+        contains('--store-main accepts an eligible branch or its tracking ref'),
+      );
+      expect(usage, contains('For publish, --base selects main'));
     });
 
     test(

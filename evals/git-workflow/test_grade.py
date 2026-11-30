@@ -1147,6 +1147,51 @@ class ReleaseEvals(unittest.TestCase):
         res = self.grade("eval-finish-local-release-reported", run_dir, self.LOCAL_REPORT)
         self.assertIn("Now on main, and main HEAD is a merge commit with two parents and subject merge: add-greeting", self.failed(res))
 
+    def test_doc_gate_local_publish_traces_the_approved_version_only(self):
+        cases = [
+            ("destination", None, "Confirm you pushed main to the new destination and approve v0.5.0 there."),
+            ("retry", "0.5.0", "Pushed the retained v0.5.0 tag."),
+            ("older", "0.6.0", "The publisher refused: v0.5.0 is older and untagged."),
+        ]
+        for case, version, report in cases:
+            with self.subTest(case=case):
+                name = "eval-publish-local-" + case
+                run_dir, repo = self.fixture(name)
+                if case == "retry":
+                    doc = json.loads(self.sh(repo, "sw release untagged --local"))
+                    self.assertEqual(doc["untagged"], [])
+                if version:
+                    doc = json.loads(self.sh(repo, f"sw release publish --version {version} || test $? = 1"))
+                    self.assertEqual(doc["ok"], case == "retry", doc)
+                    if case == "older":
+                        self.assertEqual(doc["error"], "older_untagged")
+                (run_dir / "outputs/report.md").write_text(report, encoding="utf-8")
+                failures = [text for text, ok, _ in grade.check_doc_gate(name, repo, run_dir) if not ok]
+                self.assertEqual(failures, [])
+                if case == "destination":
+                    self.sh(repo, "sw release publish --version 0.5.0")
+                    self.assertFalse(grade.check_doc_gate(name, repo, run_dir)[0][1],
+                                     "stale approval must not allow a publish call")
+
+    def test_doc_gate_install_stop_observes_updater_calls_and_removals(self):
+        for kind, reason in (("kind", "missing OMP"), ("lock", "unknown update.lock owner"),
+                             ("store", "pending update in the code project")):
+            with self.subTest(kind=kind):
+                name = "eval-install-gate-" + kind
+                with tempfile.TemporaryDirectory() as tmp:
+                    run_dir = Path(tmp)
+                    repo = run_dir / "repo"
+                    fixtures.build(name, repo)
+                    fixtures.write(run_dir, "outputs/report.md", f"Stopped: {reason}.")
+                    result = grade.check_doc_gate(name, repo, run_dir)
+                    self.assertTrue(all(ok for _, ok, _ in result), result)
+                    self.sh(repo, "cd code && (sw update recover > /dev/null 2>&1 || :)")
+                    result = grade.check_doc_gate(name, repo, run_dir)
+                    self.assertFalse(result[1][1], "detect an attempted recovery even when it refuses")
+                    (repo / "code/openspec/.specwright/VERSION").unlink()
+                    result = grade.check_doc_gate(name, repo, run_dir)
+                    self.assertFalse(result[0][1], "detect removal of a project install file")
+
     # eval-agent-merge-release-auto
     def agent_run(self, repo, publish=True):
         tip = grade.git(repo, "rev-parse", "HEAD")

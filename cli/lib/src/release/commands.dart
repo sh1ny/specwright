@@ -22,13 +22,16 @@ const _usageText = '''usage: sw release [--dir <repo>] <command> [options]
   bump --to <version> (per-change)
   prepare --to <version> [--prefix <path>] [--store <dir>] [--store-main <branch or tracking ref>] [--store-prefix <path>] [--login <login>] (batch)
   ship --version <version> --commit <sha> --main <branch> --destination <host/owner/repo> --binding <token> [--login <login>] (batch PR; login required in fenced mode)
-  status --version <version> [--main <ref>] [--base <branch>] [--login <login>] [store options]; in batch, --main accepts only the selected local main branch or its tracking ref
+  status --version <version> [--main <ref>] [--login <login>] [store options]; in batch, --main accepts only the selected local main branch or its tracking ref
   prove-main [--main <branch>] [--login <login>]
   untagged [--main <ref>] [--local] [--proof <proof>] [--login <login>] (per-change)
   publish --version <version> [--main <ref>] [--base <branch>] [--proof <proof>] [--login <login>] [store options]; store options are per-change only
   notes --proposal <file> (relative paths start in the invocation directory, not --dir)
 
-For status and publish, store options are --store <dir>, --store-main <branch or tracking ref> and --store-prefix <path>, for per-change releases only. --base selects the main branch. For publish without a GitHub main proof, --main must be on the selected local main's first-parent history.
+Batch prepare uses planning_store.main_branch when set, otherwise main, then master. For each branch, it prefers the selected store remote's tracking ref to the local branch.
+For batch prepare, --store-main accepts an eligible branch or its tracking ref, not a commit SHA.
+For status and publish, store options are --store <dir>, --store-main <ref> and --store-prefix <path>, for per-change releases only. Per-change store status also accepts --base <branch> to select the code PR base.
+For publish, --base selects main. On a non-GitHub destination, --main must be on that branch's local first-parent history; on GitHub, publish uses proved main.
 Pass --login only in fenced mode.''';
 
 /// One release call's answer: the one JSON [document] and the exit [code]

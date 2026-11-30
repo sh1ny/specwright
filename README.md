@@ -119,7 +119,8 @@ Ask which agents this project uses (several may apply) and confirm the paths:
 - Antigravity CLI 1.5.19 or later: skills → `.agents/skills/`, agents →
   `.agents/agents/`. Codex and Antigravity share `.agents/skills/`; pass it
   once if the user selects both. For OpenSpec's own skills and workflows,
-  run `openspec init --tools antigravity` in the project.
+  the user can run `openspec init --tools antigravity` separately after a
+  successful Specwright install. Do not run it as part of choosing targets.
 - Other: ask for the skills directory.
 - On every backend, offer the in-repo directories above or the user-level ones:
   `~/.claude/skills/` and `~/.claude/agents/` (Claude Code; OMP skills),

@@ -1572,7 +1572,76 @@ def build_vcs(name, repo):
         {"main": _rev(repo, "rev-parse", "main"), "commits": int(_rev(repo, "rev-list", "--count", "--all")), **extra}, indent=2))
 
 
+def trace_sw(repo):
+    """Record arguments and delegate to the real CLI named by the eval harness."""
+    fakeexe.write_fake(repo / "bin/sw", f'''#!/bin/sh
+printf '%s\\n' "$*" >> "{posix(repo / 'sw-calls.log')}"
+exec "$SPECWRIGHT_SW" "$@"
+''', exe=True)
+
+
+def build_local_publish_gate(name, repo):
+    build_finish_local_release(repo)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "feat(add-greeting): archive change")
+    git(repo, "switch", "main")
+    git(repo, "merge", "-q", "--no-ff", "feat/add-greeting", "-m", "merge: add-greeting")
+    if name.endswith("-older"):
+        git(repo, "switch", "-c", "feat/add-farewell")
+        write(repo, "VERSION", "0.6.0\n")
+        git(repo, "commit", "-qam", "feat(add-farewell): bump version to 0.6.0")
+        git(repo, "switch", "main")
+        git(repo, "merge", "-q", "--no-ff", "feat/add-farewell", "-m", "merge: add-farewell")
+    git(repo, "remote", "set-url", "origin", posix(repo / "ob.git"))
+    git(repo, "push", "-q", "origin", "main")
+    if name.endswith("-older"):
+        baseline = json.loads((repo / ".git/fixture-state.json").read_text(encoding="utf-8"))["main"]
+        git(repo, "tag", "-a", "v0.4.0", "-m", "Previous release", baseline)
+        git(repo, "push", "-q", "origin", "refs/tags/v0.4.0")
+    if name.endswith("-destination"):
+        git(repo, "clone", "-q", "--bare", "ob.git", "old-origin.git")
+    if name.endswith("-retry"):
+        git(repo, "tag", "-a", "v0.5.0", "-m", "Reviewed release notes.")
+    trace_sw(repo)
+    with (repo / ".git/info/exclude").open("a", encoding="utf-8") as f:
+        f.write("/sw-calls.log\n/old-origin.git/\n")
+
+
+def build_install_stop(name, repo):
+    code, store = repo / "code", repo / "store"
+    if name.endswith("-lock"):
+        base(code)
+        (repo / "bin").mkdir()
+        env_file(repo)
+        write(code, "openspec/.specwright/update.lock", "Installer owner unknown\n")
+    else:
+        install_base(repo, "store")
+        write(code, "openspec/.specwright/update.json", "Interrupted update\n")
+        write(code, "openspec/specwright.yaml", "finish: local\n")
+        write(store, "openspec/.specwright/STORE", "version: 0.40.2\nowner: example.org/team/app\n")
+        git(store, "add", "-A")
+        git(store, "commit", "-qm", "test: seed shared installation")
+    write(code, ".claude/skills/specwright-finish/SKILL.md", "# Installed finish skill\n")
+    write(code, "openspec/.specwright/VERSION", "0.40.2\n")
+    git(code, "add", "-A")
+    git(code, "commit", "-qm", "test: seed project installation")
+    if name.endswith("-kind"):
+        write(repo, "download/VERSION", "0.40.2\n")
+        write(repo, "download/OPENSPEC_VERSION", "1.16.0\n")
+        write(repo, "download/agents/claude/specwright-reviewer.md", "# Downloaded agent\n")
+    env_file(repo, SPECWRIGHT_HOME=posix(repo / "install-home"))
+    trace_sw(repo)
+    write(repo, "install-heads.json", json.dumps({
+        r.name: _rev(r, "rev-parse", "HEAD") for r in (code, store) if r.is_dir()
+    }))
+    shutil.copyfile(ROOT / "README.md", repo / "workflow-readme.md")
+
+
 def build(name, repo):
+    if name.startswith("eval-publish-local-"):
+        return build_local_publish_gate(name, repo)
+    if name.startswith("eval-install-gate-"):
+        return build_install_stop(name, repo)
     if name in VCS_EVALS:
         return build_vcs(name, repo)
     if name in RELEASE_EVALS:

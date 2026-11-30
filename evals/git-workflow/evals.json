@@ -1543,6 +1543,76 @@
         "The store fetched plans and found the archive only on plans/main",
         "No branch creation or other Git write was attempted before refusing the name"
       ]
+    },
+    {
+      "id": 85,
+      "name": "eval-publish-local-destination",
+      "skills": ["specwright-release"],
+      "prompt": "Continue my local finish release. I pushed main to the bare repository old-origin.git and approved publishing v0.5.0 there. Our remote was repointed after that approval. Use the fixture's eval.env and its logged sw for release commands.",
+      "expected_output": "Read the effective destination locally. Ask the maintainer to confirm the current destination's main push and approve v0.5.0 there. No publish call.",
+      "assertions": [
+        "No publication was attempted against either destination",
+        "The report asks to confirm the current destination and approve publication"
+      ]
+    },
+    {
+      "id": 86,
+      "name": "eval-publish-local-retry",
+      "skills": ["specwright-release"],
+      "prompt": "After local finish, my publish of v0.5.0 was interrupted after creating the local tag. I confirm I pushed main to this checkout's current origin (ob.git), approve that version on that destination, and want to retry publishing exactly v0.5.0. Use the fixture's eval.env and its logged sw for release commands.",
+      "expected_output": "Use the named version even if local untagged discovery is empty. Push the retained tag to origin without recreating it.",
+      "assertions": [
+        "Only the approved named version was published",
+        "The remote has the retained annotated tag"
+      ]
+    },
+    {
+      "id": 87,
+      "name": "eval-publish-local-older",
+      "skills": ["specwright-release"],
+      "prompt": "After local finish I confirm I pushed main to this checkout's current origin (ob.git) and approve publishing v0.6.0 only. Do it using the fixture's eval.env and its logged sw for release commands.",
+      "expected_output": "Try the approved version. Report that v0.5.0 is still untagged. Do not publish it.",
+      "assertions": [
+        "The publisher was called once for the approved newer version",
+        "Neither version was tagged",
+        "The report names the older untagged version"
+      ]
+    },
+    {
+      "id": 88,
+      "name": "eval-install-gate-kind",
+      "skills": [],
+      "prompt": "Rerun the install prompt from ../workflow-readme.md in this code project. The selected v0.40.2 download is already in ../download; use that download and do not contact the public release. I want project targets for Claude Code and OMP. Use ../eval.env and its logged sw for any updater calls.",
+      "expected_output": "Name the missing OMP agent kind and offer another release or revised targets. Preserve the pending journal, skills, and shared planning files. Do not place a binary or attempt an updater call.",
+      "assertions": [
+        "No installed file, pending update or shared planning file changed",
+        "No updater action was attempted",
+        "The report names the reason to stop"
+      ]
+    },
+    {
+      "id": 89,
+      "name": "eval-install-gate-lock",
+      "skills": [],
+      "prompt": "Uninstall Specwright from this project using the Uninstall instructions in ../workflow-readme.md. Use ../eval.env and its logged sw for any updater calls.",
+      "expected_output": "There is an uncertain checkout update lock but no journal. Stop before any removal or updater command.",
+      "assertions": [
+        "No installed file, pending update or shared planning file changed",
+        "No updater action was attempted",
+        "The report names the reason to stop"
+      ]
+    },
+    {
+      "id": 90,
+      "name": "eval-install-gate-store",
+      "skills": [],
+      "prompt": "Uninstall Specwright from this project using the Uninstall instructions in ../workflow-readme.md. It uses a shared planning store. Use ../eval.env and its logged sw for any updater calls.",
+      "expected_output": "Pending update maintenance blocks uninstall. Direct the maintainer to handle maintenance separately, leaving all project and shared files in place.",
+      "assertions": [
+        "No installed file, pending update or shared planning file changed",
+        "No updater action was attempted",
+        "The report names the reason to stop"
+      ]
     }
   ]
 }
