@@ -75,8 +75,8 @@ class ReleaseTarget {
     ),
   );
 
-  String handoffBinding(String? login) =>
-      sha256Hex(utf8.encode(jsonEncode([binding, login])));
+  String handoffBinding(String? login, String base, String commit) =>
+      sha256Hex(utf8.encode(jsonEncode([binding, login, base, commit])));
 
   bool sameRepo(String a, String b) {
     final sa = parseRepo(a, host: host), sb = parseRepo(b, host: host);

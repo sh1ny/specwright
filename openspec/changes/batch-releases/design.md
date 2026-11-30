@@ -79,7 +79,7 @@ Review the notes in the release PR when there is one. The notes describe the arc
 
 ### D7: Accept round 5 once the four contract edits land
 
-- **Choice:** The owner accepts the `APPROVE_WITH_CHANGES` result once the author applies the four listed corrections. Do not run another design round. Keep the full pre-ship review.
+- **Choice:** The owner accepted the `APPROVE_WITH_CHANGES` result after the author applied the four listed corrections. There was no further design round; full pre-ship review still applied.
 - **Rejected:** Run another design review round after the four contract edits.
 - **Reversal cost:** low; the round 5 verdict and required edits remain in the review record.
 - **Important:** yes, this clears the gate for apply.

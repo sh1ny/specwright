@@ -182,17 +182,8 @@ Future<Map<String, Object?>> prepareBatch(
   }
   final destination = await git.bindTarget();
   final slug = destination?.slug;
-  final Map<String, String?>? handoff;
-  if (settings.finish == 'local' || slug == null) {
-    handoff = null;
-  } else {
-    final login = await git.batchHandoffLogin();
-    handoff = {
-      'destination': '${git.host}/$slug',
-      'binding': destination!.handoffBinding(login),
-      'run_login': login,
-    };
-  }
+  final hasPr = settings.finish != 'local' && slug != null;
+  final handoffLogin = hasPr ? await git.batchHandoffLogin() : null;
   var stage = 'creating the branch';
   try {
     await vcs('branch-create', requested: branch);
@@ -285,7 +276,17 @@ Future<Map<String, Object?>> prepareBatch(
       'version': version,
       'tag': tag,
       'main': main.branch,
-      'handoff': handoff,
+      'handoff': hasPr
+          ? {
+              'destination': '${git.host}/$slug',
+              'binding': destination!.handoffBinding(
+                handoffLogin,
+                main.branch,
+                commit,
+              ),
+              'run_login': handoffLogin,
+            }
+          : null,
       'prepared_main': main.commit,
       'files': files,
       'notes_path': path,

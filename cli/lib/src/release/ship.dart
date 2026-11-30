@@ -75,11 +75,11 @@ Future<Map<String, Object?>> shipBatch(
     final target = await git.bindTarget();
     final slug = target?.slug;
     if (slug == null ||
-        target!.handoffBinding(login) != binding ||
+        target!.handoffBinding(login, main, commit) != binding ||
         '${git.host}/$slug'.toLowerCase() != destination.toLowerCase()) {
       throw ReleaseStop(
         'release_target_changed',
-        'the release destination or account no longer matches the prepared handoff for $destination',
+        'the destination, account, base or commit does not match the prepared handoff for $destination',
       );
     }
     final baseBranch = await releaseMainBranch(git, settings, main);

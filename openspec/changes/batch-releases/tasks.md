@@ -42,7 +42,7 @@
 | releases → A batch is prepared on its own branch | Target is older than a published release | `evals/release/test_batch_release.py` | `TestPrepare.test_version_must_exceed_published` | green |
 | releases → A batch is prepared on its own branch | A version file fails preflight | `evals/release/test_batch_release.py` | `TestPrepare.test_version_preflight` | green |
 | releases → A batch is prepared on its own branch | A write fails after branch creation | `evals/release/test_batch_release.py` | `TestPrepare.test_failed_commit_leaves_branch` | green |
-| releases → A batch is prepared on its own branch | Backend reports a commit on the wrong base | `evals/release/test_batch_release.py` | `TestPrepare.test_wrong_parent_refused` | green |
+| releases → A batch is prepared on its own branch | Backend reports a commit on the wrong base | `evals/release/test_batch_release.py` | `TestPrepare.test_wrong_parent_refused`, `TestPrepare.test_backend_commit_with_extra_parent_is_left_but_not_reported_ready` | green |
 | releases → A batch is prepared on its own branch | A commit hook edits a version file outside its capture | `evals/release/test_batch_release.py` | `TestPrepare.test_hook_edits_candidate_refused` | green |
 | releases → A batch is prepared on its own branch | A hook changes a version file mode or makes the notes a symlink | `evals/release/test_batch_release.py` | `TestPrepare.test_hook_changes_version_mode_refused`, `TestPrepare.test_hook_commits_notes_as_symlink_refused` | green |
 | releases → A batch is prepared on its own branch | Git checkout hook fails after creating the branch | `evals/release/test_batch_release.py` | `TestPrepare.test_checkout_hook_failure` | green |
@@ -59,7 +59,7 @@
 | releases → A batch collects archives across unpublished versions | A previous tag is local only | `evals/release/test_batch_release.py` | `TestRange.test_remote_only_tags_set_boundary` | green |
 | releases → A batch collects archives across unpublished versions | First batch with no published release | `evals/release/test_batch_release.py` | `TestRange.test_first_batch` | green |
 | releases → A batch collects archives across unpublished versions | An archive lands between preparation and the release merge | `evals/release/test_batch_publish.py` | `TestPublishBatch.test_late_archive_appears_once` | green |
-| releases → A batch collects archives across unpublished versions | Prior batch notes do not name a main commit | `evals/release/test_batch_release.py` | `TestRange.test_invalid_boundary` | green |
+| releases → A batch collects archives across unpublished versions | Prior batch notes do not name a main commit | `evals/release/test_batch_release.py` | `TestRange.test_invalid_boundary`, `TestRange.test_well_formed_boundary_on_second_parent_refuses` | green |
 | releases → A batch collects archives across unpublished versions | The prior notes entry is unreadable | `evals/release/test_batch_release.py` | `TestRange.test_unreadable_boundary`; also checks unreadable version history in `TestRange.test_unreadable_primary_history_refused` | green |
 | releases → A batch collects archives across unpublished versions | Main history is too shallow to select a range | `evals/release/test_batch_release.py` | `TestRange.test_shallow_history_refused` | green |
 | releases → A batch collects archives across unpublished versions | A published tag disagrees with main history | `evals/release/test_batch_release.py` | `TestRange.test_unusable_remote_anchor` | green |

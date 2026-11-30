@@ -361,7 +361,10 @@ Future<ChangeSet> storeChanges(
     for (var i = 0; i < dirs.length; i++)
       if (batch || !planningOnly[i]) changeName(dirs[i]): dirs[i],
   };
-  final mode = settings.finish == 'local' ? 'local' : 'pr';
+  final localEvidence =
+      settings.finish == 'local' ||
+      (batch && (await git.bindTarget())?.slug == null);
+  final mode = localEvidence ? 'local' : 'pr';
   final found = <(int, String, int?)>[];
   if (mode == 'local') {
     for (var i = 0; i < range.length; i++) {

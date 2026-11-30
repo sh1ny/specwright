@@ -254,6 +254,26 @@ class TestPrepare(BatchRepo):
         self.assertStops(self.prepare(), 'release/v0.6.0')
         self.assertEqual(self.sha('main'), base)
 
+    def test_backend_commit_with_extra_parent_is_left_but_not_reported_ready(self):
+        self.batch_repo()
+        first = self.sha()
+        base = self.archive('prior-main')
+        self.hook('post-commit', f"""
+old=$(git rev-parse HEAD) || exit 1
+tree=$(git rev-parse 'HEAD^{{tree}}') || exit 1
+new=$(git commit-tree "$tree" -p {base} -p {first} -m 'chore(release): v0.6.0') || exit 1
+git update-ref HEAD "$new" "$old"
+""")
+        out = self.prepare()
+        self.assertStops(out, 'release/v0.6.0', 'expected commit')
+        doc = out[1]
+        self.assertEqual((doc.get('error'), doc.get('operation')),
+                         ('candidate_mismatch', 'verifying the release commit'))
+        commit = self.sha('release/v0.6.0')
+        self.assertEqual(fx.git(self.work, 'rev-list', '--parents', '-1', commit),
+                         f'{commit} {base} {first}')
+        self.assertEqual(self.sha('main'), base)
+
     def test_hook_edits_candidate_refused(self):
         self.batch_repo()
         self.hook('pre-commit', "printf '\\nExtra text\\n' >>README.md; git add -- README.md")
@@ -398,6 +418,21 @@ class TestRange(BatchRepo):
             'release-notes/v0.5.0.md': '<!-- specwright-batch-main: missing -->\n\nBody.\n'})
         self.tag('v0.5.0')
         self.assertStops(self.prepare(), 'release-notes/v0.5.0.md')
+        self.no_branch()
+
+    def test_well_formed_boundary_on_second_parent_refuses(self):
+        self.batch_repo()
+        fx.git(self.work, 'switch', '-c', 'feat/side')
+        side = self.archive('side')
+        fx.git(self.work, 'switch', 'main')
+        fx.git(self.work, 'merge', '--no-ff', '--no-commit', 'feat/side')
+        fx.set_version(self.work, '0.5.0')
+        path = 'release-notes/v0.5.0.md'
+        fx.commit(self.work, 'Merge previous release', {
+            path: f'<!-- specwright-batch-main: {side} -->\n\nPrevious notes.\n',
+        })
+        self.tag('v0.5.0')
+        self.assertStops(self.prepare(), path, 'first-parent')
         self.no_branch()
 
     def test_unreadable_boundary(self):
@@ -568,6 +603,16 @@ class TestRange(BatchRepo):
         self.assertNotIn('Planning only.', doc['notes'])
         self.assertNotIn('Not on main.', doc['notes'])
         self.assertEqual(fx.snapshot(store), store_before)
+
+    def test_non_github_pr_mode_prepares_store_notes_for_manual_merge(self):
+        self.batch_repo(remote=True)
+        store = fx.make_store(self.tmp, [('released', 'Include this.', False),
+                                         ('not-merged', 'Do not include this.', False)])
+        fx.commit(self.work, 'merge: released', allow_empty=True)
+        doc = self.prepared('0.6.0', '--store', str(store))
+        self.assertIn('Include this.', doc['notes'])
+        self.assertNotIn('Do not include this.', doc['notes'])
+        self.assertIsNone(doc['handoff'])
 
     def test_unreadable_store_marker_cannot_admit_planning_only_change(self):
         self.batch_repo(finish='local')

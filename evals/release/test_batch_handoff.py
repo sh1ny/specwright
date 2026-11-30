@@ -70,10 +70,10 @@ sys.exit(subprocess.call([{real_git!r}, '-c', rule, *args]))
                                 encoding='utf-8', timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def ship(self, *, env=None, login=None):
+    def ship(self, *, env=None, login=None, main=None, commit=None):
         handoff = self.candidate['handoff']
-        return self.release('ship', '--version', '0.6.0', '--commit', self.candidate['commit'],
-                            '--main', self.candidate['main'], '--destination', handoff['destination'],
+        return self.release('ship', '--version', '0.6.0', '--commit', commit or self.candidate['commit'],
+                            '--main', main or self.candidate['main'], '--destination', handoff['destination'],
                             '--binding', handoff['binding'],
                             *(['--login', login] if login else []), env=env or self.backend_env)
 
@@ -267,6 +267,29 @@ sys.exit(subprocess.call([real, *args], timeout=30))
         self.assertEqual(code, 0, raw)
         self.assertEqual(doc['action'], 'found')
         self.assertEqual(doc['pr']['number'], 20)
+
+    def test_handoff_token_cannot_be_reused_with_a_new_commit(self):
+        self.setup_batch()
+        path = self.candidate['notes_path']
+        fx.write(self.work, path, (self.work / path).read_text(encoding='utf-8') + 'Replacement body.\n')
+        fx.git(self.work, 'commit', '--amend', '--no-edit', '--', path)
+        replacement = self.sha()
+        self.pull(head=replacement)
+        code, doc, raw = self.ship(commit=replacement)
+        self.assertNotEqual(code, 0, raw)
+        self.assertEqual(doc['error'], 'release_target_changed', raw)
+        self.assertEqual(self.remote_tip(), '')
+
+    def test_handoff_token_cannot_be_reused_with_a_new_base(self):
+        self.setup_batch()
+        fx.git(self.work, 'branch', '-m', 'main', 'master')
+        fx.push(self.work, 'master')
+        fx.git(self.work, 'update-ref', '-d', 'refs/remotes/origin/main')
+        self.pull(base='master')
+        code, doc, raw = self.ship(main='master')
+        self.assertNotEqual(code, 0, raw)
+        self.assertEqual(doc['error'], 'release_target_changed', raw)
+        self.assertEqual(self.remote_tip(), '')
 
     def test_checkout_switch_during_fetch_blocks_handoff_retry(self):
         self.setup_batch(validate='git ls-files --error-unmatch other-branch-only.txt')
