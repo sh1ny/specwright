@@ -205,7 +205,7 @@ void main() {
         ['prepare', '--store-main', '--store-prefix'],
         ['ship', '--binding', '--login', 'required in fenced mode'],
         ['status', 'tracking ref', 'batch'],
-        ['untagged', '--proof', '--local'],
+        ['untagged', '--proof', '--local', 'batch workflows skip discovery'],
         ['publish', '--main', '--base', '--proof', 'per-change'],
         ['notes', '--proposal', 'invocation directory'],
       ]) {

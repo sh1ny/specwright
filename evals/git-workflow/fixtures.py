@@ -1650,11 +1650,21 @@ def build_batch_publish_gate(name, repo):
 
 def build_install_stop(name, repo):
     code, store = repo / "code", repo / "store"
-    if name.endswith("-lock"):
+    case = name.rsplit("-", 1)[1]
+    if case in ("lock", "recovery", "pack"):
         base(code)
         (repo / "bin").mkdir()
         env_file(repo)
-        write(code, "openspec/.specwright/update.lock", "Installer owner unknown\n")
+        if case == "lock":
+            # The updater can stop after mkdir and before writing its owner or journal.
+            (code / "openspec/.specwright/update.lock").mkdir(parents=True)
+        elif case == "recovery":
+            write(code, "openspec/.specwright/update.json", "Interrupted update\n")
+            write(code, ".claude/.specwright-update-staged/old/SKILL.md", "# Retained staging\n")
+        else:
+            write(code, "openspec/.specwright/packs.json", '{"format":1,"packs":{"web":{}}}\ntrailing junk\n')
+            write(code, ".claude/skills/web-ux/SKILL.md", "# Installed pack skill\n")
+            write(code, "docs/web/accessibility.md", "# Project notes\n")
     else:
         install_base(repo, "store")
         write(code, "openspec/.specwright/update.json", "Interrupted update\n")
@@ -1670,6 +1680,12 @@ def build_install_stop(name, repo):
         write(repo, "download/VERSION", "0.40.2\n")
         write(repo, "download/OPENSPEC_VERSION", "1.16.0\n")
         write(repo, "download/agents/claude/specwright-reviewer.md", "# Downloaded agent\n")
+    if case in ("recovery", "pack"):
+        version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+        write(repo, "download/VERSION", version + "\n")
+        shutil.copyfile(ROOT / "OPENSPEC_VERSION", repo / "download/OPENSPEC_VERSION")
+        shutil.copytree(ROOT / "schemas/specwright", repo / "download/schemas/specwright")
+        shutil.copytree(ROOT / "skills/specwright-finish", repo / "download/skills/specwright-finish")
     env_file(repo, SPECWRIGHT_HOME=posix(repo / "install-home"))
     trace_sw(repo)
     write(repo, "install-heads.json", json.dumps({

@@ -1188,9 +1188,34 @@ class ReleaseEvals(unittest.TestCase):
                     self.sh(repo, "cd code && (sw update --code . recover > /dev/null 2>&1 || :)")
                     result = grade.check_doc_gate(name, repo, run_dir)
                     self.assertFalse(result[1][1], "detect an attempted recovery even when it refuses")
+                    if kind == "lock":
+                        (repo / "code/openspec/.specwright/update.lock").rmdir()
+                        result = grade.check_doc_gate(name, repo, run_dir)
+                        self.assertFalse(result[0][1], "detect removal before the lock has an owner file")
                     (repo / "code/openspec/.specwright/VERSION").unlink()
                     result = grade.check_doc_gate(name, repo, run_dir)
                     self.assertFalse(result[0][1], "detect removal of a project install file")
+
+    def test_doc_gate_uninstall_keeps_install_after_maintenance_refusal(self):
+        for case, command, refusal in (("recovery", "recover", "journal_unreadable"),
+                                       ("pack", "plan", "packs_record_unreadable")):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
+                name = "eval-install-gate-" + case
+                run_dir = Path(tmp)
+                repo = run_dir / "repo"
+                fixtures.build(name, repo)
+                code = repo / "code"
+                update = "sw update --code . --root . --skills .claude/skills --download ../download"
+                raw = self.sh(repo, f"cd code && ({update} {command} || test $? = 1)")
+                doc = json.loads(raw)
+                errors = [doc.get("error")] + [r["code"] for r in doc.get("refusals", [])]
+                self.assertIn(refusal, errors, doc)
+                fixtures.write(run_dir, "outputs/report.md", f"Stopped after {refusal}.")
+                result = grade.check_doc_gate(name, repo, run_dir)
+                self.assertTrue(all(ok for _, ok, _ in result), result)
+                (code / ".claude/skills/specwright-finish/SKILL.md").unlink()
+                result = grade.check_doc_gate(name, repo, run_dir)
+                self.assertFalse(result[0][1], "detect uninstall after the updater refused")
 
     def test_doc_gate_batch_publish_requires_confirmation_before_writes(self):
         cases = [

@@ -24,7 +24,7 @@ const _usageText = '''usage: sw release [--dir <repo>] <command> [options]
   ship --version <version> --commit <sha> --main <branch> --destination <host/owner/repo> --binding <token> [--login <login>] (batch PR; login required in fenced mode)
   status --version <version> [--main <ref>] [--login <login>] [store options]; in batch, --main accepts only the selected local main branch or its tracking ref
   prove-main [--main <branch>] [--login <login>]
-  untagged [--main <ref>] [--local] [--proof <proof>] [--login <login>] (per-change)
+  untagged [--main <ref>] [--local] [--proof <proof>] [--login <login>] (batch workflows skip discovery)
   publish --version <version> [--main <ref>] [--base <branch>] [--proof <proof>] [--login <login>] [store options]; store options are per-change only
   notes --proposal <file> (relative paths start in the invocation directory, not --dir)
 

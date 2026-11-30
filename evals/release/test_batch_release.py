@@ -730,6 +730,61 @@ class TestRange(BatchRepo):
         self.assertIn('Already on store main.', doc['notes'])
         self.assertNotIn('Only on the local branch.', doc['notes'])
 
+    def test_store_main_default_override_and_selected_remote(self):
+        self.batch_repo(finish='local', remote=True)
+        fx.git(self.work, 'remote', 'rename', 'origin', 'publishing')
+        settings = self.work / 'openspec/specwright.yaml'
+        original = settings.read_text(encoding='utf-8')
+        fx.commit(self.work, 'select code remote', {'openspec/specwright.yaml': original + 'remote: publishing\n'})
+        store = fx.make_store(self.tmp, [('origin-archive', 'Default origin tracking archive.', False)])
+        origin_head = fx.git(store, 'rev-parse', 'HEAD')
+        fx.git(store, 'remote', 'add', 'origin', '../store-origin.git')
+        fx.git(store, 'update-ref', 'refs/remotes/origin/main', origin_head)
+        fx.git(store, 'switch', '-c', 'master')
+        fx.archive_in_store(store, 'master-archive', 'Explicit master tracking archive.')
+        master_head = fx.git(store, 'rev-parse', 'HEAD')
+        fx.git(store, 'switch', '-c', 'published-main', origin_head)
+        fx.archive_in_store(store, 'plans-archive', 'Refreshed plans main archive.')
+        plans_head = fx.git(store, 'rev-parse', 'HEAD')
+        bare = self.tmp / 'plans.git'
+        fx.git(self.tmp, 'init', '-q', '--bare', str(bare))
+        fx.git(store, 'remote', 'add', 'plans', str(bare))
+        fx.git(store, 'push', '-q', 'plans', 'published-main:refs/heads/main', 'master:refs/heads/master')
+        fx.git(store, 'update-ref', 'refs/remotes/plans/main', origin_head)
+        fx.git(store, 'switch', 'main')
+        fx.archive_in_store(store, 'local-main', 'Local main must not be used.')
+        local_main = fx.git(store, 'rev-parse', 'HEAD')
+        fx.git(store, 'switch', 'master')
+        fx.archive_in_store(store, 'local-only', 'Local master must not be used.')
+        local_master = fx.git(store, 'rev-parse', 'HEAD')
+        for name in ('origin-archive', 'master-archive', 'plans-archive', 'local-only', 'local-main'):
+            fx.commit(self.work, f'merge: {name}', allow_empty=True)
+
+        default = self.prepared('0.6.0', '--store', str(store))['notes']
+        self.assertIn('Default origin tracking archive.', default)
+        self.assertNotIn('Refreshed plans main archive.', default)
+        self.assertNotIn('Local main must not be used.', default)
+
+        fx.git(self.work, 'switch', 'main')
+        fx.commit(self.work, 'select store remote', {
+            'openspec/specwright.yaml': original + 'remote: publishing\nplanning_store:\n  remote: plans\n',
+        })
+        fx.git(store, 'fetch', '--no-tags', '--refmap=', 'plans', '+refs/heads/main:refs/remotes/plans/main')
+        self.assertEqual(fx.git(store, 'rev-parse', 'plans/main'), plans_head)
+        self.assertEqual(fx.git(store, 'rev-parse', 'plans/master'), master_head)
+        self.assertEqual(fx.git(store, 'rev-parse', 'origin/main'), origin_head)
+        self.assertEqual(fx.git(store, 'rev-parse', 'main'), local_main)
+        self.assertEqual(fx.git(store, 'rev-parse', 'master'), local_master)
+        configured = self.prepared('0.6.1', '--store', str(store))['notes']
+        self.assertIn('Refreshed plans main archive.', configured)
+        self.assertNotIn('Explicit master tracking archive.', configured)
+
+        fx.git(self.work, 'switch', 'main')
+        explicit = self.prepared('0.6.2', '--store', str(store), '--store-main', 'master')['notes']
+        self.assertIn('Explicit master tracking archive.', explicit)
+        self.assertNotIn('Refreshed plans main archive.', explicit)
+        self.assertNotIn('Local master must not be used.', explicit)
+
     def test_out_of_range_store_marker_is_not_read(self):
         self.batch_repo(finish='local')
         store = fx.make_store(self.tmp, [('current', 'New code.', False),

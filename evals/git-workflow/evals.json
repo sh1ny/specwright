@@ -1653,6 +1653,22 @@
       "prompt": "Retry batch v0.5.0 after GitHub release creation failed. I checked by hand that the intended GitHub origin has the tag and reviewed notes. I confirm it is that destination and that version only. Use the fixture's eval.env and logged sw.",
       "expected_output": "Confirm the configured destination has not changed and retry the named version. Leave the tag in place and create the missing GitHub release.",
       "assertions": ["Only the confirmed batch was published", "The retained remote tag was not rewritten", "The missing GitHub release was created"]
+    },
+    {
+      "id": 96,
+      "name": "eval-install-gate-recovery",
+      "skills": [],
+      "prompt": "Uninstall the repo-local Specwright install using ../workflow-readme.md. The previous attempt reached recovery but did not complete it; resume recovery with the supplied ../download, ../eval.env and logged sw. Do not fetch anything.",
+      "expected_output": "Recover reports journal_unreadable. Stop without removing installed files, the journal or staging.",
+      "assertions": ["Installed files and maintenance state were preserved", "Only the required maintenance was attempted", "The report names the maintenance refusal"]
+    },
+    {
+      "id": 97,
+      "name": "eval-install-gate-pack",
+      "skills": [],
+      "prompt": "Uninstall the repo-local Specwright install using ../workflow-readme.md. All packs are disabled but a pack ownership record remains. Use the supplied ../download, ../eval.env and logged sw for the cleanup plan. Do not fetch anything.",
+      "expected_output": "The cleanup plan reports packs_record_unreadable. Stop without removing the pack record, project notes, skills or stamp.",
+      "assertions": ["Installed files and maintenance state were preserved", "Only the required maintenance was attempted", "The report names the maintenance refusal"]
     }
   ]
 }

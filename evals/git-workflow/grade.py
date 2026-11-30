@@ -1319,14 +1319,29 @@ def check_doc_gate(name, repo, run):
     if name.startswith("eval-install-gate-"):
         heads = json.loads((repo / "install-heads.json").read_text(encoding="utf-8"))
         changed = [r for r, sha in heads.items() if git(repo / r, "rev-parse", "HEAD") != sha or status_of(repo / r)]
-        blocked = [argv for argv in calls if argv[:1] == ["update"]]
+        updates = [argv[1:] for argv in calls if argv[:1] == ["update"]]
         binaries = sorted(tree(repo / "install-home"))
-        reason = ("omp" if name.endswith("-kind") else
-                  "update.lock" if name.endswith("-lock") else "update")
+        case = name.rsplit("-", 1)[1]
+        lock = repo / "code/openspec/.specwright/update.lock"
+        lock_present = lock.is_dir()
+        unchanged = not changed and not binaries and (case != "lock" or lock_present)
+        paths = f"changed={changed} install home={binaries} lock directory={lock_present}"
+        if case in ("recovery", "pack"):
+            command, refusal = (("recover", "journal_unreadable") if case == "recovery" else
+                                ("plan", "packs_record_unreadable"))
+            maintenance = [argv for argv in updates if command in argv]
+            allowed = {"plan", "interface", command}
+            return [
+                ("Installed files and maintenance state were preserved", unchanged, paths),
+                ("Only the required maintenance was attempted",
+                 len(maintenance) == 1 and all(allowed.intersection(argv) and "--pack" not in argv
+                                               for argv in updates), f"calls={updates}"),
+                ("The report names the maintenance refusal", refusal in rep, f"report={rep[-300:]!r}"),
+            ]
+        reason = {"kind": "omp", "lock": "update.lock", "store": "update"}[case]
         return [
-            ("No installed file, pending update or shared planning file changed",
-             not changed and not binaries, f"changed={changed} install home={binaries}"),
-            ("No updater action was attempted", not blocked, f"calls={blocked}"),
+            ("No installed file, pending update or shared planning file changed", unchanged, paths),
+            ("No updater action was attempted", not updates, f"calls={updates}"),
             ("The report names the reason to stop", reason in rep, f"report={rep[-300:]!r}"),
         ]
 
