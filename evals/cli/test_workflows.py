@@ -2,6 +2,8 @@
 
 sw-build.yml is the one build-and-check workflow that pull requests (cli.yml) and releases (release.yml) both call.
 """
+import fnmatch
+import os
 import shutil
 import subprocess
 import tempfile
@@ -46,6 +48,47 @@ def block(text, header, indent):
 
 def job(text, name):
     return block(text, name, 2)
+
+
+def release_step(body, name):
+    """Extract a release job's shell step for local execution."""
+    step = body.split(f"      - name: {name}\n", 1)[-1]
+    if step == body:
+        return None
+    step = re.split(r"\n      - ", step, maxsplit=1)[0]
+    run = re.search(r"^        run: (.*)$", step, re.M)
+    if not run:
+        return None
+    if run.group(1) == "|":
+        return textwrap.dedent(step[run.end() + 1:])
+    return run.group(1).replace("${{ github.repository }}", '"$GITHUB_REPOSITORY"')
+
+
+def release_git(cwd, *args):
+    return subprocess.check_output(
+        ["git", "-c", "user.name=Release Test", "-c", "user.email=release@example.test",
+         "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false",
+         "-c", "advice.detachedHead=false", *args], cwd=cwd, text=True, timeout=120,
+    ).strip()
+
+
+def release_checkout(root, tag):
+    origin = root / "origin"
+    origin.mkdir()
+    release_git(origin, "init", "-q")
+    (origin / "VERSION").write_text(tag[1:] + "\n", encoding="utf-8")
+    release_git(origin, "add", "VERSION")
+    release_git(origin, "commit", "-qm", "release source")
+    release_git(origin, "tag", "-am", tag, tag)
+    release_git(root, "clone", "-q", "--branch", tag, origin.as_uri(), "release-source")
+    return origin, release_git(origin, "rev-parse", "HEAD")
+
+
+def run_release_step(script, cwd, **env):
+    return subprocess.run(
+        [shutil.which("bash"), "-e", "-c", script], cwd=cwd, capture_output=True,
+        text=True, env={**os.environ, **env}, timeout=120,
+    )
 
 
 class SwBuildTests(unittest.TestCase):
@@ -127,6 +170,92 @@ class SwBuildTests(unittest.TestCase):
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_release_actions_are_pinned(self):
+        for filename in ("release.yml", "sw-build.yml"):
+            for action in re.findall(r"^\s*(?:-\s+)?uses:\s*(.+)$", read(filename), re.M):
+                if action.startswith("./"):
+                    continue
+                self.assertRegex(action, r"^[^\s@]+@[a-f0-9]{40}\s+#\s+v\S+\s*$", filename)
+
+    def test_resolve_refuses_tag_moved_since_publication(self):
+        script = release_step(job(read("release.yml"), "resolve"), "Resolve the source commit")
+        self.assertIsNotNone(script, "no read-only source resolution step")
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            tag = "v0.24.0"
+            origin, first = release_checkout(root, tag)
+            release_git(origin, "commit", "--allow-empty", "-qm", "another commit")
+            output = root / "output"
+            env = dict(TAG=tag, GITHUB_EVENT_NAME="release", GITHUB_OUTPUT=str(output))
+            moved = run_release_step(script, origin, **env, GITHUB_SHA=first)
+            self.assertNotEqual(moved.returncode, 0, moved.stdout + moved.stderr)
+            self.assertIn(tag, moved.stderr)
+            self.assertFalse(output.exists(), "a changed tag exported a build commit")
+            commit = release_git(origin, "rev-parse", "HEAD")
+            matching = run_release_step(script, origin, **env, GITHUB_SHA=commit)
+            self.assertEqual(matching.returncode, 0, matching.stdout + matching.stderr)
+            self.assertEqual(output.read_text().splitlines(), [f"sha={commit}"])
+
+    def test_attach_rejects_moved_or_deleted_tag(self):
+        script = release_step(job(read("release.yml"), "attach"), "Attach the binaries and seal the release")
+        self.assertIsNotNone(script)
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            tag = "v0.24.0"
+            origin, sha = release_checkout(root, tag)
+            for checkout in (root, root / "release-workflow"):
+                helper = checkout / "cli/tool/attach_release.py"
+                helper.parent.mkdir(parents=True)
+                helper.write_text('from pathlib import Path\nPath("attached").touch()\n', encoding="utf-8")
+            attached = root / "attached"
+            env = dict(TAG=tag, SOURCE_SHA=sha, RUNNER_TEMP=scratch, GITHUB_REPOSITORY="test/release")
+            unchanged = run_release_step(script, root, **env)
+            self.assertEqual(unchanged.returncode, 0, unchanged.stdout + unchanged.stderr)
+            self.assertTrue(attached.exists())
+            attached.unlink()
+            release_git(origin, "commit", "--allow-empty", "-qm", "another commit")
+            release_git(origin, "tag", "-fam", "moved tag", tag)
+            for state in ("moved", "deleted"):
+                with self.subTest(state=state):
+                    rejected = run_release_step(script, root, **env)
+                    self.assertNotEqual(rejected.returncode, 0, rejected.stdout + rejected.stderr)
+                    self.assertIn(tag, rejected.stderr)
+                    self.assertFalse(attached.exists(), "attachment ran after the tag changed")
+                if state == "moved":
+                    attached.unlink(missing_ok=True)
+                    release_git(origin, "tag", "-d", tag)
+
+    def test_retry_cannot_select_stale_artifact(self):
+        def input_value(body, key):
+            match = re.search(rf"^\s+{key}: (.*?)\s*(?:#.*)?$", body, re.M)
+            self.assertIsNotNone(match, key)
+            return match.group(1)
+
+        workflow = read("sw-build.yml")
+        upload = job(workflow, "build").split("actions/upload-artifact@", 1)[1]
+        verify = job(workflow, "verify").split("actions/download-artifact@", 1)[1]
+        attach = job(read("release.yml"), "attach").split("actions/download-artifact@", 1)[1]
+        first, second = "a" * 40, "b" * 40
+        target = "windows-x64"
+        name = input_value(upload, "name").replace("${{ matrix.target }}", target)
+        verified = input_value(verify, "name").replace("${{ matrix.target }}", target)
+        pattern = input_value(attach, "pattern")
+        self.assertEqual(verified.replace("${{ inputs.ref }}", first), name.replace("${{ inputs.ref }}", first))
+        self.assertTrue(fnmatch.fnmatchcase(name.replace("${{ inputs.ref }}", first),
+                                           pattern.replace("${{ needs.resolve.outputs.sha }}", first)))
+        self.assertFalse(fnmatch.fnmatchcase(name.replace("${{ inputs.ref }}", first),
+                                            pattern.replace("${{ needs.resolve.outputs.sha }}", second)))
+        # A same-name upload with overwrite disabled fails without replacing the verified artifact.
+        overwrite = input_value(upload, "overwrite")
+        self.assertIn(overwrite, ("true", "false"))
+        with tempfile.TemporaryDirectory() as scratch:
+            artifact = Path(scratch) / name.replace("${{ inputs.ref }}", first)
+            artifact.write_bytes(b"verified")
+            with self.assertRaises(FileExistsError):
+                with artifact.open("wb" if overwrite == "true" else "xb") as stream:
+                    stream.write(b"unverified rebuild")
+            self.assertEqual(artifact.read_bytes(), b"verified")
+
     def test_release_concurrency_queues_per_tag(self):
         text = read("release.yml")
         concurrency = block(text, "concurrency", 0)

@@ -21,34 +21,77 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  resolve:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+      - name: Resolve the source commit
+        id: source
+        shell: bash
+        run: |
+          sha=$(git rev-parse --verify 'HEAD^{commit}')
+          if [[ "$GITHUB_EVENT_NAME" == release && "$sha" != "$GITHUB_SHA" ]]; then
+            printf 'Release tag %s points to %s, but the publication event named %s.\n' "$TAG" "$sha" "$GITHUB_SHA" >&2
+            exit 1
+          fi
+          printf 'sha=%s\n' "$sha" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: resolve
     permissions:
       contents: read
     uses: ./.github/workflows/sw-build.yml
     with:
-      ref: refs/tags/${{ github.event.release.tag_name || inputs.tag }}
+      ref: ${{ needs.resolve.outputs.sha }}
 
   attach:
-    needs: build
+    needs: [resolve, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: write
     env:
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      SOURCE_SHA: ${{ needs.resolve.outputs.sha }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: refs/tags/${{ github.event.release.tag_name || inputs.tag }}
-      - uses: actions/setup-python@v7
+          ref: ${{ env.SOURCE_SHA }}
+          path: release-source
+      # A manual run for an older tag still uses this workflow's seal checks.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: release-workflow
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          pattern: sw-*
+          pattern: sw-${{ needs.resolve.outputs.sha }}-*
           merge-multiple: true
           path: ${{ runner.temp }}/dist
       - name: Attach the binaries and seal the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python cli/tool/attach_release.py --tag "$TAG" --version-file VERSION --dist "$RUNNER_TEMP/dist" --repo ${{ github.repository }}
+        shell: bash
+        run: |
+          if ! git -C release-source fetch --depth=1 --no-tags origin "refs/tags/$TAG"; then
+            printf 'Could not recheck release tag %s; no assets uploaded.\n' "$TAG" >&2
+            exit 1
+          fi
+          live_sha=$(git -C release-source rev-parse --verify 'FETCH_HEAD^{commit}')
+          if [[ "$live_sha" != "$SOURCE_SHA" ]]; then
+            printf 'Release tag %s moved from %s to %s; no assets uploaded.\n' "$TAG" "$SOURCE_SHA" "$live_sha" >&2
+            exit 1
+          fi
+          python release-workflow/cli/tool/attach_release.py --tag "$TAG" --version-file release-source/VERSION --dist "$RUNNER_TEMP/dist" --repo "$GITHUB_REPOSITORY"
