@@ -707,7 +707,7 @@ class ReleaseGit {
   /// Pushes only `refs/tags/<tag>` to origin, under the network bounds.
   Future<GhResult> pushTag(String tag, {String? object}) => net([
     'push',
-    if (object != null) '--no-follow-tags',
+    if (object != null) ...['--no-follow-tags', '--recurse-submodules=no'],
     remote,
     '${object ?? 'refs/tags/$tag'}:refs/tags/$tag',
   ], writes: true);

@@ -579,6 +579,7 @@ Future<Map<String, Object?>> runGitOperation(
             : [
                 'push',
                 '--no-follow-tags',
+                '--recurse-submodules=no',
                 '--force-with-lease=refs/heads/$branch:',
                 remote.name,
                 '$expected:refs/heads/$branch',

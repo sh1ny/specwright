@@ -832,7 +832,10 @@ class GitButler {
         [
           'push',
           '--no-follow-tags',
-          if (expected != null) '--force-with-lease=refs/heads/$branch:',
+          if (expected != null) ...[
+            '--recurse-submodules=no',
+            '--force-with-lease=refs/heads/$branch:',
+          ],
           s.info.remote.name,
           refspec,
         ],

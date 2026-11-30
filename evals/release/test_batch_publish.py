@@ -107,6 +107,12 @@ class TestPublishBatch(BatchRepo, legacy.GhFlow):
         self.assertEqual(fx.git(self.tmp / 'origin.git', 'rev-parse', 'v0.5.0^{commit}'), commit)
         self.assertEqual(self.gh_calls(), [])
 
+    def test_recursive_push_setting_cannot_skip_batch_tag(self):
+        commit = self.candidate(github=False)
+        fx.git(self.work, 'config', 'push.recurseSubmodules', 'only')
+        self.assertEqual(self.published()['tag_remote'], 'pushed')
+        self.assertEqual(fx.git(self.tmp / 'origin.git', 'rev-parse', f'{self.TAG}^{{commit}}'), commit)
+
     def test_missing_remote(self):
         self.candidate(github=False, remote=False)
         self.assertStops(self.publish(), 'origin', 'remote')

@@ -96,6 +96,7 @@ sys.exit(subprocess.call([{real_git!r}, '-c', rule, *args]))
 
     def test_release_pr_has_pinned_head(self):
         self.setup_batch()
+        fx.git(self.work, 'config', 'push.recurseSubmodules', 'only')
         self.assert_created()
 
     def assert_created(self):
@@ -109,10 +110,12 @@ sys.exit(subprocess.call([{real_git!r}, '-c', rule, *args]))
 
     def test_jj_handoff_creates_pr_for_exact_bookmark(self):
         self.setup_batch(backend='jj')
+        fx.git(self.work, 'config', 'push.recurseSubmodules', 'only')
         self.assert_created()
 
     def test_gitbutler_handoff_creates_pr_for_exact_branch(self):
         self.setup_batch(backend='gitbutler')
+        fx.git(self.work, 'config', 'push.recurseSubmodules', 'only')
         self.assert_created()
 
     def test_other_applied_gitbutler_branch_cannot_make_validation_pass(self):
