@@ -149,6 +149,7 @@ Future<Map<String, Object?>> shipBatch(
           gitButler: state['backend'] == 'gitbutler',
         );
       }
+      if (settings.validate.isNotEmpty) await git.requireBatchSubmodules();
     }
 
     final entries = settings.entries();

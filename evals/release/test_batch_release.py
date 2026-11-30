@@ -565,6 +565,9 @@ class TestRange(BatchRepo):
         fx.git(clone, 'remote', 'remove', 'origin')
         fx.stamp_version(clone)
         self.work = clone
+        code, doc, raw = self.release('untagged', '--local')
+        self.assertEqual(code, 0, raw)
+        self.assertEqual([row['version'] for row in doc['untagged']], ['0.4.2'])
         self.assertStops(self.prepare(), 'history')
         self.no_branch()
 

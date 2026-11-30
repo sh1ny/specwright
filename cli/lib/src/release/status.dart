@@ -45,8 +45,9 @@ typedef LoadedMain = ({List<VersionEntry> entries, String ref, Releases rel});
 Future<LoadedMain> loadMain(
   ReleaseGit git,
   ReleaseSettings settings,
-  String? main,
-) async {
+  String? main, {
+  bool strict = false,
+}) async {
   final entries = settings.entries();
   final ref = main != null && main.isNotEmpty
       ? main
@@ -57,9 +58,7 @@ Future<LoadedMain> loadMain(
   return (
     entries: entries,
     ref: ref,
-    rel: Releases(
-      await primaryHistory(git, entries, ref, strict: settings.batch),
-    ),
+    rel: Releases(await primaryHistory(git, entries, ref, strict: strict)),
   );
 }
 
@@ -112,6 +111,7 @@ Future<Map<String, Object?>> statusDocument(
         settings.batch
             ? await _batchStatusMain(git, settings, args.main)
             : args.main,
+        strict: settings.batch,
       );
   final sha = await releaseCommitOf(git, main, v, batch: settings.batch);
   final agreed = await agree(CommitTree(git.root, sha), main.entries);

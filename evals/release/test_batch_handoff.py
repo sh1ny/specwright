@@ -231,7 +231,18 @@ sys.exit(subprocess.call([real, *args], timeout=30))
     def test_jj_ignoring_submodule_blocks_handoff_without_validation(self):
         self.assert_submodule_ignore_cannot_hide_validator_input('jj', validate=False)
 
-    def assert_submodule_ignore_cannot_hide_validator_input(self, backend, *, validate=True):
+    def test_missing_submodule_checkout_stops_before_validation(self):
+        module, _ = self.make_validation_submodule()
+        self.setup_batch(validate='exit 91', submodule=module)
+        fx.git(self.work, 'submodule', 'deinit', '--', 'validator')
+        self.assertEqual(fx.git(self.work, 'status', '--porcelain'), '')
+        code, doc, raw = self.ship()
+        self.assertNotEqual(code, 0, raw)
+        self.assertEqual(doc['error'], 'release_submodule_unavailable', raw)
+        self.assertIn('validator', doc['message'], raw)
+        self.assertEqual(self.remote_tip(), '')
+
+    def make_validation_submodule(self):
         module = self.tmp / 'module'
         module.mkdir()
         fx.git(module, 'init', '-b', 'main')
@@ -240,6 +251,10 @@ sys.exit(subprocess.call([real, *args], timeout=30))
         fx.commit(module, 'Passing when checked out', {'result.txt': 'OK\n'})
         passing = fx.git(module, 'rev-parse', 'HEAD')
         fx.commit(module, 'Fails in prepared commit', {'result.txt': 'FAIL\n'})
+        return module, passing
+
+    def assert_submodule_ignore_cannot_hide_validator_input(self, backend, *, validate=True):
+        module, passing = self.make_validation_submodule()
         validator = (f'"{sys.executable}" -c "from pathlib import Path; import sys; '
                      "sys.exit(Path('validator/result.txt').read_text().strip() != 'OK')\"")
         self.setup_batch(validate=validator if validate else None, submodule=module, backend=backend)

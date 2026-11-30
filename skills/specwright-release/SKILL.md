@@ -53,6 +53,8 @@ Batch mode only; run when the maintainer chooses a version. Run batches one at a
 
    Add `--login <handoff.run_login>` in fenced mode. Ship checks the version against freshly fetched main, verifies the clean prepared checkout, runs `pr.validate` if set, pushes only the prepared commit to `release/v<version>`, and verifies the PR's head and base. Report the PR URL only on success. On failure, keep the original evidence and login. `branch_pushed: null` means ship could not confirm the push. Retry with the same evidence; if the push landed, ship finds or creates the PR without pushing again. Do not run change **ship** or **watch**, merge, or publish as part of preparation.
 
+   Before running a configured validator, check out submodules at the revisions in the prepared commit.
+
 ## Release notes
 
 Notes come from `## Release Notes` in each archived `proposal.md`, read at the release commit in per-change mode or at preparation in batch mode. Write a summary of at most 600 characters. Follow it with one or more of `### Added`, `### Changed`, `### Fixed` and `### Removed`, each at most once. Use list items (`-`, `*` or `+` and a space) of at most 500 characters; indent continuations. The section ends at the next `##` heading or end of file. Blank lines and HTML comments are ignored. A missing summary or item, an unknown heading, or prose under a list heading invalidates the section.

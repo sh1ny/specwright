@@ -82,6 +82,10 @@ The release skill SHALL check the prepared version against freshly fetched main 
 - **WHEN** a submodule differs from the prepared commit and Git is configured to ignore it
 - **THEN** ship refuses the dirty checkout before validation or push
 
+#### Scenario: Validation needs a submodule checkout
+- **WHEN** `pr.validate` is configured and a submodule is not checked out at its recorded revision
+- **THEN** ship refuses before validation or push and asks for the recorded submodule checkout
+
 #### Scenario: Branch moves after the push reads the expected tip
 - **WHEN** the release branch moves after the push has bound the verified commit
 - **THEN** the push sends at most the verified commit to `release/vV`, never its unverified replacement

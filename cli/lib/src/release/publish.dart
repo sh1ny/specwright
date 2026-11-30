@@ -32,7 +32,12 @@ Future<Map<String, Object?>> publishDocument(
   final historyRef = main.proof == null && args.main != null
       ? await _localHistoryRef(git, main, args.main!)
       : main.commit;
-  final loaded = await loadMain(git, settings, historyRef);
+  final loaded = await loadMain(
+    git,
+    settings,
+    historyRef,
+    strict: settings.batch,
+  );
   if (!settings.batch) {
     await releaseCommitOf(git, loaded, v);
     refuseOlderUntagged(

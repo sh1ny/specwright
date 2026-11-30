@@ -585,6 +585,29 @@ class ReleaseGit {
     }
   }
 
+  /// A clean Git diff does not report deinitialized submodules.
+  Future<void> requireBatchSubmodules() async {
+    final status = await run(['submodule', 'status', '--recursive']);
+    if (status.exitCode != 0 || status.streamError != null) {
+      throw ReleaseStop(
+        'release_submodule_unavailable',
+        'cannot verify submodule checkouts: ${trimmed(status.stderr)}',
+        code: 3,
+      );
+    }
+    final unavailable = RegExp(
+      r'^[+U-](?:[0-9a-f]{40}|[0-9a-f]{64}) (.+)$',
+      multiLine: true,
+    ).firstMatch(lossy(status.stdout));
+    if (unavailable != null) {
+      throw ReleaseStop(
+        'release_submodule_unavailable',
+        'check out the recorded submodule revision before validation: '
+            '${unavailable[1]}',
+      );
+    }
+  }
+
   /// The trimmed stdout of a local `git` call.
   Future<String> text(List<String> args) async =>
       trimmed((await run(args)).stdout);
