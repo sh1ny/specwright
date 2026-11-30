@@ -502,6 +502,7 @@ Future<void> checkAheadOf(
   String ref,
   String version, {
   String tip = 'HEAD',
+  bool batch = false,
 }) async {
   if (!await git.refExists(ref)) {
     throw ReleaseStop('no_main', "main ref '$ref' does not exist");
@@ -546,11 +547,13 @@ Future<void> checkAheadOf(
   final main = theirs as String;
   if (bumped &&
       !(_sv(version) != null && _sv(main) != null && _greater(version, main))) {
+    final advice = batch
+        ? 'Remove the bump from this change; use sw release prepare for a batch'
+        : 'Rerun bump --to with a version greater than $main';
     throw ReleaseStop(
       'version_not_ahead_of_main',
       "this branch bumped to $version, which is not greater than $ref's $main: "
-          'another change reached $ref first. Rerun bump --to with a version '
-          'greater than $main',
+          'another change reached $ref first. $advice',
       extra: {'version': version, 'main_version': main, 'main': ref},
     );
   }

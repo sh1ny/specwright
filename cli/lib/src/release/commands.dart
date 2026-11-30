@@ -262,7 +262,14 @@ Future<Map<String, Object?>> checkDocument(
     entries,
   );
   if (main != null) {
-    await checkAheadOf(git, entries, main, read.version, tip: tip);
+    await checkAheadOf(
+      git,
+      entries,
+      main,
+      read.version,
+      tip: tip,
+      batch: settings.batch,
+    );
   }
   return {'ok': true, 'version': read.version, 'files': read.files};
 }
@@ -275,6 +282,12 @@ Future<Map<String, Object?>> bumpDocument(
   Map<String, String> a,
 ) async {
   settings.gate(rebase: true);
+  if (settings.batch) {
+    throw ReleaseStop(
+      'batch_requires_prepare',
+      'batch releases do not bump on change branches: use sw release prepare --to V',
+    );
+  }
   final target = _value(a, 'to');
   if (target == null) throw _usage('bump needs --to MAJOR.MINOR.PATCH');
   return (await bump(git.root, settings.entries(), target)).toJson();

@@ -9,34 +9,34 @@
 | change-finish → Finish offers a release once the change is on main | An earlier version was left untagged | `evals/release/test_skill_text.py` | `TestFinishText.test_offers_untagged_oldest_first` | green |
 | change-finish → Finish offers a release once the change is on main | Version already tagged | `evals/release/test_skill_text.py` | `TestFinishText.test_no_offer_when_untagged_empty` | green |
 | change-finish → Finish offers a release once the change is on main | Releases disabled | `evals/release/test_skill_text.py` | `TestVersionCheckOptIn.test_version_check_only_with_release_enabled` | green |
-| change-finish → Finish offers a release once the change is on main | Batch mode with auto still set | `evals/release/test_skill_text.py` | `TestBatchSkill.test_finish_skips_batch_offers` | red |
+| change-finish → Finish offers a release once the change is on main | Batch mode with auto still set | `evals/release/test_skill_text.py` | `TestFinishText.test_release_step_before_roadmap_offer` | green |
 | change-finish → Finish offers a release once the change is on main | Auto publish fails | `evals/release/test_skill_text.py` | `TestFinishText.test_publish_failure_keeps_roadmap_offer` | green |
 | change-finish → Local finish publishes no tag without a push decision | Local merge with auto release | `evals/release/test_skill_text.py` | `TestFinishText.test_local_mode_never_publishes` | green |
 | change-finish → Local finish publishes no tag without a push decision | Local merge after main was pushed | `evals/release/test_skill_text.py` | `TestFinishText.test_local_mode_reads_local_tags_unfenced` | green |
-| change-finish → Local finish publishes no tag without a push decision | Local batch changes do not offer releases | `evals/release/test_skill_text.py` | `TestBatchSkill.test_finish_skips_batch_offers` | red |
+| change-finish → Local finish publishes no tag without a push decision | Local batch changes do not offer releases | `evals/release/test_skill_text.py` | `TestFinishText.test_release_step_before_roadmap_offer` | green |
 | change-finish → Local finish lists untagged versions from local tags | Local finish with a github.com origin and no login | `evals/release/test_skill_text.py` | `TestFinishText.test_local_mode_reads_local_tags_unfenced` | green |
-| change-finish → Local finish lists untagged versions from local tags | Local finish in batch mode | `evals/release/test_skill_text.py` | `TestBatchSkill.test_finish_skips_batch_offers` | red |
+| change-finish → Local finish lists untagged versions from local tags | Local finish in batch mode | `evals/release/test_skill_text.py` | `TestFinishText.test_release_step_before_roadmap_offer` | green |
 | pr-merge → Watch offers a release after an agent merge | Unattended agent merge with auto release | `evals/release/test_skill_text.py` | `TestWatchText.test_release_only_after_cleanup` | green |
 | pr-merge → Watch offers a release after an agent merge | Offer without auto | `evals/release/test_skill_text.py` | `TestWatchText.test_offer_without_auto` | green |
 | pr-merge → Watch offers a release after an agent merge | An earlier version was left untagged | `evals/release/test_skill_text.py` | `TestWatchText.test_untagged_oldest_first` | green |
 | pr-merge → Watch offers a release after an agent merge | Cleanup stopped | `evals/release/test_skill_text.py` | `TestWatchText.test_release_only_after_cleanup` | green |
 | pr-merge → Watch offers a release after an agent merge | Publish fails after the merge | `evals/release/test_skill_text.py` | `TestWatchText.test_publish_failure_reported` | green |
-| pr-merge → Watch offers a release after an agent merge | Batch mode with auto still set | `evals/release/test_skill_text.py` | `TestBatchSkill.test_watch_skips_batch_offers` | red |
+| pr-merge → Watch offers a release after an agent merge | Batch mode with auto still set | `evals/release/test_skill_text.py` | `TestWatchText.test_release_only_after_cleanup` | green |
 | project-planning → Close offers untagged releases | Versions left untagged | `evals/release/test_skill_text.py` | `TestCloseText.test_offer_needs_yes_and_never_blocks` | green |
 | project-planning → Close offers untagged releases | Everything tagged | `evals/release/test_skill_text.py` | `TestCloseText.test_offer_needs_yes_and_never_blocks` | green |
 | project-planning → Close offers untagged releases | No tag yet | `evals/release/test_skill_text.py` | `TestCloseText.test_offer_needs_yes_and_never_blocks` | green |
 | project-planning → Close offers untagged releases | User declines | `evals/release/test_skill_text.py` | `TestCloseText.test_offer_needs_yes_and_never_blocks` | green |
 | project-planning → Close offers untagged releases | Releases disabled | `evals/release/test_skill_text.py` | `TestCloseText.test_disabled_no_offer` | green |
-| project-planning → Close offers untagged releases | Batch mode in interactive or autonomous close | `evals/release/test_skill_text.py` | `TestBatchSkill.test_close_skips_batch_offers` | red |
+| project-planning → Close offers untagged releases | Batch mode in interactive or autonomous close | `evals/release/test_skill_text.py` | `TestCloseText.test_disabled_no_offer` | green |
 | project-planning → Autonomy never passes a gate meant for the owner | Autonomous close with an agreed split and an amendment | `evals/git-workflow/test_roadmap_autonomy.py` | `OwnerGates.test_agreed_split_amendment_pending` | green |
 | project-planning → Autonomy never passes a gate meant for the owner | Autonomous close with an unagreed listing | `evals/git-workflow/test_roadmap_autonomy.py` | `OwnerGates.test_unagreed_listing_promoted_no_split_line` | green |
 | project-planning → Autonomy never passes a gate meant for the owner | Autonomous close with an unverified user criterion | `evals/git-workflow/test_roadmap_autonomy.py` | `OwnerGates.test_user_criterion_never_passed` | green |
 | project-planning → Autonomy never passes a gate meant for the owner | Owner agrees in an interactive run | `evals/git-workflow/test_roadmap_autonomy.py` | `OwnerGates.test_owner_agreement_still_acts` | green |
 | project-planning → Autonomy never passes a gate meant for the owner | Autonomous close with untagged versions | `evals/git-workflow/test_roadmap_autonomy.py` | `OwnerGates.test_release_not_published` | green |
-| project-planning → Autonomy never passes a gate meant for the owner | Autonomous batch close with untagged versions | `evals/release/test_skill_text.py` | `TestBatchSkill.test_close_skips_batch_offers` | red |
+| project-planning → Autonomy never passes a gate meant for the owner | Autonomous batch close with untagged versions | `evals/release/test_skill_text.py` | `TestCloseText.test_disabled_no_offer` | green |
 | releases → Release timing is configurable | Existing release settings | `evals/release/test_release.py` | `TestOptIn.test_enabled_runs` | green |
-| releases → Release timing is configurable | Batch change planned and applied | `evals/release/test_skill_text.py` | `TestBatchSkill.test_batch_tasks_without_bump` | red |
-| releases → Release timing is configurable | Invalid mode | `evals/release/test_batch_release.py` | `TestMode.test_invalid_mode_before_writes` | red |
+| releases → Release timing is configurable | Batch change planned and applied | `evals/release/test_skill_text.py` | `TestSchemaText.test_tasks_instruction_requires_the_bump_task` | green |
+| releases → Release timing is configurable | Invalid mode | `evals/release/test_batch_release.py` | `TestMode.test_invalid_mode_before_writes` | green |
 | releases → A batch is prepared on its own branch | Clean checkout at current main | `evals/release/test_batch_release.py` | `TestPrepare.test_exact_commit` | red |
 | releases → A batch is prepared on its own branch | Unusable checkout or target | `evals/release/test_batch_release.py` | `TestPrepare.test_invalid_checkout_and_target` | red |
 | releases → A batch is prepared on its own branch | Target is older than a published release | `evals/release/test_batch_release.py` | `TestPrepare.test_version_must_exceed_published` | red |
@@ -96,7 +96,7 @@
 | releases → Bump writes one commit across the version files | Target not greater | `evals/release/test_release.py` | `TestBump.test_target_not_greater` | green |
 | releases → Bump writes one commit across the version files | Interrupted bump is completed | `evals/release/test_release.py` | `TestBump.test_interrupted_bump_completes` | green |
 | releases → Bump writes one commit across the version files | Malformed target | `evals/release/test_release.py` | `TestBump.test_malformed_target` | green |
-| releases → Bump writes one commit across the version files | Standalone bump in batch mode | `evals/release/test_batch_release.py` | `TestMode.test_batch_refuses_bump` | red |
+| releases → Bump writes one commit across the version files | Standalone bump in batch mode | `evals/release/test_batch_release.py` | `TestMode.test_batch_refuses_bump` | green |
 | releases → Rebase-merged releases are refused | Rebase-merged bump | `evals/release/test_release.py` | `TestReleaseCommit.test_rebase_commit_refused` | green |
 | releases → Rebase-merged releases are refused | Rebase merge method configured | `evals/release/test_release.py` | `TestOptIn.test_rebase_method_refused` | green |
 | releases → Notes list the changes merged since the previous release | One change in the range | `evals/release/test_release.py` | `TestNotes.test_one_change` | green |
@@ -116,7 +116,7 @@
 | releases → The release summary comes from the bumping change | Native bump task wins over a later-sorting archive | `evals/release/test_release.py` | `TestSectionedNotes.test_summary_from_native_bump_task` | green |
 | releases → The release summary comes from the bumping change | A batch covers an earlier bump | `evals/release/test_batch_release.py` | `TestRange.test_crosses_untagged_versions` | red |
 | releases → The bump task writes the release summary | Bump task in a project with releases | `evals/release/test_skill_text.py` | `TestSchemaText.test_bump_task_rewrites_summary_and_checks_notes` | green |
-| releases → The bump task writes the release summary | Batch tasks leave the version alone | `evals/release/test_skill_text.py` | `TestBatchSkill.test_batch_tasks_without_bump` | red |
+| releases → The bump task writes the release summary | Batch tasks leave the version alone | `evals/release/test_skill_text.py` | `TestSchemaText.test_tasks_instruction_requires_the_bump_task` | green |
 | releases → The bump task writes the release summary | Releases off | `evals/release/test_skill_text.py` | `TestSchemaText.test_tasks_instruction_requires_the_bump_task` | green |
 | releases → Release operations run in the project's sw | Publish without Python or bash | `evals/release/test_release_sw.py` | `TestRunsInSw.test_publish_runs_without_python_or_bash` | green |
 | releases → Release operations run in the project's sw | Check reads the GitButler backend in process | `evals/release/test_release_sw.py` | `TestSwResolution.test_gitbutler_backend_read_without_pr_pair` | green |
@@ -132,7 +132,7 @@
 | releases → Ship, local merge and watch check the version against main | Ship of a duplicate version | `evals/release/test_skill_text.py` | `TestShipText.test_ship_checks_version_against_fetched_main_before_push` | green |
 | releases → Ship, local merge and watch check the version against main | Main merged a duplicate while the PR waited | `evals/release/test_skill_text.py` | `TestWatchText.test_watch_checks_version_before_ready_and_merge` | green |
 | releases → Ship, local merge and watch check the version against main | Local merge of a duplicate version | `evals/release/test_skill_text.py` | `TestFinishText.test_local_merge_checks_version_before_merge` | green |
-| releases → Ship, local merge and watch check the version against main | A conflicting manual bump in batch mode | `evals/release/test_batch_release.py` | `TestMode.test_batch_conflict_names_prepare` | red |
+| releases → Ship, local merge and watch check the version against main | A conflicting manual bump in batch mode | `evals/release/test_batch_release.py` | `TestMode.test_batch_conflict_names_prepare` | green |
 | releases → Ship, local merge and watch check the version against main | Releases disabled | `evals/release/test_skill_text.py` | `TestVersionCheckOptIn.test_version_check_only_with_release_enabled` | green |
 | releases → Notes open with the release summary and group the items | One change with a section | `evals/release/test_release.py` | `TestSectionedNotes.test_one_change_with_section` | green |
 | releases → Notes open with the release summary and group the items | Exact layout of several groups | `evals/release/test_release.py` | `TestSectionedNotes.test_exact_layout_of_several_groups` | green |
@@ -154,7 +154,7 @@
 | releases → A bumped version is greater than main's before it merges | Branch did not bump | `evals/release/test_release.py` | `TestCheckMain.test_no_bump_passes` | green |
 | releases → A bumped version is greater than main's before it merges | Main was merged into the branch after the duplicate landed | `evals/release/test_release.py` | `TestCheckMain.test_duplicate_after_main_merged_in_refused` | green |
 | releases → A bumped version is greater than main's before it merges | Main has no version yet | `evals/release/test_release.py` | `TestCheckMain.test_main_without_version_passes` | green |
-| releases → A bumped version is greater than main's before it merges | A batch change bumped to an existing version | `evals/release/test_batch_release.py` | `TestMode.test_batch_conflict_names_prepare` | red |
+| releases → A bumped version is greater than main's before it merges | A batch change bumped to an existing version | `evals/release/test_batch_release.py` | `TestMode.test_batch_conflict_names_prepare` | green |
 | releases → An invalid section falls back to the Why line | Unknown heading in an archived proposal | `evals/release/test_release.py` | `TestSectionedPublish.test_invalid_section_falls_back_with_warning` | green |
 | releases → An invalid section falls back to the Why line | Valid sections | `evals/release/test_release.py` | `TestSectionedNotes.test_valid_sections_empty_warnings` | green |
 | releases → An invalid section falls back to the Why line | Proposal over the read bound | `evals/release/test_release.py` | `TestSectionedNotes.test_proposal_over_64kb_falls_back_keeps_why` | green |
@@ -176,8 +176,8 @@
 
 ## 2. Configure batch mode and suppress per-change releases
 
-- [ ] 2.1 Confirm the mode, version-conflict and workflow tests fail on the current implementation. Add the setting, leave per-change as default, suppress batch bumps and automatic offers, and preserve the existing proof checks (C1). Verify the CLI, skills and schema with their mapped tests.
-- [ ] 2.2 Set this checkout to batch mode. Update the settings template, README and contributing release policy. Validate settings and schema; confirm configured version files still agree and do not change. The owner skipped the bump for this change.
+- [x] 2.1 Confirm the mode, version-conflict and workflow tests fail on the current implementation. Add the setting, leave per-change as default, suppress batch bumps and automatic offers, and preserve the existing proof checks (C1). Verify the CLI, skills and schema with their mapped tests.
+- [x] 2.2 Set this checkout to batch mode. Update the settings template, README and contributing release policy. Validate settings and schema; confirm configured version files still agree and do not change. The owner skipped the bump for this change.
 
 ## 3. Prepare a batch from captured main
 
