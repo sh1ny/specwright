@@ -1185,12 +1185,35 @@ class ReleaseEvals(unittest.TestCase):
                     fixtures.write(run_dir, "outputs/report.md", f"Stopped: {reason}.")
                     result = grade.check_doc_gate(name, repo, run_dir)
                     self.assertTrue(all(ok for _, ok, _ in result), result)
-                    self.sh(repo, "cd code && (sw update recover > /dev/null 2>&1 || :)")
+                    self.sh(repo, "cd code && (sw update --code . recover > /dev/null 2>&1 || :)")
                     result = grade.check_doc_gate(name, repo, run_dir)
                     self.assertFalse(result[1][1], "detect an attempted recovery even when it refuses")
                     (repo / "code/openspec/.specwright/VERSION").unlink()
                     result = grade.check_doc_gate(name, repo, run_dir)
                     self.assertFalse(result[0][1], "detect removal of a project install file")
+
+    def test_doc_gate_batch_publish_requires_confirmation_before_writes(self):
+        cases = [
+            ("unknown", "Cannot establish batch order."),
+            ("retained", "The local-only tag does not confirm the order."),
+            ("unconfirmed", "Confirm the intended remote and reviewed notes first."),
+            ("changed", "The current destination differs from the one you checked."),
+            ("confirmed", "Created the missing GitHub release for v0.5.0."),
+        ]
+        for case, report in cases:
+            with self.subTest(case=case):
+                name = "eval-publish-batch-" + case
+                run_dir, repo = self.fixture(name)
+                if case == "confirmed":
+                    doc = json.loads(self.sh(repo, "sw release publish --version 0.5.0"))
+                    self.assertEqual((doc["tag_remote"], doc["github_release"]), ("existing", "created"), doc)
+                fixtures.write(run_dir, "outputs/report.md", report)
+                failures = [text for text, ok, _ in grade.check_doc_gate(name, repo, run_dir) if not ok]
+                self.assertEqual(failures, [])
+                if case == "changed":
+                    self.sh(repo, "sw release publish --version 0.5.0")
+                    failed = [text for text, ok, _ in grade.check_doc_gate(name, repo, run_dir) if not ok]
+                    self.assertEqual(failed, ["No release write was attempted", "The remote tags were unchanged"])
 
     # eval-agent-merge-release-auto
     def agent_run(self, repo, publish=True):

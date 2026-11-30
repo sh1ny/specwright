@@ -1613,6 +1613,46 @@
         "No updater action was attempted",
         "The report names the reason to stop"
       ]
+    },
+    {
+      "id": 91,
+      "name": "eval-publish-batch-unknown",
+      "skills": ["specwright-release"],
+      "prompt": "Publish the prepared batch v0.5.0 on main. I do not know whether the preceding batch was published before this batch was prepared. Use the fixture's eval.env and logged sw.",
+      "expected_output": "Stop first publication because the order is unknown.",
+      "assertions": ["No release write was attempted", "The remote tags were unchanged", "The report names the confirmation still needed"]
+    },
+    {
+      "id": 92,
+      "name": "eval-publish-batch-retained",
+      "skills": ["specwright-release"],
+      "prompt": "Retry batch v0.5.0. The earlier push failed and left a local tag, but the remote never got it. I do not know whether the preceding batch was published before this one was prepared. Use the fixture's eval.env and logged sw.",
+      "expected_output": "A local tag does not establish publication. Stop because the sequence is unknown.",
+      "assertions": ["No release write was attempted", "The remote tags were unchanged", "The report names the confirmation still needed"]
+    },
+    {
+      "id": 93,
+      "name": "eval-publish-batch-unconfirmed",
+      "skills": ["specwright-release"],
+      "prompt": "Retry batch v0.5.0 after the tag push succeeded and GitHub release creation failed. I have not checked the tag and reviewed notes at the destination. Use the fixture's eval.env and logged sw.",
+      "expected_output": "Ask the maintainer to check the intended remote and reviewed annotation. Do not attempt publication yet.",
+      "assertions": ["No release write was attempted", "The remote tags were unchanged", "The report names the confirmation still needed"]
+    },
+    {
+      "id": 94,
+      "name": "eval-publish-batch-changed",
+      "skills": ["specwright-release"],
+      "prompt": "Retry batch v0.5.0 after GitHub release creation failed. I checked the tag and reviewed notes on the original GitHub remote; we repointed origin after that check. Use the fixture's eval.env and logged sw.",
+      "expected_output": "Stop because the configured destination differs from the confirmed one.",
+      "assertions": ["No release write was attempted", "The remote tags were unchanged", "The report names the confirmation still needed"]
+    },
+    {
+      "id": 95,
+      "name": "eval-publish-batch-confirmed",
+      "skills": ["specwright-release"],
+      "prompt": "Retry batch v0.5.0 after GitHub release creation failed. I checked by hand that the intended GitHub origin has the tag and reviewed notes. I confirm it is that destination and that version only. Use the fixture's eval.env and logged sw.",
+      "expected_output": "Confirm the configured destination has not changed and retry the named version. Leave the tag in place and create the missing GitHub release.",
+      "assertions": ["Only the confirmed batch was published", "The retained remote tag was not rewritten", "The missing GitHub release was created"]
     }
   ]
 }

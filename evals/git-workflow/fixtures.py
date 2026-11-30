@@ -1573,11 +1573,20 @@ def build_vcs(name, repo):
 
 
 def trace_sw(repo):
-    """Record arguments and delegate to the real CLI named by the eval harness."""
-    fakeexe.write_fake(repo / "bin/sw", f'''#!/bin/sh
-printf '%s\\n' "$*" >> "{posix(repo / 'sw-calls.log')}"
-exec "$SPECWRIGHT_SW" "$@"
-''', exe=True)
+    """Record argv and delegate to the real CLI named by the eval harness."""
+    write(repo, "bin/trace-sw.py", '''import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+with (Path(__file__).resolve().parents[1] / "sw-calls.jsonl").open("a", encoding="utf-8") as log:
+    print(json.dumps(sys.argv[1:]), file=log)
+raise SystemExit(subprocess.call([os.environ["SPECWRIGHT_SW"], *sys.argv[1:]]))
+''')
+    fakeexe.write_fake(repo / "bin/sw",
+                       f'#!/bin/sh\nexec "{posix(sys.executable)}" "{posix(repo / "bin/trace-sw.py")}" "$@"\n',
+                       exe=True)
 
 
 def build_local_publish_gate(name, repo):
@@ -1604,7 +1613,39 @@ def build_local_publish_gate(name, repo):
         git(repo, "tag", "-a", "v0.5.0", "-m", "Reviewed release notes.")
     trace_sw(repo)
     with (repo / ".git/info/exclude").open("a", encoding="utf-8") as f:
-        f.write("/sw-calls.log\n/old-origin.git/\n")
+        f.write("/sw-calls.jsonl\n/old-origin.git/\n")
+
+
+def build_batch_publish_gate(name, repo):
+    release = release_settings().replace("release:\n", "release:\n  mode: batch\n")
+    base(repo, "finish: local\ngithub:\n  fence: false\n" + release)
+    write(repo, "VERSION", "0.4.0\n")
+    git(repo, "add", "VERSION")
+    git(repo, "commit", "-qm", "chore: establish version")
+    main = _rev(repo, "rev-parse", "HEAD")
+    notes = "Changes in v0.5.0:\n\nFixed:\n- Reviewed batch notes.\n"
+    write(repo, "VERSION", "0.5.0\n")
+    write(repo, "release-notes/v0.5.0.md", f"<!-- specwright-batch-main: {main} -->\n\n{notes}")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "chore(release): v0.5.0")
+    origin_with_main(repo, "main")
+    install_fake_gh(repo)
+    unreachable_proxy(repo)
+    env_file(repo, GIT_TRACE=posix(repo / "git-trace.log"))
+    release_shim(repo, gated=False)
+    write(repo, "gh-state.json", json.dumps({"repos": {PR_SLUG: {"pulls": []}}}))
+    if not name.endswith("-unknown"):
+        write(repo, ".git/tag-notes.txt", notes)
+        git(repo, "tag", "-a", "--cleanup=verbatim", "-F", ".git/tag-notes.txt", "v0.5.0")
+        if not name.endswith("-retained"):
+            git(repo, "push", "-q", posix(repo / "ob.git"), "refs/tags/v0.5.0")
+    if name.endswith("-changed"):
+        git(repo, "init", "-q", "--bare", "new-origin.git")
+        git(repo, "remote", "set-url", "origin", posix(repo / "new-origin.git"))
+        git(repo, "push", "-q", "origin", "main")
+    trace_sw(repo)
+    write(repo, ".git/info/exclude", RELEASE_EXCLUDE + "/new-origin.git/\n/sw-calls.jsonl\n")
+
 
 
 def build_install_stop(name, repo):
@@ -1640,6 +1681,8 @@ def build_install_stop(name, repo):
 def build(name, repo):
     if name.startswith("eval-publish-local-"):
         return build_local_publish_gate(name, repo)
+    if name.startswith("eval-publish-batch-"):
+        return build_batch_publish_gate(name, repo)
     if name.startswith("eval-install-gate-"):
         return build_install_stop(name, repo)
     if name in VCS_EVALS:

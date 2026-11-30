@@ -223,7 +223,10 @@ void main() {
         usage,
         contains('--store-main accepts an eligible branch or its tracking ref'),
       );
-      expect(usage, contains('For publish, --base selects main'));
+      expect(
+        usage,
+        contains('For publish, --base must match the selected main branch'),
+      );
     });
 
     test(

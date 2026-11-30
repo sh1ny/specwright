@@ -31,7 +31,7 @@ const _usageText = '''usage: sw release [--dir <repo>] <command> [options]
 Batch prepare uses planning_store.main_branch when set, otherwise main, then master. For each branch, it prefers the selected store remote's tracking ref to the local branch.
 For batch prepare, --store-main accepts an eligible branch or its tracking ref, not a commit SHA.
 For status and publish, store options are --store <dir>, --store-main <ref> and --store-prefix <path>, for per-change releases only. Per-change store status also accepts --base <branch> to select the code PR base.
-For publish, --base selects main. On a non-GitHub destination, --main must be on that branch's local first-parent history; on GitHub, publish uses proved main.
+For publish, --base must match the selected main branch. On a non-GitHub destination, --main must be on that branch's local first-parent history; on GitHub, publish uses proved main.
 Pass --login only in fenced mode.''';
 
 /// One release call's answer: the one JSON [document] and the exit [code]
