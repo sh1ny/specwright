@@ -121,15 +121,30 @@ Future<Map<String, Object?>> shipBatch(
         ),
       ),
     );
-    final state = await vcs('state');
-    if (state['branch'] != branch ||
-        state['clean'] != true ||
-        (state['dirty_paths'] as List?)?.isNotEmpty == true) {
-      throw ReleaseStop(
-        'release_branch_not_ready',
-        'check out a clean $branch before shipping',
-      );
+    Future<void> requirePreparedCheckout({bool forValidation = false}) async {
+      final state = await vcs('state');
+      if (state['branch'] != branch ||
+          state['head'] != commit ||
+          state['clean'] != true ||
+          (state['dirty_paths'] as List?)?.isNotEmpty == true) {
+        throw ReleaseStop(
+          'release_branch_not_ready',
+          'check out a clean $branch at $commit before shipping',
+        );
+      }
+      if (forValidation && state['backend'] == 'gitbutler') {
+        final workspaceTree = await git.text(['rev-parse', 'HEAD^{tree}']);
+        if (!gitOid.hasMatch(workspaceTree) ||
+            workspaceTree != await git.text(['rev-parse', '$commit^{tree}'])) {
+          throw ReleaseStop(
+            'release_validation_tree_mismatch',
+            'the workspace differs from $branch; unapply other branches '
+                'before running release validation',
+          );
+        }
+      }
     }
+
     final entries = settings.entries();
     final candidate = await agree(CommitTree(git.root, commit), entries);
     if (candidate.version != version) {
@@ -149,18 +164,8 @@ Future<Map<String, Object?>> shipBatch(
         extra: {'main_version': current.version},
       );
     }
+    await requirePreparedCheckout(forValidation: settings.validate.isNotEmpty);
     if (settings.validate.isNotEmpty) {
-      if (state['backend'] == 'gitbutler') {
-        final workspaceTree = await git.text(['rev-parse', 'HEAD^{tree}']);
-        if (!gitOid.hasMatch(workspaceTree) ||
-            workspaceTree != await git.text(['rev-parse', '$commit^{tree}'])) {
-          throw ReleaseStop(
-            'release_validation_tree_mismatch',
-            'the workspace differs from $branch; unapply other branches '
-                'before running release validation',
-          );
-        }
-      }
       final windows = Platform.isWindows;
       // Read commands in command-line mode. In a .cmd file a command that
       // starts another .cmd can transfer control and skip the remaining lines.
@@ -189,6 +194,9 @@ Future<Map<String, Object?>> shipBatch(
               '${error.isEmpty ? ' (exit ${validation.exitCode})' : ': $error'}',
         );
       }
+      // Keep the project's installed validator tooling available, but discard
+      // its result if the checkout stopped representing the prepared commit.
+      await requirePreparedCheckout(forValidation: true);
     }
     await git.verifyTarget();
     final remote = await _remoteBranch(git, ref);

@@ -265,6 +265,23 @@ sys.exit(subprocess.call([real, *args], timeout=30))
         self.assertEqual(doc['action'], 'found')
         self.assertEqual(doc['pr']['number'], 20)
 
+    def test_checkout_switch_during_fetch_blocks_handoff_retry(self):
+        self.setup_batch(validate='git ls-files --error-unmatch other-branch-only.txt')
+        fx.push(self.work, self.ref)
+        fx.git(self.work, 'switch', '-c', 'feat/other')
+        fx.commit(self.work, 'Add another branch input', {'other-branch-only.txt': 'Other branch only.\n'})
+        fx.git(self.work, 'switch', self.branch)
+        self.state['repos'][legacy.CODE_SLUG]['head_commits'] = {self.branch: self.candidate['commit']}
+        self.save()
+        env = git_filter(self.tmp, "args and args[0] == 'fetch'", """
+    subprocess.run([real, 'switch', 'feat/other'], check=True)
+    sys.exit(subprocess.call([real, *args]))""", self.backend_env, fx.transport_git(self.tmp))
+        code, doc, raw = self.ship(env=env)
+        self.assertNotEqual(code, 0, raw)
+        self.assertEqual(doc['error'], 'release_branch_not_ready', raw)
+        self.assertEqual(self.remote_tip(), self.candidate['commit'])
+        self.assertFalse(any(call['argv'][:2] == ['pr', 'create'] for call in self.gh_calls()))
+
     def test_pr_wrong_head_or_base_refused(self):
         self.setup_batch()
         self.pull(head=self.preflight_main)
