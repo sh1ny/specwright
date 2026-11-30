@@ -30,12 +30,12 @@ None. This corrects the explanation of existing behavior.
 DECISION_MAKING: important
 - **Source:** setting
 
-### S1: Limit review and implementation to the release passages
+### S1: Limit the change to four release passages
 
-- **Choice:** Review the four listed corrections against current code. Fix an incorrect passage in this diff; file other findings separately. Add no code or tests unless an existing docs or skill eval needs an update.
+- **Choice:** Correct the four listed doc gaps against existing code. Keep unrelated work separate. Change no code and add no tests unless an existing docs or skill eval needs an update.
 - **Rejected:** Change the fetch or release behavior, or include the ADR and checksum rerun corrections.
 - **Reversal cost:** low
-- **Important:** yes, because it defines what ships and what reviewers judge.
+- **Important:** yes, because it defines what ships.
 - **Chosen by:** user
 
 ## Release Notes

@@ -19,7 +19,7 @@ The owner approved checking the branch gate manually because `main` belongs to a
 
 - `cli/lib/src/vcs/git_backend.dart:531-557` writes and resolves the selected remote's tracking ref on Git. `cli/lib/src/vcs/jj_backend.dart:684-704,1146-1148` fetches the branch into `FETCH_HEAD` on jj and returns a commit SHA, not a refreshed tracking ref. `cli/lib/src/release/changes.dart:375-429` prefers the selected tracking ref and accepts only the selected main or tracking ref for a batch. A colocated jj store can use Git's explicit source and destination refspec to update the same tracking ref; for a fenced GitHub remote, start `sw --project <code toplevel> as <store login>` inside the store and pass Git as the command (`cli/lib/src/fence/fence.dart:357-392,479-515`).
 - `cli/lib/src/vcs/git_backend.dart:405-408,531-547` gives explicit `--login` precedence. Document passing `planning_store.login` if set, otherwise the bound run login. For ambient mode, omit the login and use Git's own credentials (`cli/lib/src/vcs/git_common.dart:205-229`).
-- `cli/lib/src/release/prepare.dart:441-493` selects the highest semantic version in main's first-parent version history with a matching tag name on the selected remote, or from local tags if there is no remote. A selected tag pointing at another commit stops preparation. The range starts after the main commit recorded in that release's batch notes, or after the selected version commit without batch notes. No matching tag means no lower bound (`cli/lib/src/release/prepare.dart:480-493,515-526`).
+- `cli/lib/src/release/prepare.dart:441-493` selects the highest `major.minor.patch` version in main's first-parent version history with a matching tag name on the selected remote, or from local tags if there is no remote (`cli/lib/src/release/versions.dart:290-301`). A selected tag pointing at another commit stops preparation. The range starts after the main commit recorded in that release's batch notes, or after the selected version commit without batch notes. Prepare stops if the recorded boundary is outside the version commit's first-parent history (`cli/lib/src/release/prepare.dart:492-501`). No matching tag means no lower bound (`cli/lib/src/release/prepare.dart:480,515-526`).
 - `cli/lib/src/release/history.dart:353-375` accepts at least two parents or a subject ending in `(#<n>)` with a numeric PR number. This does not verify how the commit was made. `cli/lib/src/release/settings.dart:131-137` separately refuses `pr.merge_method: rebase` for per-change bump and publish (`cli/lib/src/release/commands.dart:322`; `cli/lib/src/release/publish.dart:21`).
 
 ## Decisions
@@ -46,7 +46,3 @@ None.
 ## Carried constraints
 
 None.
-
-## Review scope
-
-For the design and pre-ship reviews, judge only whether the changed release passages match the cited code: Git and jj tracking refs, the store login, the previous release and first-batch boundary, and the per-change commit shape versus the rebase setting. Report a doc statement in the diff that is wrong. Other findings belong in follow-up issues; this change adds no behavior.
