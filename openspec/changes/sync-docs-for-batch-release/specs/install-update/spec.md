@@ -35,6 +35,17 @@ The prompt SHALL offer project and user Antigravity targets for CLI 1.5.19 or la
 - **WHEN** an installable release at or above the prompt's minimum passes the interface 3 check, has no `agents/agy/`, and provides every selected agent kind
 - **THEN** the prompt continues with those targets and does not pass `--agents agy=…` to `sw update`
 
+### Requirement: The install prompt explains what a user-level install shares
+With any backend the install prompt SHALL say that a user-level install is shared by every project on the machine. It SHALL say that moving to an in-repo install means updating or removing the old user-level `specwright-*` copies, which serve every project on the machine, and restarting agent sessions first, and that in Claude Code a user-level skill overrides the in-repo one of the same name. Uninstall guidance SHALL preserve shared user-level copies and versioned binaries when other projects use them.
+
+#### Scenario: The install prompt on GitButler
+- **WHEN** the install prompt asks for targets and `vcs: gitbutler` is set or chosen
+- **THEN** it offers the in-repo directories and the user-level ones, warns that applied branches share in-repo skills, says that a user-level install is shared by every project on the machine and, in Claude Code, overrides in-repo skills of the same name, and says that moving to an in-repo install means removing the user-level `specwright-*` copies once no other project relies on them, or updating them to 0.14.0 or later, and restarting agent sessions, with `scripts_in_workspace` from an older user-level copy as the symptom
+
+#### Scenario: Another project uses shared install files
+- **WHEN** a project uninstalls after a user-level install and another project still uses the shared skills, agent definitions or versioned binary
+- **THEN** the guide directs the user to keep those shared files
+
 ## ADDED Requirements
 
 ### Requirement: Uninstall respects project and shared install ownership
