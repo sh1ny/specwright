@@ -47,12 +47,11 @@ String trimmed(List<int> bytes) => lossy(bytes).trim();
 /// Runs [use] with the path of a temp file holding [text], removed afterwards.
 Future<T> withTempFile<T>(
   String text,
-  Future<T> Function(String path) use, {
-  String name = 'notes',
-}) async {
+  Future<T> Function(String path) use,
+) async {
   final dir = await Directory.systemTemp.createTemp('release-notes-');
   try {
-    final file = File('${dir.path}${Platform.pathSeparator}$name');
+    final file = File('${dir.path}${Platform.pathSeparator}notes');
     await file.writeAsString(text);
     return await use(file.path);
   } finally {

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import '../commands/vcs.dart';
@@ -5,7 +6,8 @@ import '../pr/context.dart';
 import '../pr/identity.dart' show matchesPull;
 import '../pr/pair.dart' show PairStop;
 import '../pr/workflow.dart';
-import '../process/launch.dart' show LaunchResult, launch;
+import '../process/command_line.dart' show commandInterpreter;
+import '../process/launch.dart' show launch;
 import '../vcs/args.dart';
 import '../vcs/stop.dart';
 import 'batch_notes.dart';
@@ -159,21 +161,24 @@ Future<Map<String, Object?>> shipBatch(
           );
         }
       }
-      Future<LaunchResult> runValidation(List<String> command) => launch(
-        command,
+      final windows = Platform.isWindows;
+      // Read commands in command-line mode. In a .cmd file a command that
+      // starts another .cmd can transfer control and skip the remaining lines.
+      final validation = await launch(
+        windows
+            ? [commandInterpreter(Platform.environment), '/d', '/q']
+            : ['/bin/sh', '-c', settings.validate],
         cwd: git.root,
+        input: windows
+            ? utf8.encode(
+                '@echo off\r\n@chcp 65001 >nul\r\n'
+                '${settings.validate.replaceAll(RegExp(r'\r?\n'), '\r\n')}\r\n'
+                '@exit /b %errorlevel%\r\n',
+              )
+            : null,
         stdoutCap: 1024 * 1024,
         stderrCap: 1024 * 1024,
       );
-      // cmd.exe parses a command tail as shell text, not as a quoted argv
-      // element. Let it read the trusted validator from a batch file instead.
-      final validation = Platform.isWindows
-          ? await withTempFile(
-              '@echo off\r\n@chcp 65001 >nul\r\n${settings.validate}\r\n',
-              (path) => runValidation([path]),
-              name: 'validate.cmd',
-            )
-          : await runValidation(['/bin/sh', '-c', settings.validate]);
       if (validation.exitCode != 0 ||
           validation.outputTooLarge ||
           validation.streamError != null) {

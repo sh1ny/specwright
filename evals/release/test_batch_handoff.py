@@ -25,7 +25,7 @@ class TestHandoff(BatchRepo, legacy.GhFlow):
             text = settings.read_text(encoding='utf-8').replace('  fence: false\n', '  login: KintsugiBot\n')
             fx.write(self.work, 'openspec/specwright.yaml', text)
             self.state['tokens']['OtherBot'] = 'tok-other'
-        extra = '' if validate is None else 'pr:\n  validate: ' + fx.yaml_quote(validate) + '\n'
+        extra = '' if validate is None else f'pr:\n  validate: {json.dumps(validate)}\n'
         if backend != 'git':
             extra += f'vcs: {backend}\n'
         if extra:
@@ -169,6 +169,18 @@ sys.exit(subprocess.call([real, *args], timeout=30))
         self.setup_batch(validate='git ls-files --error-unmatch "path with spaces.txt"',
                          files={'path with spaces.txt': 'Tracked validation input.\n'})
         self.assert_created()
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows .cmd dispatch')
+    def test_validator_cmd_cannot_skip_a_later_failing_check(self):
+        self.setup_batch(validate='validator-ok.cmd\nexit /b 23',
+                         files={'validator-ok.cmd': '@exit /b 0\n'})
+        self.pull()
+        code, doc, raw = self.ship()
+        self.assertNotEqual(code, 0, raw)
+        self.assertEqual(doc['error'], 'validation_failed', raw)
+        self.assertIn('exit 23', doc['message'], raw)
+        self.assertEqual(self.remote_tip(), '')
+        self.assertFalse(any(call['argv'][:2] == ['pr', 'create'] for call in self.gh_calls()))
 
     def test_invalid_handoff_stops_before_push(self):
         self.setup_batch(validate='exit 17')
