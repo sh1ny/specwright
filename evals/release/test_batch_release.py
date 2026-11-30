@@ -298,6 +298,17 @@ git update-ref HEAD "$new" "$old"
         self.assertStops(self.prepare(), 'release/v0.6.0', 'README.md')
         self.assertTrue(fx.git(self.work, 'ls-tree', 'release/v0.6.0', 'README.md').startswith('100755 '))
 
+    def test_hook_adds_gitlink_hidden_by_diff_config(self):
+        self.batch_repo()
+        base = self.sha()
+        fx.git(self.work, 'config', 'diff.ignoreSubmodules', 'all')
+        self.hook('pre-commit', f'git update-index --add --cacheinfo 160000,{base},vendor')
+        out = self.prepare()
+        self.assertStops(out, 'release/v0.6.0', 'vendor')
+        self.assertEqual(out[1]['error'], 'candidate_mismatch')
+        self.assertTrue(fx.git(self.work, 'ls-tree', 'release/v0.6.0', 'vendor').startswith('160000 '))
+        self.assertEqual(self.sha('main'), base)
+
     def test_hook_commits_notes_as_symlink_refused(self):
         self.batch_repo()
         path = 'release-notes/v0.6.0.md'

@@ -242,6 +242,7 @@ Future<Map<String, Object?>> prepareBatch(
       'diff',
       '--name-only',
       '--no-renames',
+      '--ignore-submodules=none',
       '-z',
       main.commit,
       commit,

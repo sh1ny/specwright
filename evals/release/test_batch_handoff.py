@@ -233,6 +233,20 @@ sys.exit(subprocess.call([real, *args], timeout=30))
         self.assertEqual(doc['error'], 'release_branch_not_ready', raw)
         self.assertEqual(self.remote_tip(), '')
 
+    def test_stale_fsmonitor_cannot_hide_validator_input(self):
+        self.setup_batch(validate='exit 17', files={'validator.txt': 'committed\n'})
+        self.hook('stale-fsmonitor', "printf 'idle\\000'")
+        fx.git(self.work, 'config', 'core.fsmonitor', '.git/hooks/stale-fsmonitor')
+        fx.git(self.work, 'config', 'core.fsmonitorHookVersion', '2')
+        fx.git(self.work, 'update-index', '--fsmonitor')
+        self.assertEqual(fx.git(self.work, 'status', '--porcelain'), '')
+        fx.write(self.work, 'validator.txt', 'local edit\n')
+        self.assertEqual(fx.git(self.work, 'status', '--porcelain'), '')
+        code, doc, raw = self.ship()
+        self.assertNotEqual(code, 0, raw)
+        self.assertEqual(doc['error'], 'release_branch_not_ready', raw)
+        self.assertEqual(self.remote_tip(), '')
+
     def test_flagged_local_edit_cannot_make_validation_pass(self):
         validator = (f'"{sys.executable}" -c "from pathlib import Path; import sys; '
                      "sys.exit(Path('validator.txt').read_text().strip() != 'OK')\"")
