@@ -24,13 +24,28 @@ Iterable<String> _captures(VersionEntry entry, Uint8List raw) => [
   for (final m in entry.regex.allMatches(lossy(raw))) m.group(1)!,
 ];
 
+String? _strictPrimary(VersionEntry entry, List<Uint8List> blobs) {
+  String? version;
+  for (final blob in blobs) {
+    final matches = entry.regex.allMatches(lossy(blob)).iterator;
+    if (!matches.moveNext()) return null;
+    final value = matches.current.group(1)!;
+    if (matches.moveNext() || (version != null && value != version)) {
+      return null;
+    }
+    version = value;
+  }
+  return version;
+}
+
 /// The commits on [ref]'s first-parent history that touch the primary file,
 /// oldest first, each with the one version the file reads there (every match
 /// of every file the entry names); null when it reads none or several. One
 /// `git log` and one `cat-file --batch`; for a glob the log's first-parent
 /// name-status tracks which matching files exist at each commit.
-/// Strict reads require complete first-parent history and fail if a known
-/// file's blob cannot be read; a deleted file still supplies no version.
+/// Strict reads require a single matching capture per file, agreement across
+/// the files, and complete first-parent history. A known unreadable blob
+/// stops the read; a deleted file still supplies no version.
 Future<List<(String, String?)>> primaryHistory(
   ReleaseGit git,
   List<VersionEntry> entries,
@@ -136,7 +151,12 @@ Future<List<(String, String?)>> primaryHistory(
   }
   return [
     for (var i = 0; i < shas.length; i++)
-      (shas[i], _single({for (final b in blobs[i]) ..._captures(entry, b)})),
+      (
+        shas[i],
+        strict
+            ? _strictPrimary(entry, blobs[i])
+            : _single({for (final b in blobs[i]) ..._captures(entry, b)}),
+      ),
   ];
 }
 

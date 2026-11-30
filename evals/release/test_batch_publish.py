@@ -71,6 +71,13 @@ class TestPublishBatch(BatchRepo, legacy.GhFlow):
         self.assertEqual(self.sha('v0.5.0^{commit}'), merge)
         self.assertEqual(self.tag_body(self.sha('v0.5.0')), self.BODY.encode('utf-8'))
 
+    def test_first_valid_version_commit_excludes_duplicate_captures(self):
+        base = self.project(github=False)
+        fx.commit(self.work, 'Accidentally duplicate a version', {'VERSION': '0.5.0\n0.5.0\n'})
+        corrected = self.write_candidate(base)
+        self.assertEqual(self.published()['release_commit'], corrected)
+        self.assertEqual(self.sha('v0.5.0^{commit}'), corrected)
+
     def test_unmerged_candidate(self):
         base = self.project(github=False)
         fx.git(self.work, 'switch', '-c', 'release/v0.5.0')
