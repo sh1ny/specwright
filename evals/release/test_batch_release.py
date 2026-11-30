@@ -266,12 +266,17 @@ class TestRange(BatchRepo):
         self.archive('old')
         fx.squash_merge(self.work, 'tagged', '0.4.3', 10)
         self.tag('v0.4.3')
-        fx.squash_merge(self.work, 'never-tagged', '0.5.0', 11)
+        fx.set_version(self.work, '0.5.0')
+        fx.commit(self.work, 'Release one change (#11)', legacy.change_files(
+            'never-tagged', legacy.section('Summary for the old single change.', added=['Add the first option.']),
+            legacy.native_bump_task('0.5.0')))
         fx.squash_merge(self.work, 'also-untagged', '0.5.1', 12)
         self.archive('last-in-batch')
         doc = self.prepared()
         notes = doc['notes']
-        rows = ['- never-tagged', '- also-untagged', '- last-in-batch']
+        self.assertTrue(notes.startswith('Changes in v0.6.0:\n\n'), notes)
+        self.assertNotIn('Summary for the old single change.', notes)
+        rows = ['- Add the first option. (#11)', '- also-untagged', '- last-in-batch']
         offsets = [notes.index(row) for row in rows]
         self.assertEqual(offsets, sorted(offsets))
         self.assertNotIn('- tagged', notes)
@@ -487,6 +492,18 @@ class TestRange(BatchRepo):
         doc = self.prepared('0.6.0', '--store', str(store))
         self.assertNotIn('Late archive.', doc['notes'])
 
+    def test_explicit_store_main_uses_selected_tracking_ref(self):
+        self.batch_repo(finish='local')
+        store = fx.make_store(self.tmp, [('published', 'Already on store main.', False)])
+        fx.git(store, 'remote', 'add', 'origin', '../store-origin.git')
+        fx.git(store, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+        fx.archive_in_store(store, 'unpublished', 'Only on the local branch.')
+        for name in ('published', 'unpublished'):
+            fx.commit(self.work, f'merge: {name}', allow_empty=True)
+        doc = self.prepared('0.6.0', '--store', str(store), '--store-main', 'main')
+        self.assertIn('Already on store main.', doc['notes'])
+        self.assertNotIn('Only on the local branch.', doc['notes'])
+
 
 class TestStoreDiscovery(BatchRepo, legacy.GhFlow):
     def test_store_discovery_failure(self):
@@ -501,6 +518,34 @@ class TestStoreDiscovery(BatchRepo, legacy.GhFlow):
         self.assertEqual(code, 3, raw)
         self.assertEqual(doc['error'], 'pr_discovery_failed', raw)
         self.no_branch()
+
+    def assert_ancestry_failure_stops(self, *, at_previous):
+        self.batch_repo(remote=True)
+        self.connect()
+        previous = fx.squash_merge(self.work, 'published', '0.5.0', 40)
+        self.tag('v0.5.0')
+        head = fx.commit(self.work, 'Advance main', allow_empty=True)
+        fx.push(self.work)
+        fx.push(self.work, 'refs/tags/v0.5.0')
+        name = 'already-released' if at_previous else 'eligible'
+        commit = previous if at_previous else head
+        store = fx.make_store(self.tmp, [(name, 'Planning evidence.', False)])
+        legacy.TestStoreNotes.pull(self, 42, name, commit)
+        self.save()
+        compare_to = previous if at_previous else head
+        env = git_filter(self.tmp, f"args[:2] == ['merge-base', '--is-ancestor'] and args[-1] == {compare_to!r}", """
+    print('ancestry object unreadable', file=sys.stderr)
+    sys.exit(128)""", self.env(), fx.transport_git(self.tmp))
+        code, doc, raw = self.prepare('0.6.0', '--store', str(store), env=env)
+        self.assertEqual(code, 3, raw)
+        self.assertIn('ancestry object unreadable', doc['message'], raw)
+        self.no_branch()
+
+    def test_main_ancestry_failure_stops(self):
+        self.assert_ancestry_failure_stops(at_previous=False)
+
+    def test_previous_boundary_ancestry_failure_stops(self):
+        self.assert_ancestry_failure_stops(at_previous=True)
 
 
 class TestBackends(BatchRepo):

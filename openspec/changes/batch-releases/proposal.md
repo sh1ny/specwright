@@ -63,6 +63,7 @@ Projects can collect several changes into one release and choose when to publish
 
 - Opt into batch releases to collect archived change notes and bump version files on a dedicated branch. Use `sw release ship` to validate and push the prepared commit and open or reuse its release PR. Publish after merging the branch through a PR or locally, without backfilling earlier untagged bumps (#255).
 - Finish, PR watch and roadmap close no longer offer to publish in batch mode.
+- Batch `status` shows the committed changelog. Batch `publish` uses that text for the annotated tag and optional GitHub release.
 
 ### Changed
 

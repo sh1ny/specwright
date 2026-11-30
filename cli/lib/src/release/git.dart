@@ -487,9 +487,19 @@ class ReleaseGit {
   Future<bool> refExists(String ref) =>
       succeeds(['rev-parse', '--verify', '--quiet', '$ref^{commit}']);
 
-  /// True when [sha] is an ancestor of [tip].
-  Future<bool> isAncestor(String sha, String tip) =>
-      succeeds(['merge-base', '--is-ancestor', sha, tip]);
+  /// True when [sha] is an ancestor of [tip]; a strict check never treats a
+  /// failed ancestry read as evidence that the commit is outside the range.
+  Future<bool> isAncestor(String sha, String tip, {bool strict = false}) async {
+    final r = await run(['merge-base', '--is-ancestor', sha, tip]);
+    if (strict && r.exitCode != 0 && r.exitCode != 1) {
+      throw ReleaseStop(
+        'incomplete_batch_history',
+        'cannot prove ancestry of $sha at $tip: ${trimmed(r.stderr)}',
+        code: 3,
+      );
+    }
+    return r.exitCode == 0;
+  }
 
   /// A `git` command that reaches origin (`ls-remote`, `fetch`, `push`), under
   /// the network bounds. Throws [ReleaseCut] when a bound stopped it.

@@ -297,6 +297,16 @@ Future<ChangeSet> storeChanges(
     if (settings.storeMainBranch == null) 'master',
   ];
   var ref = storeMain;
+  if (batch && ref != null && ref.isNotEmpty) {
+    for (final name in names) {
+      if (ref != name && ref != 'refs/heads/$name') continue;
+      final tracking = '${settings.storeRemote.name}/$name';
+      ref = await sg.refExists('refs/remotes/$tracking')
+          ? tracking
+          : 'refs/heads/$name';
+      break;
+    }
+  }
   if (ref == null || ref.isEmpty) {
     for (final n in names) {
       final tracking = 'refs/remotes/${settings.storeRemote.name}/$n';
@@ -407,8 +417,8 @@ Future<ChangeSet> storeChanges(
           found.any((f) => f.$2 == candidates[name])) {
         continue;
       }
-      if (await git.isAncestor(sha, rel) &&
-          !(prev != null && await git.isAncestor(sha, prev))) {
+      if (await git.isAncestor(sha, rel, strict: batch) &&
+          !(prev != null && await git.isAncestor(sha, prev, strict: batch))) {
         found.add((
           position[sha] ?? position.length,
           candidates[name]!,
