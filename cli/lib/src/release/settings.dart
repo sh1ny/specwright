@@ -36,6 +36,8 @@ class ReleaseSettings {
   ReleaseSettings._(Map<String, Object?> doc) {
     final release = settingSection(doc, 'release', 'release');
     final pr = settingSection(doc, 'pr', 'pr');
+    final command = pr['validate'];
+    validate = command is String ? command.trim() : '';
     final github = settingSection(doc, 'github', 'github');
     final store = settingSection(doc, 'planning_store', 'planning_store');
     connection = githubConnection(doc);
@@ -77,6 +79,9 @@ class ReleaseSettings {
 
   /// True when preparation and publication are explicit batch operations.
   late final bool batch;
+
+  /// The configured pre-push command for the code repository.
+  late final String validate;
 
   /// The raw `release.version_files` value; [entries] checks it.
   late final Object? versionFiles;

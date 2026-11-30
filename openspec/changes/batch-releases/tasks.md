@@ -48,13 +48,13 @@
 | releases → A batch is prepared on its own branch | Git checkout hook fails after creating the branch | `evals/release/test_batch_release.py` | `TestPrepare.test_checkout_hook_failure` | green |
 | releases → A batch is prepared on its own branch | jj cannot advance the release bookmark | `evals/release/test_batch_release.py` | `TestBackends.test_jj_advance_failure` | green |
 | releases → A batch is prepared on its own branch | GitButler reports a different target or foreign assignment | `evals/release/test_batch_release.py` | `TestBackends.test_gitbutler_checks_target_and_assignment` | green |
-| releases → The release skill ships only the prepared batch branch | Prepared batch is ready for review | `evals/release/test_batch_release.py` | `TestHandoff.test_release_pr_has_pinned_head` | red |
-| releases → The release skill ships only the prepared batch branch | Validation fails or the branch tip changed | `evals/release/test_batch_release.py` | `TestHandoff.test_invalid_handoff_stops_before_push` | red |
-| releases → The release skill ships only the prepared batch branch | Branch moves after the push reads the expected tip | `evals/release/test_batch_release.py` | `TestHandoff.test_push_uses_captured_commit` | red |
-| releases → The release skill ships only the prepared batch branch | Release remote changes | `evals/release/test_batch_release.py` | `TestHandoff.test_remote_change_refuses` | red |
-| releases → The release skill ships only the prepared batch branch | Pull request creation fails | `evals/release/test_batch_release.py` | `TestHandoff.test_create_retry_reuses_branch` | red |
-| releases → The release skill ships only the prepared batch branch | PR lookup returns a different head or base | `evals/release/test_batch_release.py` | `TestHandoff.test_pr_wrong_head_or_base_refused` | red |
-| releases → The release skill ships only the prepared batch branch | Release branch will merge locally | `evals/release/test_skill_text.py` | `TestBatchSkill.test_explicit_release_only_ships_supported_remote` | red |
+| releases → The release skill ships only the prepared batch branch | Prepared batch is ready for review | `evals/release/test_batch_handoff.py` | `TestHandoff.test_release_pr_has_pinned_head` | green |
+| releases → The release skill ships only the prepared batch branch | Validation fails or the branch tip changed | `evals/release/test_batch_handoff.py` | `TestHandoff.test_invalid_handoff_stops_before_push` | green |
+| releases → The release skill ships only the prepared batch branch | Branch moves after the push reads the expected tip | `evals/release/test_batch_handoff.py` | `TestHandoff.test_push_uses_captured_commit` | green |
+| releases → The release skill ships only the prepared batch branch | Release remote changes | `evals/release/test_batch_handoff.py` | `TestHandoff.test_remote_change_refuses` | green |
+| releases → The release skill ships only the prepared batch branch | Pull request creation fails | `evals/release/test_batch_handoff.py` | `TestHandoff.test_create_retry_reuses_branch` | green |
+| releases → The release skill ships only the prepared batch branch | PR lookup returns a different head or base | `evals/release/test_batch_handoff.py` | `TestHandoff.test_pr_wrong_head_or_base_refused` | green |
+| releases → The release skill ships only the prepared batch branch | Release branch will merge locally | `evals/release/test_batch_handoff.py` | `TestHandoff.test_local_finish_reports_manual_handoff` | green |
 | releases → A batch collects archives across unpublished versions | Earlier bumps were never tagged | `evals/release/test_batch_release.py` | `TestRange.test_crosses_untagged_versions` | green |
 | releases → A batch collects archives across unpublished versions | A previous tag is local only | `evals/release/test_batch_release.py` | `TestRange.test_remote_only_tags_set_boundary` | green |
 | releases → A batch collects archives across unpublished versions | First batch with no published release | `evals/release/test_batch_release.py` | `TestRange.test_first_batch` | green |
@@ -89,7 +89,7 @@
 | releases → Batch publication uses committed release notes | A release page is missing for an existing matching tag | `evals/release/test_batch_publish.py` | `TestPublishBatch.test_resume_uses_matching_annotation` | green |
 | releases → Batch status reads the committed candidate | Notes changed in the working tree | `evals/release/test_batch_publish.py` | `TestPublishBatch.test_status_uses_committed_notes` | green |
 | releases → Batch status reads the committed candidate | Notes missing on main but present on another branch | `evals/release/test_batch_publish.py` | `TestPublishBatch.test_missing_notes` | green |
-| releases → Batch preparation requires a batch-capable installation | The matching binary predates batch preparation | `evals/release/test_skill_text.py` | `TestBatchSkill.test_explicit_release_stops_without_prepare` | red |
+| releases → Batch preparation requires a batch-capable installation | The matching binary predates batch preparation | `evals/release/test_skill_text.py` | `TestBatchSkill.test_explicit_release_stops_without_prepare` | green |
 | releases → Releases are opt-in | Enabled project | `evals/release/test_release.py` | `TestOptIn.test_enabled_runs` | green |
 | releases → Releases are opt-in | Missing release block | `evals/release/test_release.py` | `TestOptIn.test_missing_block_refuses` | green |
 | releases → Bump writes one commit across the version files | Minor bump | `evals/release/test_release.py` | `TestBump.test_minor_bump_rewrites_only_versions` | green |
@@ -190,7 +190,7 @@
 
 ## 5. Open an explicit release PR
 
-- [ ] 5.1 Confirm the handoff tests fail. Implement a pinned release-branch push and PR handoff, retry from the same evidence, and give the source installation instructions when the installed CLI lacks prepare (C12, C13). Verify the mapped handoff and skill tests. Preparation and handoff do not merge or publish.
+- [x] 5.1 Confirm the handoff tests fail. Implement a pinned release-branch push and PR handoff, retry from the same evidence, and give the source installation instructions when the installed CLI lacks prepare (C12, C13). Verify the mapped handoff and skill tests. Preparation and handoff do not merge or publish.
 
 ## Workflow follow-up
 

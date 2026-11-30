@@ -81,8 +81,9 @@ Future<BatchNotes?> readBatchNotes(
   if (size.exitCode != 0 || bytes == null) bad('cannot read the notes blob');
   if (bytes == 0 || bytes > _maxBatchNotes) bad('expected 1 byte to 1 MiB');
   final read = await git.run(['cat-file', 'blob', entry.object]);
-  if (read.exitCode != 0 || read.stdout.length != bytes)
+  if (read.exitCode != 0 || read.stdout.length != bytes) {
     bad('cannot read the notes blob');
+  }
   final String text;
   try {
     text = utf8.decode(read.stdout);
@@ -91,8 +92,9 @@ Future<BatchNotes?> readBatchNotes(
   }
   if (text.contains('\x00')) bad('contains a NUL');
   final header = _batchHeader.firstMatch(text);
-  if (header == null)
+  if (header == null) {
     bad('expected the preparation comment followed by a blank line');
+  }
   final body = text.substring(header.end);
   if (body.trim().isEmpty || !body.endsWith('\n') || body.endsWith('\n\n')) {
     bad('expected changelog text ending in one LF');

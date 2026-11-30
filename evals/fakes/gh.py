@@ -1135,7 +1135,7 @@ def cmd_pr(st, args):
         n = max([p["number"] for p in pulls] + [0]) + 1
         pulls.append({"number": n, "html_url": pull_url(slug, n, st), "state": "open", "merged_at": None,
                       "title": one(o, "title", ""), "body": body_of(o) or "",
-                      "head": {"ref": ref, "label": f"{owner}:{ref}", "sha": f"{n:040x}",
+                      "head": {"ref": ref, "label": f"{owner}:{ref}", "sha": repo.get("head_commits", {}).get(ref, f"{n:040x}"),
                                "repo": {"full_name": f"{owner}/{slug.split('/')[1]}"}},
                       "base": {"ref": one(o, "base") or repo.get("default_branch", "main")}})
         return print(st.get("pr_create_response", pull_url(slug, n, st)))

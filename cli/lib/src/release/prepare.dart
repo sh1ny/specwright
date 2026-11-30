@@ -244,6 +244,8 @@ Future<Map<String, Object?>> prepareBatch(
         'release commit reads ${agreed.version}, not $version',
       );
     }
+    final destination = await git.bindTarget();
+    final slug = destination?.slug;
     return {
       'ok': true,
       'branch': branch,
@@ -251,6 +253,15 @@ Future<Map<String, Object?>> prepareBatch(
       'version': version,
       'tag': tag,
       'main': main.branch,
+      'handoff': settings.finish == 'local' || slug == null
+          ? null
+          : {
+              'destination': '${git.host}/$slug',
+              'binding': destination!.binding,
+              'run_login': settings.connection.fence
+                  ? git.runLogin ?? main.runLogin
+                  : null,
+            },
       'prepared_main': main.commit,
       'files': files,
       'notes_path': path,

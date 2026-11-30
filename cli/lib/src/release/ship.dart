@@ -1,0 +1,268 @@
+import 'dart:io';
+
+import '../commands/vcs.dart';
+import '../pr/context.dart';
+import '../pr/identity.dart' show matchesPull;
+import '../pr/pair.dart' show PairStop;
+import '../pr/workflow.dart';
+import '../process/launch.dart' show launch;
+import '../vcs/args.dart';
+import '../vcs/stop.dart';
+import 'batch_notes.dart';
+import 'git.dart';
+import 'history.dart';
+import 'settings.dart';
+import 'stop.dart';
+import 'versions.dart';
+
+/// Takes the immutable evidence returned by prepare. A retry can create or
+/// find the PR after the branch already landed, without another push.
+Future<Map<String, Object?>> shipBatch(
+  ReleaseGit git,
+  ReleaseSettings settings,
+  Map<String, String> args,
+) async {
+  String need(String key) => switch (args[key]) {
+    final String value when value.isNotEmpty => value,
+    _ => throw ReleaseStop('usage', 'ship needs --$key from prepare', code: 2),
+  };
+  final version = need('version');
+  final commit = need('commit');
+  final main = need('main');
+  final destination = need('destination');
+  final binding = need('binding');
+  final login = git.runLogin;
+  if (parseSemver(version)?.join('.') != version || !gitOid.hasMatch(commit)) {
+    throw ReleaseStop(
+      'usage',
+      'ship needs the version and full commit from prepare',
+      code: 2,
+    );
+  }
+  if (!settings.batch || settings.finish == 'local') {
+    throw ReleaseStop(
+      'batch_pr_disabled',
+      'release ship requires batch mode and PR finish',
+    );
+  }
+  if (settings.connection.fence && login == null) {
+    throw ReleaseStop(
+      'usage',
+      'ship needs --login from the preparation run',
+      code: 2,
+    );
+  }
+  final branch = 'release/v$version';
+  final ref = 'refs/heads/$branch';
+  final evidence = {
+    'version': version,
+    'branch': branch,
+    'commit': commit,
+    'main': main,
+    'handoff': {
+      'destination': destination,
+      'binding': binding,
+      'run_login': login,
+    },
+  };
+  var pushed = false;
+  try {
+    final target = await git.bindTarget();
+    final slug = target?.slug;
+    if (slug == null ||
+        target!.binding != binding ||
+        '${git.host}/$slug'.toLowerCase() != destination.toLowerCase()) {
+      throw ReleaseStop(
+        'release_target_changed',
+        'the release destination no longer matches $destination',
+      );
+    }
+    await releaseMainBranch(git, settings, main);
+    final tip = await git.text([
+      'rev-parse',
+      '--verify',
+      '--quiet',
+      '$ref^{commit}',
+    ]);
+    if (tip != commit) {
+      throw ReleaseStop(
+        'release_branch_moved',
+        '$branch does not point to $commit',
+      );
+    }
+    final title = 'chore(release): v$version';
+    final notes = await readBatchNotes(git, commit, version);
+    if (notes == null ||
+        await git.text(['rev-list', '--parents', '-1', commit]) !=
+            '$commit ${notes.main}' ||
+        await git.text(['show', '-s', '--format=%s', commit]) != title) {
+      throw ReleaseStop(
+        'candidate_mismatch',
+        '$commit is not the prepared $branch commit',
+      );
+    }
+    Future<Map<String, Object?>> vcs(String command) => vcsHandlers[command]!(
+      VcsContext(
+        VcsRequest(
+          command: command,
+          repo: git.root,
+          code: git.root,
+          role: 'code',
+          branch: branch,
+          main: main,
+          login: login,
+          expectedRepo: destination,
+          expectedCommit: commit,
+        ),
+      ),
+    );
+    final state = await vcs('state');
+    if (state['branch'] != branch ||
+        state['clean'] != true ||
+        (state['dirty_paths'] as List?)?.isNotEmpty == true) {
+      throw ReleaseStop(
+        'release_branch_not_ready',
+        'check out a clean $branch before shipping',
+      );
+    }
+    if (settings.validate.isNotEmpty) {
+      final validation = await launch(
+        Platform.isWindows
+            ? ['cmd.exe', '/d', '/c', settings.validate]
+            : ['/bin/sh', '-c', settings.validate],
+        cwd: git.root,
+        stdoutCap: 1024 * 1024,
+        stderrCap: 1024 * 1024,
+      );
+      if (validation.exitCode != 0 ||
+          validation.outputTooLarge ||
+          validation.streamError != null) {
+        final error = trimmed(validation.stderr);
+        throw ReleaseStop(
+          'validation_failed',
+          'pr.validate failed'
+              '${error.isEmpty ? ' (exit ${validation.exitCode})' : ': $error'}',
+        );
+      }
+    }
+    await git.verifyTarget();
+    final remote = await _remoteBranch(git, ref);
+    if (remote != null && remote != commit) {
+      throw ReleaseStop(
+        'release_branch_moved',
+        '$ref on ${git.remote} points to $remote, not $commit',
+      );
+    }
+    if (remote == null) {
+      await git.guarded(() => vcs('push'), writes: true);
+    }
+    final confirmed = await _remoteBranch(git, ref);
+    if (confirmed != commit) {
+      throw ReleaseStop(
+        'release_branch_moved',
+        '${git.remote} did not confirm $ref at $commit',
+      );
+    }
+    pushed = true;
+    final workflow = Workflow(
+      PrContext(writeOut: (_) {}, writeErr: (_) {}, cwd: git.root),
+    );
+    final result = await withTempFile(
+      'Bump the release to v$version. Review the changelog in `${batchNotesPath(version)}`.\n',
+      (body) => git.guarded(
+        () => workflow.run('ensure-pr', [
+          '--repo',
+          slug,
+          '--branch',
+          branch,
+          '--base',
+          main,
+          '--title',
+          title,
+          '--body-file',
+          body,
+          if (login != null) ...['--handoff', '--run-login', login],
+        ]),
+        writes: true,
+      ),
+    );
+    final selected = result['pr'];
+    final n = selected is Map ? selected['number'] : null;
+    final pr = n is int && n > 0
+        ? await git.guarded(() => workflow.object('repos/$slug/pulls/$n'))
+        : null;
+    final head = pr is Map ? pr['head'] : null;
+    final base = pr is Map ? pr['base'] : null;
+    final repo = head is Map ? head['repo'] : null;
+    if (pr is! Map ||
+        !matchesPull(pr['html_url'], git.host, slug, n) ||
+        pr['state'] != 'open' ||
+        head is! Map ||
+        head['ref'] != branch ||
+        head['sha'] != commit ||
+        base is! Map ||
+        base['ref'] != main ||
+        repo is! Map ||
+        '${repo['full_name']}'.toLowerCase() != slug.toLowerCase()) {
+      throw ReleaseStop(
+        'release_pr_mismatch',
+        'PR #$n does not confirm $branch at $commit into $main',
+      );
+    }
+    return {
+      'ok': true,
+      ...evidence,
+      'action': result['action'],
+      'pr': workflow.normalize(pr),
+    };
+  } on PairStop catch (e) {
+    throw ReleaseStop(
+      e.error,
+      e.message,
+      code: e.code,
+      extra: {...e.extra, ...evidence, 'branch_pushed': pushed},
+    );
+  } on VcsStop catch (e) {
+    throw ReleaseStop(
+      e.error,
+      e.message,
+      code: e.code,
+      extra: {...e.extra, ...evidence, 'branch_pushed': pushed},
+    );
+  } on ReleaseStop catch (e) {
+    throw ReleaseStop(
+      e.error,
+      e.message,
+      code: e.code,
+      extra: {...e.extra, ...evidence, 'branch_pushed': pushed},
+    );
+  } on ReleaseCut catch (cut) {
+    throw cutStop(cut, 'read the reported release branch before retrying', {
+      ...evidence,
+      'branch_pushed': pushed,
+    });
+  }
+}
+
+Future<String?> _remoteBranch(ReleaseGit git, String ref) async {
+  final r = await git.net([
+    'ls-remote',
+    '--exit-code',
+    '--refs',
+    git.remote,
+    ref,
+  ]);
+  if (r.exitCode == 2 && r.stdout.isEmpty && r.stderr.isEmpty) return null;
+  final fields = trimmed(r.stdout).split('\t');
+  if (r.exitCode != 0 ||
+      fields.length != 2 ||
+      fields[1] != ref ||
+      !gitOid.hasMatch(fields[0])) {
+    throw ReleaseStop(
+      'remote_branch_unreadable',
+      'cannot verify $ref on ${git.remote}: ${failureText(r)}',
+      code: 3,
+    );
+  }
+  return fields[0];
+}

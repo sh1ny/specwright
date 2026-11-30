@@ -42,7 +42,16 @@ Batch mode only; run when the maintainer chooses a version. Run batches one at a
 
 1. Start in a clean checkout at current main. Resolve the OpenSpec root as `specwright-branch` does. For repo-local planning outside `openspec/`, pass `--prefix <repo-relative OpenSpec path>`. For separate planning pass `--store <store toplevel>`, and `--store-prefix <path>` if its OpenSpec directory is not `openspec/`. If needed, pass the selected store main as `--store-main <ref>`, not a change branch.
 2. Run `<sw> release prepare --to <version>` with those options. Pass the bound `--login <login>` in fenced mode when supplied; omit it in ambient mode. It commits the version files and `release-notes/v<version>.md` together on `release/v<version>`. It does not push, tag or publish. Report the branch, commit, notes path and `warnings`. If it stops after creating a branch, show that branch and the failure; do not reset or delete it.
+   If this version-matched `sw` does not recognize `release prepare`, stop. Never substitute `bump`. Install a batch-capable binary and skills; for a source checkout, use its source installation steps to build and install both from the same tree and keep the checked-in version stamp.
 3. Inspect the collected notes. The range starts after the main commit recorded by the previous batch, or after the previous release tag if it has no batch notes. It ends at the captured main. Untagged older versions need no backfill.
+4. If `handoff` is null, report the branch and its commit. Leave the merge and any push of main to the maintainer. Otherwise use the returned evidence to open the release PR:
+
+   ```text
+   <sw> release ship --version <version> --commit <commit> --main <main>
+     --destination <handoff.destination> --binding <handoff.binding>
+   ```
+
+   Add `--login <handoff.run_login>` in fenced mode. If the fenced preparation did not report an account, use its already-bound login; never pick a different account on retry. Ship runs `pr.validate`, pushes only the prepared commit to `release/v<version>`, and verifies the PR's head and base. Report the PR URL only on success. On a failure, keep the original evidence and run the same command again after resolving the error; if the push landed, ship finds or creates the PR without pushing again. Do not run change **ship** or **watch**, merge, or publish as part of preparation.
 
 ## Release notes
 
@@ -113,4 +122,4 @@ Per-change only: `publish --version <old>` for an older untagged version, only w
 
 ## Never
 
-Never delete or move a tag, use `--force` or `--tags`, push a branch, tag the store, or publish without `release.enabled`.
+Never move or delete a published tag, use `--force` or `--tags`, push main, tag the store, or publish without `release.enabled`. Only an explicit batch handoff pushes a release branch.

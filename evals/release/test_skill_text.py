@@ -407,5 +407,14 @@ class TestBriefText(unittest.TestCase):
         self.assertRegex(self.check, r"(?is)(releases? (are )?off|`release\.enabled` (is )?(false|not true)|otherwise)[^.]*(no finding|ignore)")
 
 
+class TestBatchSkill(unittest.TestCase):
+    def test_explicit_release_stops_without_prepare(self):
+        prepare = sections(read(SKILLS / "specwright-release" / "SKILL.md"))["prepare"]
+        stop = line_with(prepare, r"^\s+If .*does not recognize `release prepare`", "unsupported prepare")
+        self.assertRegex(stop, r"stop.*Never substitute `bump`")
+        self.assertRegex(stop, r"source.*same tree.*version stamp")
+        self.assertLess(prepare.index(stop), prepare.index("<sw> release ship"))
+
+
 if __name__ == "__main__":
     unittest.main()

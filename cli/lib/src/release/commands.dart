@@ -12,6 +12,7 @@ import 'notes.dart';
 import 'prepare.dart';
 import 'publish.dart';
 import 'settings.dart';
+import 'ship.dart';
 import 'status.dart';
 import 'stop.dart';
 import 'versions.dart';
@@ -19,6 +20,7 @@ import 'versions.dart';
 const String _usageText =
     'usage: sw release [--dir <repo>] check [--main ref] [--branch name] | '
     'bump --to V | prepare --to V [--prefix path] [--store dir] | '
+    'ship --version V --commit sha --main branch --destination host/owner/repo --binding token | '
     'status --version V [--main ref] [--store dir] | '
     'untagged [--main ref] [--local] | prove-main [--main branch] | '
     'publish --version V [--proof proof] | '
@@ -113,6 +115,14 @@ const _commands = {
     '--login': 'login',
     ..._storeOptions,
   },
+  'ship': {
+    '--version': 'version',
+    '--commit': 'commit',
+    '--main': 'main',
+    '--destination': 'destination',
+    '--binding': 'binding',
+    '--login': 'login',
+  },
   'status': {
     '--version': 'version',
     '--main': 'main',
@@ -196,6 +206,7 @@ Future<Map<String, Object?>> _run(List<String> argv, String cwd) async {
       storeMain: _value(a, 'store-main'),
       storePrefix: _value(a, 'store-prefix'),
     ),
+    'ship' => shipBatch(git, settings, a),
     'status' => statusDocument(git, settings, statusArgs(a)),
     'prove-main' => (await git.proveMain(
       await releaseMainBranch(git, settings, _value(a, 'main')),

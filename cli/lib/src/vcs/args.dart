@@ -21,6 +21,7 @@ class VcsRequest {
     this.prefix,
     this.mergedCommit,
     this.expectedRepo,
+    this.expectedCommit,
     this.force = false,
     this.noTags = false,
     this.quiet = false,
@@ -45,6 +46,9 @@ class VcsRequest {
   final String? prefix;
   final String? mergedCommit;
   final String? expectedRepo;
+
+  /// The release handoff's verified branch tip. Ordinary VCS pushes do not pin it.
+  final String? expectedCommit;
   final bool force;
   final bool noTags;
   final bool quiet;

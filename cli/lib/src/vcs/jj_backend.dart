@@ -635,8 +635,9 @@ Future<List<String>> conflictPaths(VcsSession s, String revision) =>
 Future<TextResult> networkJj(
   VcsSession s,
   List<String> args,
-  String? login,
-) async {
+  String? login, {
+  String? operation,
+}) async {
   final connection = s.info.connection;
   final route = await networkRoute(
     s.scripts,
@@ -656,7 +657,11 @@ Future<TextResult> networkJj(
   final result = await launchNetwork(
     s.scripts,
     s.repo,
-    ['jj', ...args],
+    [
+      'jj',
+      if (operation != null) ...['--at-operation', operation],
+      ...args,
+    ],
     who,
     route: route,
     host: connection.host,
@@ -941,12 +946,48 @@ Future<Map<String, Object?>> jjPush(VcsSession s, String? login) async {
       'expected branch ${pyRepr(branch)}, currently on ${pyRepr(current)}',
     );
   }
+  final expected = s.request.expectedCommit;
+  String? operation;
+  if (expected != null) {
+    operation = (await jjResult(s, [
+      'op',
+      'log',
+      '--no-graph',
+      '--limit',
+      '1',
+      '-T',
+      'id',
+    ])).trim();
+    if (!RegExp(r'^[0-9a-f]{16,128}$').hasMatch(operation)) {
+      throw VcsStop('jj_error', 'cannot identify the current jj operation');
+    }
+    final pinned = (await jjResult(s, [
+      '--at-operation',
+      operation,
+      'log',
+      '--no-graph',
+      '-r',
+      revsetText(branch),
+      '-T',
+      'commit_id',
+    ])).trim();
+    if (pinned != expected) {
+      throw VcsStop(
+        'release_branch_moved',
+        '$branch is at $pinned, expected $expected',
+      );
+    }
+  }
   const template =
       r'json({"commit" => commit_id, "conflict" => conflict, "subject" => description.first_line(), '
       r'"described" => if(description.trim(), "1", "0")}) ++ "\n"';
   final commits = [
     for (final line in _lines(
-      await jjLog(s, '${revsetText(main)}..${revsetText(branch)}', template),
+      await jjLog(
+        s,
+        '${revsetText(main)}..${expected ?? revsetText(branch)}',
+        template,
+      ),
     ))
       if (line.trim().isNotEmpty) _obj(line),
   ];
@@ -972,14 +1013,19 @@ Future<Map<String, Object?>> jjPush(VcsSession s, String? login) async {
       extra: {'commits': bad},
     );
   }
-  await networkJj(s, [
-    'git',
-    'push',
-    '--remote',
-    s.info.remote.name,
-    '--bookmark',
-    exactPattern(branch),
-  ], login);
+  await networkJj(
+    s,
+    [
+      'git',
+      'push',
+      '--remote',
+      s.info.remote.name,
+      '--bookmark',
+      exactPattern(branch),
+    ],
+    login,
+    operation: operation,
+  );
   return {'ok': true, 'backend': 'jj', 'branch': branch};
 }
 

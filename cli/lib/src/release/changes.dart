@@ -321,10 +321,12 @@ Future<ChangeSet> storeChanges(
     String? fullRef;
     for (final name in names) {
       final tracking = '${settings.storeRemote.name}/$name';
-      if (ref == name || ref == 'refs/heads/$name')
+      if (ref == name || ref == 'refs/heads/$name') {
         fullRef = 'refs/heads/$name';
-      if (ref == tracking || ref == 'refs/remotes/$tracking')
+      }
+      if (ref == tracking || ref == 'refs/remotes/$tracking') {
         fullRef = 'refs/remotes/$tracking';
+      }
     }
     if (fullRef == null) {
       throw ReleaseStop(
@@ -333,8 +335,9 @@ Future<ChangeSet> storeChanges(
       );
     }
     commit = await sg.text(['rev-parse', '--verify', '$fullRef^{commit}']);
-    if (commit.isEmpty)
+    if (commit.isEmpty) {
       throw ReleaseStop('no_store_main', 'cannot resolve $fullRef in $top');
+    }
   }
   final dirs = (await archiveDirs(sg, commit, prefix)).toList()..sort();
   final markerSpecs = [
