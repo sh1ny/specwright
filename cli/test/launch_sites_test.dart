@@ -1516,7 +1516,7 @@ const launchAllowlist = Allowlist(
     },
     'fence/fence.dart': {
       'as.sh': ScriptSite(
-        34,
+        29,
         'native fence and destination refusal diagnostics',
       ),
     },
@@ -1537,7 +1537,6 @@ const launchAllowlist = Allowlist(
       'reviewers.py': ScriptSite(1, 'label of the limit line'),
     },
     'pr/workflow_transport.dart': {'as.sh': ScriptSite(1, 'message text')},
-    'vcs/args.dart': {'vcs.sh': ScriptSite(1, 'message: usage line')},
     'vcs/gitbutler_backend.dart': {
       'as.sh': ScriptSite(1, 'message prefix compared, not launched'),
     },

@@ -26,7 +26,7 @@ Batch release instructions SHALL tell maintainers to publish each batch before p
 ## MODIFIED Requirements
 
 ### Requirement: The release skill ships only the prepared batch branch
-The release skill SHALL check the prepared version against freshly fetched main before validation or push. It SHALL push only the prepared commit to `release/vV`. For a PR retry, retain the branch, commit, repository, base and account. Report success only when the PR's observed head and base match. The skill SHALL NOT push main, merge, or publish as part of preparation or ship. The maintainer lands the reviewed version and notes on main, through the PR or a local merge and any required push. Publication is a separate request for that version after it reaches main.
+Ship SHALL check the prepared version against freshly fetched main before validation or push. Push only the prepared commit to `release/vV`. Reuse the branch, commit, repository, base and account on retry. Report success only if the PR matches the prepared head and base. Prepare and ship SHALL NOT merge, push main or publish. The maintainer lands the reviewed version and notes on main through a PR or local merge and required push, then requests publication separately for that version.
 
 #### Scenario: Prepared batch is ready for review
 - **WHEN** the release branch still matches the prepared commit and validation succeeds for the selected GitHub destination

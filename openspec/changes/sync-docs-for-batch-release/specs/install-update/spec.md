@@ -36,7 +36,7 @@ The prompt SHALL offer project and user Antigravity targets for CLI 1.5.19 or la
 - **THEN** the prompt continues with those targets and does not pass `--agents agy=…` to `sw update`
 
 ### Requirement: The install prompt explains what a user-level install shares
-With any backend the install prompt SHALL say that a user-level install is shared by every project on the machine. It SHALL say that moving to an in-repo install means updating or removing the old user-level `specwright-*` copies, which serve every project on the machine, and restarting agent sessions first, and that in Claude Code a user-level skill overrides the in-repo one of the same name. Uninstall guidance SHALL preserve shared user-level copies and versioned binaries when other projects use them.
+For any backend, the prompt SHALL say user-level installs serve every project on the machine. When moving in-repo, update old user-level `specwright-*` copies or remove them only when no other project relies on them. Restart agent sessions. In Claude Code a user-level skill overrides an in-repo skill of the same name. Uninstall SHALL preserve shared user-level copies and versioned binaries still in use by other projects.
 
 #### Scenario: The install prompt on GitButler
 - **WHEN** the install prompt asks for targets and `vcs: gitbutler` is set or chosen
