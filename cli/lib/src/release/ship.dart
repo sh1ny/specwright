@@ -32,7 +32,10 @@ Future<Map<String, Object?>> shipBatch(
   final destination = need('destination');
   final binding = need('binding');
   final login = git.runLogin;
-  if (parseSemver(version)?.join('.') != version || !gitOid.hasMatch(commit)) {
+  final semver = parseSemver(version);
+  if (semver == null ||
+      semver.join('.') != version ||
+      !gitOid.hasMatch(commit)) {
     throw ReleaseStop(
       'usage',
       'ship needs the version and full commit from prepare',
@@ -77,7 +80,7 @@ Future<Map<String, Object?>> shipBatch(
         'the release destination no longer matches $destination',
       );
     }
-    await releaseMainBranch(git, settings, main);
+    final baseBranch = await releaseMainBranch(git, settings, main);
     final tip = await git.text([
       'rev-parse',
       '--verify',
@@ -123,6 +126,25 @@ Future<Map<String, Object?>> shipBatch(
       throw ReleaseStop(
         'release_branch_not_ready',
         'check out a clean $branch before shipping',
+      );
+    }
+    final entries = settings.entries();
+    final candidate = await agree(CommitTree(git.root, commit), entries);
+    if (candidate.version != version) {
+      throw ReleaseStop(
+        'candidate_mismatch',
+        '$branch carries ${candidate.version}, not $version',
+      );
+    }
+    final observed = await git.proveMain(baseBranch);
+    final current = await agree(CommitTree(git.root, observed.commit), entries);
+    final mainVersion = parseSemver(current.version);
+    if (mainVersion == null || compareSemver(semver, mainVersion) <= 0) {
+      throw ReleaseStop(
+        'version_not_ahead_of_main',
+        '$branch carries $version but current $baseBranch carries '
+            '${current.version}; prepare a new batch above ${current.version}',
+        extra: {'main_version': current.version},
       );
     }
     if (settings.validate.isNotEmpty) {

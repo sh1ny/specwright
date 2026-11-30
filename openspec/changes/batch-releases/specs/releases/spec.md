@@ -16,7 +16,7 @@ With releases enabled, `release.mode` SHALL be `per-change` (the default) or `ba
 - **THEN** it stops with `bad_settings` naming the value and both valid modes before git calls or writes, and `sw release notes --proposal` remains independent of the setting
 
 ### Requirement: A batch is prepared on its own branch
-`sw release prepare --to V` SHALL preflight main and use the selected VCS to make one `chore(release): vV` commit on `release/vV`. Before reporting it, verify the captured parent, subject, exact paths and bytes, unchanged version-file modes and a regular `release-notes/vV.md` entry. Prepare SHALL NOT push, open or merge a PR, write to main or tag anything.
+`sw release prepare --to V` SHALL preflight main and use the selected VCS to make one `chore(release): vV` commit on `release/vV`. Before reporting it, verify that captured main is its only parent and check the subject, exact paths and bytes, unchanged version-file modes and a regular `release-notes/vV.md` entry. Prepare SHALL NOT push, open or merge a PR, write to main or tag anything.
 
 #### Scenario: Clean checkout at current main
 - **WHEN** the user asks to prepare a batch to 0.6.0 and all configured version files on the captured main agree at 0.5.1
@@ -40,7 +40,7 @@ With releases enabled, `release.mode` SHALL be `per-change` (the default) or `ba
 - **THEN** preparation reports the branch and the failed operation, does not report a ready candidate, and does not push, reset or delete any ref
 
 #### Scenario: Backend reports a commit on the wrong base
-- **WHEN** the selected VCS leaves a branch with a different parent, or the committed paths, versions or notes do not match the preparation
+- **WHEN** the selected VCS leaves a branch with a different or an extra parent, or the committed paths, versions or notes do not match the preparation
 - **THEN** prepare reports the mismatch and the branch without reporting a ready candidate, pushing, or undoing the commit
 
 #### Scenario: A commit hook edits a version file outside its capture
@@ -64,14 +64,14 @@ With releases enabled, `release.mode` SHALL be `per-change` (the default) or `ba
 - **THEN** prepare refuses rather than bump or commit on the wrong branch
 
 ### Requirement: The release skill ships only the prepared batch branch
-The release skill SHALL validate and push only the prepared commit to `release/vV`. For a PR retry, retain the branch, commit, repository, base and account. Report success only when the PR's observed head and base match. The skill SHALL NOT push main, merge, or publish. For local merges it SHALL report the branch and leave merging and any main push to the user.
+The release skill SHALL check the prepared version against freshly fetched main before validation or push. It SHALL push only the prepared commit to `release/vV`. For a PR retry, retain the branch, commit, repository, base and account. Report success only when the PR's observed head and base match. The skill SHALL NOT push main, merge, or publish. For local merges it SHALL report the branch and leave merging and any main push to the user.
 
 #### Scenario: Prepared batch is ready for review
 - **WHEN** the release branch still matches the prepared commit and validation succeeds for the selected GitHub destination
 - **THEN** the skill pushes only `release/vV` and opens or finds its release PR, without making an OpenSpec change or publishing a tag
 
 #### Scenario: Validation fails or the branch tip changed
-- **WHEN** validation fails or the checked tip no longer matches the prepared commit
+- **WHEN** freshly fetched main carries the prepared version or a newer one, validation fails, or the checked tip no longer matches the prepared commit
 - **THEN** no branch is pushed and no PR is created by that run
 
 #### Scenario: Branch moves after the push reads the expected tip
@@ -568,7 +568,7 @@ An invalid `## Release Notes` section or a proposal over 64 KiB SHALL yield a fa
 
 #### Scenario: A batch contains an invalid or oversized proposal
 - **WHEN** batch prepare reads an invalid section or finds an oversized proposal
-- **THEN** the committed notes include the change's fallback entry and prepare reports a warning; status and publish use the committed notes without looking up the archive again
+- **THEN** the committed notes include the fallback entry under `Changes:` even if no section is valid, and prepare reports a warning; status and publish use the committed notes without looking up the archive again
 
 ### Requirement: A cut-off tag push or release creation is decided by a read-back
 If tag push or `gh release create` is cut off, read back only from the agreed destination. Count a tag done when the remote holds the expected annotated object at the release commit. In batch mode use the verified pre-push object; per-change uses the local tag object. Count an existing release done. A missing write reports the limit; an unreadable or changed destination leaves state unknown. Uncertain tag evidence SHALL NOT create a GitHub release.

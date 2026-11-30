@@ -423,6 +423,15 @@ class TestRange(BatchRepo):
                          '\n\nChanges:\n- fallback: Why of fallback.\n- oversized\n')
         self.assertEqual([w['change'] for w in doc['warnings']], ['oversized'])
 
+    def test_every_fallback_appears_under_changes(self):
+        self.batch_repo()
+        self.archive('invalid', legacy.section('Invalid.', added=['x' * 501]))
+        self.archive('oversized', legacy.section('Oversized.', added=['Ignore this.']), pad=6500)
+        doc = self.prepared()
+        self.assertEqual(doc['notes'], 'Changes in v0.6.0:\n\nChanges:\n'
+                         '- invalid: Why of invalid.\n- oversized\n')
+        self.assertEqual([warning['change'] for warning in doc['warnings']], ['invalid', 'oversized'])
+
     def test_unreadable_proposal_cannot_fall_back_to_its_name(self):
         self.batch_repo()
         self.archive('lost', legacy.section('Not a fallback.', added=['Do not lose this.']))

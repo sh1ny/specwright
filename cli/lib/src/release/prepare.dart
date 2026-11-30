@@ -495,6 +495,7 @@ _prepareNotes(
     changes,
     sections: [for (final row in set.rows) sections[row.dir]?.section],
     summary: 'Changes in $tag:',
+    groupFallbacks: true,
   );
   return (
     body: '$notes\n',

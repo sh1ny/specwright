@@ -98,6 +98,23 @@ class TestHandoff(BatchRepo, legacy.GhFlow):
         self.assertFalse(any(call['argv'][:2] == ['pr', 'create'] for call in self.gh_calls()))
         self.assert_no_other_refs()
 
+    def test_fresh_main_version_blocks_handoff(self):
+        self.setup_batch()
+        self.pull()
+        fx.git(self.work, 'switch', 'main')
+        reached = fx.squash_merge(self.work, 'another-release', '0.6.0', 42)
+        fx.push(self.work)
+        fx.git(self.work, 'switch', self.branch)
+        for ref in ('refs/heads/main', 'refs/remotes/origin/main'):
+            fx.git(self.work, 'update-ref', ref, self.preflight_main)
+        code, doc, raw = self.ship()
+        self.assertNotEqual(code, 0, raw)
+        self.assertEqual(doc['error'], 'version_not_ahead_of_main', raw)
+        self.assertEqual(doc['main_version'], '0.6.0', raw)
+        self.assertEqual(fx.git(self.tmp / 'origin.git', 'rev-parse', 'main'), reached)
+        self.assertEqual(self.remote_tip(), '')
+        self.assertFalse(any(call['argv'][:2] == ['pr', 'create'] for call in self.gh_calls()))
+
     def test_remote_change_refuses(self):
         self.setup_batch()
         fx.git(self.work, 'remote', 'set-url', 'origin', 'https://github.com/acme/another.git')

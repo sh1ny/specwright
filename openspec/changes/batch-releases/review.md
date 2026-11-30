@@ -65,6 +65,6 @@ The owner accepted the changes in this round after the author applied them. No r
 
 ## Pre-ship owner decision
 
-**Choice (owner):** Fix F1–F6 and rerun full pre-ship review. For this PR, fix in-scope findings from pre-ship review, Codex or CI and rerun checks without asking each time. Ask before waiving any finding, changing the approved design or scope, or addressing a finding outside the trusted-publisher and honest-mistakes threat model.
+**Choice (owner):** The owner approved fixes for F1–F6 and another full pre-ship review. The approval covered later fixes and reruns for in-scope pre-ship, Codex and CI findings. Waivers, changes to the approved design or scope, and findings outside the trusted-publisher and honest-mistakes threat model remained owner decisions.
 
-**Rejected:** Waive the findings or broaden release publication checks. The version, tags and releases stay unchanged. Archive on the PR branch without merging.
+**Rejected:** The owner declined waivers and broader publication checks. The decision left versions, tags and releases unchanged and called for archiving on the PR branch without merging.

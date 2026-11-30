@@ -49,7 +49,7 @@
 | releases → A batch is prepared on its own branch | jj cannot advance the release bookmark | `evals/release/test_batch_release.py` | `TestBackends.test_jj_advance_failure` | green |
 | releases → A batch is prepared on its own branch | GitButler reports a different target or foreign assignment | `evals/release/test_batch_release.py` | `TestBackends.test_gitbutler_checks_target_and_assignment` | green |
 | releases → The release skill ships only the prepared batch branch | Prepared batch is ready for review | `evals/release/test_batch_handoff.py` | `TestHandoff.test_release_pr_has_pinned_head` | green |
-| releases → The release skill ships only the prepared batch branch | Validation fails or the branch tip changed | `evals/release/test_batch_handoff.py` | `TestHandoff.test_invalid_handoff_stops_before_push` | green |
+| releases → The release skill ships only the prepared batch branch | Validation fails or the branch tip changed | `evals/release/test_batch_handoff.py` | `TestHandoff.test_invalid_handoff_stops_before_push`, `TestHandoff.test_fresh_main_version_blocks_handoff` | green |
 | releases → The release skill ships only the prepared batch branch | Branch moves after the push reads the expected tip | `evals/release/test_batch_handoff.py` | `TestHandoff.test_push_uses_captured_commit` | green |
 | releases → The release skill ships only the prepared batch branch | Release remote changes | `evals/release/test_batch_handoff.py` | `TestHandoff.test_remote_change_refuses`, `TestHandoff.test_concurrent_remote_branch_is_not_advanced` | green |
 | releases → The release skill ships only the prepared batch branch | Pull request creation fails | `evals/release/test_batch_handoff.py` | `TestHandoff.test_create_retry_reuses_branch` | green |

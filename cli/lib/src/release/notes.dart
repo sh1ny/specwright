@@ -543,20 +543,26 @@ List<String> changeLines(List<ReleaseChange> changes) {
 
 /// The text for the tag annotation and the release body. [sections] is
 /// parallel to [changes]: a change's valid section or null. With no valid
-/// section the text is `Changes in <tag>:` and one line per change; else the
-/// [summary], the Added/Changed/Fixed/Removed groups (at most 150 items, then
-/// `…and <n> more items`) and `Changes:` for the changes without a section,
-/// one blank line between blocks.
+/// section, per-change notes keep the legacy list; batch notes still group
+/// fallbacks under `Changes:`. Otherwise write the [summary], the
+/// Added/Changed/Fixed/Removed groups (at most 150 items, then
+/// `…and <n> more items`) and `Changes:` for the changes without a section.
 String buildNotes(
   String tag,
   List<ReleaseChange> changes, {
   List<ParsedNotes?>? sections,
   String? summary,
+  bool groupFallbacks = false,
 }) {
   if (changes.isEmpty) return 'No change was archived in this release ($tag).';
   final secs = sections ?? List<ParsedNotes?>.filled(changes.length, null);
   if (secs.every((s) => s == null)) {
-    return ['Changes in $tag:', '', ...changeLines(changes)].join('\n');
+    return [
+      'Changes in $tag:',
+      '',
+      if (groupFallbacks) 'Changes:',
+      ...changeLines(changes),
+    ].join('\n');
   }
   final flat = [
     for (final h in noteHeadings)
