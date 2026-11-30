@@ -15,10 +15,15 @@ class TestHandoff(BatchRepo, legacy.GhFlow):
     branch = 'release/v0.6.0'
     ref = 'refs/heads/' + branch
 
-    def setup_batch(self, *, validate=None, github=True, finish='pr', backend='git'):
+    def setup_batch(self, *, validate=None, github=True, finish='pr', backend='git', fenced=False):
         self.batch_repo(remote=True, finish=finish)
         if github:
             self.connect()
+        if fenced:
+            settings = self.work / 'openspec/specwright.yaml'
+            text = settings.read_text(encoding='utf-8').replace('  fence: false\n', '  login: KintsugiBot\n')
+            fx.write(self.work, 'openspec/specwright.yaml', text)
+            self.state['tokens']['OtherBot'] = 'tok-other'
         extra = '' if validate is None else 'pr:\n  validate: ' + fx.yaml_quote(validate) + '\n'
         if backend != 'git':
             extra += f'vcs: {backend}\n'
@@ -64,11 +69,12 @@ sys.exit(subprocess.call([{real_git!r}, '-c', rule, *args]))
                                 encoding='utf-8', timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def ship(self, *, env=None):
+    def ship(self, *, env=None, login=None):
         handoff = self.candidate['handoff']
         return self.release('ship', '--version', '0.6.0', '--commit', self.candidate['commit'],
                             '--main', self.candidate['main'], '--destination', handoff['destination'],
-                            '--binding', handoff['binding'], env=env or self.backend_env)
+                            '--binding', handoff['binding'],
+                            *(['--login', login] if login else []), env=env or self.backend_env)
 
     def remote_tip(self):
         return fx.git(self.tmp / 'origin.git', 'show-ref', '--verify', '--hash', self.ref, check=False)
@@ -107,6 +113,35 @@ sys.exit(subprocess.call([{real_git!r}, '-c', rule, *args]))
     def test_gitbutler_handoff_creates_pr_for_exact_branch(self):
         self.setup_batch(backend='gitbutler')
         self.assert_created()
+
+    def test_other_applied_gitbutler_branch_cannot_make_validation_pass(self):
+        import butenv
+
+        self.setup_batch(backend='gitbutler', validate='git ls-files --error-unmatch validation-input.txt')
+        but = butenv.require_but()
+        self.run_backend(but, 'branch', 'new', 'feat/other')
+        fx.write(self.work, 'validation-input.txt', 'Only in the other branch.\n')
+        self.run_backend(but, 'commit', '-b', 'feat/other', '-m', 'Add input', '--json', 'validation-input.txt')
+        self.pull()
+        code, doc, raw = self.ship()
+        self.assertNotEqual(code, 0, raw)
+        self.assertEqual(doc['error'], 'release_validation_tree_mismatch', raw)
+        self.assertEqual(self.remote_tip(), '')
+        self.assert_no_other_refs()
+
+    def test_fenced_handoff_refuses_another_account(self):
+        self.setup_batch(fenced=True)
+        self.assertEqual(self.candidate['handoff']['run_login'], 'KintsugiBot')
+        self.pull()
+        code, doc, raw = self.ship(login='OtherBot')
+        self.assertNotEqual(code, 0, raw)
+        self.assertEqual(doc['error'], 'release_target_changed', raw)
+        self.assertEqual(self.remote_tip(), '')
+        code, doc, raw = self.ship(login='KintsugiBot')
+        self.assertEqual(code, 0, raw)
+        self.assertEqual(doc['pr']['head_sha'], self.candidate['commit'])
+        self.assertEqual(self.remote_tip(), self.candidate['commit'])
+        self.assert_no_other_refs()
 
     def test_jj_move_after_observing_bookmark_does_not_push_replacement(self):
         self.setup_batch(backend='jj')

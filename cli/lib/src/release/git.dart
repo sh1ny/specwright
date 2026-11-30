@@ -75,6 +75,9 @@ class ReleaseTarget {
     ),
   );
 
+  String handoffBinding(String? login) =>
+      sha256Hex(utf8.encode(jsonEncode([binding, login])));
+
   bool sameRepo(String a, String b) {
     final sa = parseRepo(a, host: host), sb = parseRepo(b, host: host);
     if (sa != null && sb != null) return sa.toLowerCase() == sb.toLowerCase();
@@ -260,6 +263,27 @@ class ReleaseGit {
     } on FenceStop catch (e) {
       throw ReleaseStop('fence_refused', e.message, code: e.code);
     }
+  }
+
+  /// The account that prepared a fenced batch. For an inherited fence,
+  /// resolve its token rather than asking which gh account is now active.
+  Future<String?> batchHandoffLogin() async {
+    if (!_fence) return null;
+    if (_inherited) {
+      final who = await gh(['api', 'user', '--jq', '.login']);
+      if (who.exitCode == 0) _authenticatedLogin = trimmed(who.stdout);
+    } else {
+      await _credentials();
+    }
+    final login = _authenticatedLogin;
+    if (login == null || login.isEmpty) {
+      throw ReleaseStop(
+        'fence_refused',
+        'cannot verify the account for the batch release handoff',
+        code: 3,
+      );
+    }
+    return login;
   }
 
   Future<void> verifyTarget() async {

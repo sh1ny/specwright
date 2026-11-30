@@ -73,11 +73,11 @@ Future<Map<String, Object?>> shipBatch(
     final target = await git.bindTarget();
     final slug = target?.slug;
     if (slug == null ||
-        target!.binding != binding ||
+        target!.handoffBinding(login) != binding ||
         '${git.host}/$slug'.toLowerCase() != destination.toLowerCase()) {
       throw ReleaseStop(
         'release_target_changed',
-        'the release destination no longer matches $destination',
+        'the release destination or account no longer matches the prepared handoff for $destination',
       );
     }
     final baseBranch = await releaseMainBranch(git, settings, main);
@@ -148,6 +148,17 @@ Future<Map<String, Object?>> shipBatch(
       );
     }
     if (settings.validate.isNotEmpty) {
+      if (state['backend'] == 'gitbutler') {
+        final workspaceTree = await git.text(['rev-parse', 'HEAD^{tree}']);
+        if (!gitOid.hasMatch(workspaceTree) ||
+            workspaceTree != await git.text(['rev-parse', '$commit^{tree}'])) {
+          throw ReleaseStop(
+            'release_validation_tree_mismatch',
+            'the workspace differs from $branch; unapply other branches '
+                'before running release validation',
+          );
+        }
+      }
       final validation = await launch(
         Platform.isWindows
             ? ['cmd.exe', '/d', '/c', settings.validate]

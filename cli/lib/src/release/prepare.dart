@@ -180,6 +180,19 @@ Future<Map<String, Object?>> prepareBatch(
       object: await _hash(git, plan[file.file]!, file.file),
     );
   }
+  final destination = await git.bindTarget();
+  final slug = destination?.slug;
+  final Map<String, String?>? handoff;
+  if (settings.finish == 'local' || slug == null) {
+    handoff = null;
+  } else {
+    final login = await git.batchHandoffLogin();
+    handoff = {
+      'destination': '${git.host}/$slug',
+      'binding': destination!.handoffBinding(login),
+      'run_login': login,
+    };
+  }
   var stage = 'creating the branch';
   try {
     await vcs('branch-create', requested: branch);
@@ -196,7 +209,7 @@ Future<Map<String, Object?>> prepareBatch(
     }
     await _checkNotesPath(git, path);
     stage = 'writing the version files and notes';
-    writePlan(git.root, plan, version);
+    writePlan(git.root, plan, version, batch: true);
     final notes = File(p.join(git.root, path));
     await notes.parent.create(recursive: true);
     await notes.create(exclusive: true);
@@ -265,8 +278,6 @@ Future<Map<String, Object?>> prepareBatch(
         'release commit reads ${agreed.version}, not $version',
       );
     }
-    final destination = await git.bindTarget();
-    final slug = destination?.slug;
     return {
       'ok': true,
       'branch': branch,
@@ -274,15 +285,7 @@ Future<Map<String, Object?>> prepareBatch(
       'version': version,
       'tag': tag,
       'main': main.branch,
-      'handoff': settings.finish == 'local' || slug == null
-          ? null
-          : {
-              'destination': '${git.host}/$slug',
-              'binding': destination!.binding,
-              'run_login': settings.connection.fence
-                  ? git.runLogin ?? main.runLogin
-                  : null,
-            },
+      'handoff': handoff,
       'prepared_main': main.commit,
       'files': files,
       'notes_path': path,
