@@ -1180,7 +1180,7 @@ class _ReviewOperations {
     var total = 0;
     final capture = await git.run(
       dir,
-      ['diff', '--no-color', '$ref...$tip'],
+      ['diff', '--no-color', '--no-ext-diff', '$ref...$tip'],
       stdoutSink: (chunk) async {
         final before = total;
         total += chunk.length;
@@ -1205,7 +1205,12 @@ class _ReviewOperations {
   }
 
   Future<List<String>> _changedFiles(String dir, String ref, String tip) async {
-    final result = await git.run(dir, ['diff', '--name-only', '$ref...$tip']);
+    final result = await git.run(dir, [
+      'diff',
+      '--name-only',
+      '--no-ext-diff',
+      '$ref...$tip',
+    ]);
     if (result.exitCode != 0) return const [];
     return _universalLines(_decodeText(result.stdout))
         .where((line) => line.trim().isNotEmpty)
