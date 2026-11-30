@@ -12,13 +12,13 @@
 | Each published release carries checked binaries | Publication event and live tag disagree | `evals/cli/test_workflows.py` | `test_resolve_refuses_tag_moved_since_publication` | green |
 | Each published release carries checked binaries | Run is retried | `evals/cli/test_workflows.py` | `test_attach_rejects_moved_or_deleted_tag`; `test_retry_cannot_select_stale_artifact` | green |
 | Each published release carries checked binaries | Full rerun rebuilds the same source differently | `evals/cli/test_workflows.py` | `test_retry_cannot_select_stale_artifact` | green |
-| Each published release carries checked binaries | Manual run targets a release made with an older helper | `evals/cli/test_attach_release.py` | `test_workflow_uses_current_helper_for_old_tag` | red |
+| Each published release carries checked binaries | Manual run targets a release made with an older helper | `evals/cli/test_attach_release.py` | `test_workflow_uses_current_helper_for_old_tag` | green |
 | SHA256SUMS is uploaded last and seals the release | Re-run after a failed upload | `evals/cli/test_attach_release.py` | `test_partial_unsealed_release_is_replaced_then_sealed` | green |
-| SHA256SUMS is uploaded last and seals the release | Overlapping runs for one tag | `evals/cli/test_workflows.py`; `evals/cli/test_attach_release.py` | `test_release_concurrency_queues_per_tag`; `test_sealed_complete_release_changes_nothing` | red |
+| SHA256SUMS is uploaded last and seals the release | Overlapping runs for one tag | `evals/cli/test_workflows.py`; `evals/cli/test_attach_release.py` | `test_release_concurrency_queues_per_tag`; `test_sealed_complete_release_changes_nothing` | green |
 | SHA256SUMS is uploaded last and seals the release | A binary changed before the seal | `evals/cli/test_attach_release.py` | `test_readback_mismatch_writes_no_seal` | green |
-| SHA256SUMS is uploaded last and seals the release | Sealed release run again | `evals/cli/test_attach_release.py` | `test_sealed_complete_release_changes_nothing` | red |
+| SHA256SUMS is uploaded last and seals the release | Sealed release run again | `evals/cli/test_attach_release.py` | `test_sealed_complete_release_changes_nothing` | green |
 | SHA256SUMS is uploaded last and seals the release | Sealed release missing a binary | `evals/cli/test_attach_release.py` | `test_sealed_release_missing_binary_fails` | green |
-| SHA256SUMS is uploaded last and seals the release | Sealed release has a bad manifest | `evals/cli/test_attach_release.py` | `test_sealed_release_refuses_invalid_manifest`; `test_sealed_release_refuses_failed_download` | red |
+| SHA256SUMS is uploaded last and seals the release | Sealed release has a bad manifest | `evals/cli/test_attach_release.py` | `test_sealed_release_refuses_invalid_manifest`; `test_sealed_release_refuses_failed_download` | green |
 | SHA256SUMS is uploaded last and seals the release | No release for the tag | `evals/cli/test_attach_release.py` | `test_tag_without_release_fails` | green |
 | Release workflow actions are pinned to commits | A workflow uses a mutable external action ref | `evals/cli/test_workflows.py` | `test_release_actions_are_pinned` | green |
 | Batch publish verifies an existing GitHub release | Published release matches the approved notes | `evals/release/test_batch_publish.py` | `test_resume_accepts_matching_published_release` | green |
@@ -38,8 +38,8 @@
 
 ## 3. Verify an existing checksum seal
 
-- [ ] 3.1 Add the sealed release evals for exact names and remote digests, both notice formats, unreadable assets and an older tag using the workflow's helper. Run `python -m unittest evals/cli/test_attach_release.py` before changing the helper and confirm it accepts an invalid seal.
-- [ ] 3.2 Validate the manifest against the actual published bytes without writing to a sealed release. Verify C3 in the `native-cli` delta. Rerun the attachment module and `python -m unittest evals/cli/test_verify_artifact.py` for the carried version and interface scenarios.
+- [x] 3.1 Add the sealed release evals for exact names and remote digests, both notice formats, unreadable assets and an older tag using the workflow's helper. Run `python -m unittest evals/cli/test_attach_release.py` before changing the helper and confirm it accepts an invalid seal.
+- [x] 3.2 Validate the manifest against the actual published bytes without writing to a sealed release. Verify C3 in the `native-cli` delta. Rerun the attachment module and `python -m unittest evals/cli/test_verify_artifact.py` for the carried version and interface scenarios.
 
 ## Workflow follow-up
 
