@@ -423,6 +423,23 @@ class TestRange(BatchRepo):
                          '\n\nChanges:\n- fallback: Why of fallback.\n- oversized\n')
         self.assertEqual([w['change'] for w in doc['warnings']], ['oversized'])
 
+    def test_unreadable_proposal_cannot_fall_back_to_its_name(self):
+        self.batch_repo()
+        self.archive('lost', legacy.section('Not a fallback.', added=['Do not lose this.']))
+        path = f'openspec/changes/archive/{fx.DATE}-lost/proposal.md'
+        self.remove_blob(self.work, path)
+        code, doc, raw = self.prepare()
+        self.assertNotEqual(code, 0, raw)
+        self.assertIn(path, doc['message'], raw)
+        self.no_branch()
+
+    @staticmethod
+    def remove_blob(repo, path):
+        oid = fx.git(repo, 'rev-parse', f'HEAD:{path}')
+        loose = repo / '.git/objects' / oid[:2] / oid[2:]
+        loose.chmod(0o600)
+        loose.unlink()
+
     def test_store_range(self):
         self.batch_repo(finish='local')
         store = fx.make_store(self.tmp, [('add-x', 'Merged code.', False),
@@ -436,6 +453,17 @@ class TestRange(BatchRepo):
         self.assertNotIn('Planning only.', doc['notes'])
         self.assertNotIn('Not on main.', doc['notes'])
         self.assertEqual(fx.snapshot(store), store_before)
+
+    def test_unreadable_store_marker_cannot_admit_planning_only_change(self):
+        self.batch_repo(finish='local')
+        store = fx.make_store(self.tmp, [('plans', 'Planning only.', True)])
+        fx.commit(self.work, 'merge: plans', allow_empty=True)
+        path = f'openspec/changes/archive/{fx.DATE}-plans/specwright-change.yaml'
+        self.remove_blob(store, path)
+        code, doc, raw = self.prepare('0.6.0', '--store', str(store))
+        self.assertNotEqual(code, 0, raw)
+        self.assertIn(path, doc['message'], raw)
+        self.no_branch()
 
     def test_late_store_archive_excluded(self):
         self.batch_repo(finish='local')

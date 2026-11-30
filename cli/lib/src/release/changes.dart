@@ -345,7 +345,7 @@ Future<ChangeSet> storeChanges(
       '$commit:$prefix/changes/archive/$d/specwright-change.yaml',
   ];
   final planningOnly = batch
-      ? await archiveMarkerMatches(sg, markerSpecs, _planningOnly)
+      ? await archiveMarkerMatches(sg, commit, markerSpecs, _planningOnly)
       : (await catBlobs(
           top,
           markerSpecs,

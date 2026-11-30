@@ -294,7 +294,7 @@ In per-change mode publish SHALL stop before any write when V's release commit i
 - **THEN** bump and publish exit non-zero naming both settings, and no file or tag is written
 
 ### Requirement: Notes list the changes merged since the previous release
-In per-change mode, notes for V SHALL list changes merged after the previous release commit through V: use valid `## Release Notes` items, otherwise the change name, archived proposal's first Why sentence and any PR number in main's commit subject. Use the release commit of the highest lower version tagged locally or on the selected code remote, otherwise the first-parent commit where the primary file took the value before V.
+In per-change mode, notes for V SHALL list changes merged after the previous release commit through V: use valid `## Release Notes` items, otherwise the change name, archived proposal's first Why sentence and any PR number in main's commit subject. With repo-local planning, read the archived proposals from V's release commit, not a later main tip. Archives that arrive after that commit do not contribute to V's notes. Use the release commit of the highest lower version tagged locally or on the selected code remote, otherwise the first-parent commit where the primary file took the value before V.
 
 #### Scenario: One change in the range
 - **WHEN** publish runs for 0.4.2 and only `2026-10-15-pin-openspec-version` was archived between the 0.4.1 and 0.4.2 release commits, and its proposal has no `## Release Notes` section

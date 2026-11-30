@@ -63,3 +63,7 @@ Projects can collect several changes into one release and choose when to publish
 
 - Opt into batch releases to collect archived change notes and bump version files on a dedicated branch. Publish after merging that branch through a PR or locally, without backfilling earlier untagged bumps (#255).
 - Finish, PR watch and roadmap close no longer offer to publish in batch mode.
+
+### Changed
+
+- Install prompt edits no longer require a release. Keep the prompt compatible with the latest published version of Specwright.

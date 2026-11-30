@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'batch_notes.dart' show batchTreeEntries;
+import 'batch_notes.dart' show batchTreeEntries, gitOid;
 import 'git.dart';
 import 'glob.dart';
 import 'settings.dart';
@@ -29,14 +29,15 @@ Iterable<String> _captures(VersionEntry entry, Uint8List raw) => [
 /// of every file the entry names); null when it reads none or several. One
 /// `git log` and one `cat-file --batch`; for a glob the log's first-parent
 /// name-status tracks which matching files exist at each commit.
-/// Strict reads fail if a known file's blob cannot be read; a deleted file
-/// still supplies no version.
+/// Strict reads require complete first-parent history and fail if a known
+/// file's blob cannot be read; a deleted file still supplies no version.
 Future<List<(String, String?)>> primaryHistory(
   ReleaseGit git,
   List<VersionEntry> entries,
   String ref, {
   bool strict = false,
 }) async {
+  if (strict) await _requireCompleteHistory(git, ref);
   final entry = entries.first;
   final spec = _pathspec(entry.path);
   Never unreadable(String sha, String path) => throw ReleaseStop(
@@ -135,6 +136,29 @@ Future<List<(String, String?)>> primaryHistory(
     for (var i = 0; i < shas.length; i++)
       (shas[i], _single({for (final b in blobs[i]) ..._captures(entry, b)})),
   ];
+}
+
+Future<void> _requireCompleteHistory(ReleaseGit git, String ref) async {
+  final shallow = await git.text(['rev-parse', '--is-shallow-repository']);
+  if (shallow == 'false') return;
+  final root = await git.text([
+    'rev-list',
+    '--first-parent',
+    '--max-parents=0',
+    ref,
+  ]);
+  final record = gitOid.hasMatch(root)
+      ? await git.run(['cat-file', 'commit', root])
+      : null;
+  if (shallow != 'true' ||
+      record == null ||
+      record.exitCode != 0 ||
+      lossy(record.stdout).split('\n\n').first.contains('\nparent ')) {
+    throw ReleaseStop(
+      'incomplete_batch_history',
+      'cannot prove the first-parent history of $ref; fetch complete main history',
+    );
+  }
 }
 
 String? _single(Set<String> values) => values.length == 1 ? values.first : null;

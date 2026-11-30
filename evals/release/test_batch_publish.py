@@ -78,6 +78,24 @@ class TestPublishBatch(BatchRepo, legacy.GhFlow):
         self.assertStops(self.publish(), 'must be on main')
         self.assertEqual(fx.git(self.work, 'tag', '-l'), '')
 
+    def test_shallow_tip_cannot_pass_as_release_commit(self):
+        self.candidate(github=False)
+        later = self.archive('later')
+        fx.push(self.work)
+        origin = self.tmp / 'origin.git'
+        clone = self.tmp / 'shallow'
+        fx.git(self.tmp, 'clone', '--depth=1', origin.as_uri(), str(clone))
+        fx.stamp_version(clone)
+        self.work = clone
+        self.assertEqual(self.sha(), later)
+        for command in ('status', 'publish'):
+            with self.subTest(command=command):
+                code, doc, raw = self.release(command, '--version', self.VERSION, env=self.env())
+                self.assertNotEqual(code, 0, raw)
+                self.assertEqual(doc['error'], 'incomplete_batch_history', raw)
+        self.assertEqual(fx.git(clone, 'tag', '-l'), '')
+        self.assertEqual(fx.git(origin, 'tag', '-l'), '')
+
     def test_direct_local_candidate(self):
         commit = self.candidate(github=False, merge_method='rebase')
         self.assertEqual(self.published()['release_commit'], commit)

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'batch_notes.dart' show batchTreeEntries;
 import 'git.dart';
 import 'stop.dart';
 import 'versions.dart' show catBlobs;
@@ -312,8 +313,13 @@ ArchiveSection? summaryChoice(List<ArchiveSection> rows) {
 }
 
 /// The byte size of each `<commit>:<path>` spec through one `git cat-file
-/// --batch-check`, null for a missing object.
-Future<List<int?>> _blobSizes(ReleaseGit git, List<String> specs) async {
+/// --batch-check`. With [pinned], only a successful tree read can establish
+/// that a path without a readable blob is absent.
+Future<List<int?>> _blobSizes(
+  ReleaseGit git,
+  List<String> specs, {
+  String? pinned,
+}) async {
   if (specs.isEmpty) return [];
   final r = await git.run([
     'cat-file',
@@ -330,23 +336,65 @@ Future<List<int?>> _blobSizes(ReleaseGit git, List<String> specs) async {
   for (final line in lossy(r.stdout).split('\n').take(specs.length)) {
     final head = line.split(' ');
     out.add(
-      head.last == 'missing' || head.length < 3 ? null : int.parse(head[2]),
+      head.last == 'missing' ||
+              head.length < 3 ||
+              (pinned != null && head[1] != 'blob')
+          ? null
+          : int.parse(head[2]),
     );
+  }
+  if (pinned != null) {
+    if (out.length != specs.length) {
+      throw ReleaseStop(
+        'git_failed',
+        'incomplete archive object inventory at $pinned',
+        code: 3,
+      );
+    }
+    final paths = <String>[];
+    var pathUnits = 0;
+    Future<void> confirmAbsent() async {
+      final entries = await batchTreeEntries(git, pinned, paths);
+      if (entries.isNotEmpty) {
+        _unreadableArchive('$pinned:${entries.keys.first}');
+      }
+      paths.clear();
+      pathUnits = 0;
+    }
+
+    for (var i = 0; i < specs.length; i++) {
+      if (out[i] != null) continue;
+      final path = specs[i].substring(pinned.length + 1);
+      // Bound argv on Windows even with many absent optional store markers.
+      if (paths.isNotEmpty && pathUnits + path.length + 16 > 4000) {
+        await confirmAbsent();
+      }
+      paths.add(path);
+      pathUnits += path.length + 16;
+    }
+    if (paths.isNotEmpty) await confirmAbsent();
   }
   return out;
 }
+
+Never _unreadableArchive(String spec) => throw ReleaseStop(
+  'incomplete_archive',
+  'cannot read archive object $spec',
+  code: 3,
+);
 
 /// Store metadata is optional, but an oversized marker cannot prove whether
 /// a change included code. Read bounded chunks without retaining the blobs.
 Future<List<bool>> archiveMarkerMatches(
   ReleaseGit git,
+  String commit,
   List<String> specs,
   RegExp marker,
 ) async {
   final matches = <bool>[];
   for (var i = 0; i < specs.length; i += 128) {
     final chunk = specs.sublist(i, min(i + 128, specs.length));
-    final sizes = await _blobSizes(git, chunk);
+    final sizes = await _blobSizes(git, chunk, pinned: commit);
     for (var j = 0; j < chunk.length; j++) {
       if ((sizes[j] ?? 0) > maxProposal) {
         throw ReleaseStop(
@@ -355,12 +403,17 @@ Future<List<bool>> archiveMarkerMatches(
         );
       }
     }
-    matches.addAll(
-      (await catBlobs(
-        git.root,
-        chunk,
-      )).map((b) => b != null && marker.hasMatch(lossy(b))),
-    );
+    final blobs = await catBlobs(git.root, [
+      for (var j = 0; j < chunk.length; j++)
+        if (sizes[j] != null) chunk[j],
+    ]);
+    var next = 0;
+    for (var j = 0; j < chunk.length; j++) {
+      final size = sizes[j];
+      final blob = size == null ? null : blobs[next++];
+      if (size != null && blob?.length != size) _unreadableArchive(chunk[j]);
+      matches.add(blob != null && marker.hasMatch(lossy(blob)));
+    }
   }
   return matches;
 }
@@ -390,12 +443,21 @@ Future<Map<String, ArchiveSection>> readSections(
       for (final f in ['proposal.md', if (version != null) 'tasks.md'])
         '$base$d/$f',
   ];
-  final sizes = await _blobSizes(git, specs);
+  final sizes = await _blobSizes(
+    git,
+    specs,
+    pinned: version == null ? commit : null,
+  );
   final want = [
     for (var i = 0; i < specs.length; i++)
       if (sizes[i] != null && sizes[i]! <= maxProposal) specs[i],
   ];
   final got = await catBlobs(git.root, want);
+  if (version == null) {
+    for (var i = 0; i < want.length; i++) {
+      if (got[i] == null) _unreadableArchive(want[i]);
+    }
+  }
   final blobs = {for (var i = 0; i < want.length; i++) want[i]: got[i]};
   final bump = version == null
       ? null

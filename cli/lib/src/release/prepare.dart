@@ -398,27 +398,6 @@ _previousBatch(
       await _refObject(git, 'refs/tags/$targetTag') != null) {
     throw ReleaseStop('tag_exists', 'tag $targetTag already exists');
   }
-  final shallow = await git.text(['rev-parse', '--is-shallow-repository']);
-  if (shallow != 'false') {
-    final root = await git.text([
-      'rev-list',
-      '--first-parent',
-      '--max-parents=0',
-      head,
-    ]);
-    final record = gitOid.hasMatch(root)
-        ? await git.run(['cat-file', 'commit', root])
-        : null;
-    if (shallow != 'true' ||
-        record == null ||
-        record.exitCode != 0 ||
-        lossy(record.stdout).split('\n\n').first.contains('\nparent ')) {
-      throw ReleaseStop(
-        'incomplete_batch_history',
-        'cannot prove the first-parent history of $head; fetch complete main history',
-      );
-    }
-  }
   final releases = Releases(
     await primaryHistory(git, entries, head, strict: true),
   );
