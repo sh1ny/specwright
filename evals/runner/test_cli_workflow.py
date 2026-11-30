@@ -62,10 +62,10 @@ class TestCliWorkflow(unittest.TestCase):
         self.assertLess(build.index("mise run deps"), build.index("mise run analyze"))
         self.assertLess(build.index("mise run analyze"), build.index("mise run build"))
         self.assertIn("sha256", build)
-        self.assertRegex(build, r"actions/upload-artifact@v\d+")
+        self.assertIn("uses: actions/upload-artifact@", build)
 
         verify = job_block("verify")
-        self.assertRegex(verify, r"actions/download-artifact@v\d+")
+        self.assertIn("uses: actions/download-artifact@", verify)
         self.assertIn("cli/tool/verify_artifact.py", verify)
         self.assertNotIn("continue-on-error", verify)
         self.assertNotIn("continue-on-error", build)

@@ -1,13 +1,11 @@
 ## MODIFIED Requirements
 
 ### Requirement: Each published release carries checked binaries
-When a GitHub release of this repository is published, a release workflow SHALL resolve its tag to one source commit and require it to match the publication event's commit. A manual run resolves the tag specified by the publisher. Build and verification for all five targets SHALL use that source commit and select artifacts scoped to it. Verification SHALL check the checksum, `version` against `VERSION`, `interface` against the skills' interface, and the documented macOS quarantine step on both macOS targets, as the pull-request jobs do. Attachment SHALL read `VERSION` and select artifacts for that same source commit, run the helper from the workflow revision, and attach the five binaries and `SHA256SUMS` only after all checks pass and a fresh lookup confirms the tag still resolves to that commit.
-
-Each source/target artifact's name SHALL be immutable within the workflow run. Attachment SHALL use exactly the artifact instances that passed verification. An attachment-only retry reuses the verified instances; a partial retry may reuse successful jobs and their unchanged artifacts. A full rerun SHALL verify its artifacts again before attachment. If a rebuild collides with a retained name at the same SHA, it SHALL fail instead of replacing it; a fresh dispatch can rebuild and verify under a new run.
+Release jobs SHALL use one SHA: the resolved tag, matching the event commit on publication. Build and verify all five `sw` targets with the PR checks. Attachment SHALL use that SHA's `VERSION` and verified artifacts, run the helper from the workflow revision, and recheck the tag before uploading binaries and `SHA256SUMS`. Artifact names SHALL bind SHA and target and stay immutable within a run. Retried builds that collide with retained names SHALL fail instead of replacing them.
 
 #### Scenario: Release published
 - **WHEN** `v0.24.0` is published as a GitHub release
-- **THEN** the release lists `sw-linux-x64`, `sw-linux-arm64`, `sw-windows-x64.exe`, `sw-macos-arm64`, `sw-macos-x64` and `SHA256SUMS`, and each binary reports `"version": "0.24.0"`
+- **THEN** every target passes checksum, version and skill interface checks, both macOS targets pass the quarantine check, and the release lists `sw-linux-x64`, `sw-linux-arm64`, `sw-windows-x64.exe`, `sw-macos-arm64`, `sw-macos-x64` and `SHA256SUMS`. Each binary reports `"version": "0.24.0"`.
 
 #### Scenario: One target fails its check
 - **WHEN** the macos-x64 binary fails its download-and-run check
@@ -31,18 +29,18 @@ Each source/target artifact's name SHALL be immutable within the workflow run. A
 
 #### Scenario: Run is retried
 - **WHEN** attachment is retried after the tag moves, or a full manual rerun resolves the tag to a new commit
-- **THEN** attachment-only retry refuses the moved tag, and the full rerun cannot select artifacts from the previous commit
+- **THEN** attachment-only retry can reuse verified artifacts only while the live tag matches. Partial retry can reuse unchanged artifacts from successful jobs. A full rerun verifies its artifacts again and cannot select artifacts from the previous commit.
 
 #### Scenario: Full rerun rebuilds the same source differently
 - **WHEN** a full rerun produces different bytes for the same SHA and target while the earlier verified artifact remains
-- **THEN** it cannot replace the retained artifact or attach the unverified rebuild
+- **THEN** it fails without replacing the retained artifact or attaching the unverified rebuild. A fresh manual dispatch can build and verify under a new run.
 
 #### Scenario: Manual run targets a release made with an older helper
 - **WHEN** the workflow is run by hand for an older tag that has all required assets but a bad `SHA256SUMS`
 - **THEN** it reports the checksum seal failure using the workflow's current helper and does not upload anything
 
 ### Requirement: SHA256SUMS is uploaded last and seals the release
-The workflow SHALL upload `SHA256SUMS` only after every asset required for that release (the five binaries and, from 0.30.0, the notice) is attached and each, read back from the release, has the hash it lists. Once a release has `SHA256SUMS`, no run SHALL replace or add any of its assets. Before reporting a sealed release complete, a run SHALL read the manifest from GitHub and verify that it lists each required asset exactly once, names no other assets, and gives the SHA-256 digest of the actual published bytes for each. Runs for one tag, from either trigger, SHALL never overlap. The workflow SHALL also run by hand for a named tag, and SHALL fail when the tag has no release.
+Upload `SHA256SUMS` last, after each required asset is attached and read back with the expected SHA-256. A sealed release SHALL never gain or replace assets. To report it complete, read back its manifest and verify the exact required names and each digest against the published bytes, not the rebuild. Runs for one tag SHALL not overlap; a manual run SHALL use the requested tag and fail if it has no release.
 
 #### Scenario: Re-run after a failed upload
 - **WHEN** a release has `sw-linux-x64` and `sw-linux-arm64` but no `SHA256SUMS`, and the workflow is run by hand for that tag
