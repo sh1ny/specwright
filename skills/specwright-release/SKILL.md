@@ -43,7 +43,7 @@ Batch mode only. Keep `release.enabled: true` and set `release.mode: batch` in `
 1. Start in a clean, full checkout at current main, with no assume-unchanged or skip-worktree flags. Resolve the OpenSpec root as `specwright-branch` does. For repo-local planning outside `openspec/`, pass `--prefix <repo-relative OpenSpec path>`. For a separate store, pass `--store <store toplevel>` and add `--store-prefix <path>` if its OpenSpec directory is not `openspec/`.
    - In a remote-backed store, refresh the branch that `prepare` will read. Use `planning_store.remote` (default `origin`). For a fenced GitHub fetch, use `planning_store.login` if set, otherwise the bound run login. In ambient mode, use Git's credentials and pass no `--login`.
      - Git store: run `<sw> --project <code toplevel> vcs fetch-main --role store --code <code toplevel> --repo <store toplevel> --main <store main> --no-tags`. For a fenced fetch, add `--login <store login>` with the account selected above.
-     - Colocated jj store: `sw vcs fetch-main` returns a commit SHA without refreshing the tracking ref. From inside the store, fetch the branch directly into that ref:
+     - Colocated jj store: `<sw> vcs fetch-main` returns a commit SHA without refreshing the tracking ref. From inside the store, fetch the branch directly into that ref:
 
        ```sh
        git fetch --no-tags --refmap= -- "$store_remote" "+refs/heads/$store_main:refs/remotes/$store_remote/$store_main"
