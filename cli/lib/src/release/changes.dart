@@ -172,6 +172,8 @@ Future<Map<String, RangeCommit>> archiveAdders(
 ) async {
   final spec = prev != null ? '$prev..$rel' : rel;
   final r = await git.run([
+    '-c',
+    'log.diffMerges=first-parent',
     'log',
     '--no-show-signature',
     '--first-parent',

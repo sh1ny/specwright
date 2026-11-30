@@ -442,6 +442,20 @@ class TestRange(BatchRepo):
         self.assertIn('#41', notes)
         self.assertIn('#42', notes)
 
+    def test_merge_archive_keeps_order_and_pr_when_merge_diffs_are_off(self):
+        self.batch_repo()
+        fx.git(self.work, 'config', 'log.diffMerges', 'off')
+        fx.git(self.work, 'switch', '-c', 'feat/archiving')
+        self.archive('z-merged')
+        fx.git(self.work, 'switch', 'main')
+        fx.git(self.work, 'merge', '--no-ff', '-m', 'Merge archive (#51)', 'feat/archiving')
+        fx.commit(self.work, 'Archive later (#52)', fx.archive_files('a-later'))
+        notes = self.prepared()['notes']
+        self.assertLess(notes.index('- z-merged'), notes.index('- a-later'), notes)
+        merged_line = next(line for line in notes.splitlines() if line.startswith('- z-merged'))
+        self.assertIn('#51', merged_line)
+        self.assertNotIn('#52', merged_line)
+
     def test_first_batch(self):
         self.batch_repo()
         self.archive('before-bump')

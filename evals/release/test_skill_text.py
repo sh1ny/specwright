@@ -310,7 +310,9 @@ class TestCloseText(unittest.TestCase):
         s = self.step
         self.assertRegex(s, r"(?i)only with `release\.enabled` true|`release\.enabled` (is )?(true|set)")
         self.assertRegex(s, r"(?is)(otherwise|disabled|false|off)[^.]*(no|not)[^.]*(version|release)|lists? no versions")
-        self.assertIn("With `release.mode: batch`, skip this entire step in every decision mode", s)
+        self.assertIn(
+            "With `release.mode: batch`, skip this entire step in every decision mode, "
+            "including any offer or pending row.", s)
 
 
 class TestSchemaText(unittest.TestCase):
