@@ -7,11 +7,11 @@ Cuts a project's releases from its merged work: one version across the configure
 ## Requirements
 
 ### Requirement: Releases are opt-in
-`specwright-release` SHALL act only when `release.enabled` is true in `openspec/specwright.yaml`. With the key false or missing, bump and publish SHALL refuse before any write and name the setting, and no other skill SHALL offer a release.
+`specwright-release` SHALL act only when `release.enabled` is true in `openspec/specwright.yaml`. With the key false or missing, bump, prepare and publish SHALL refuse before any write and name the setting, and no other skill SHALL offer a release.
 
 #### Scenario: Enabled project
-- **WHEN** `release.enabled` is true and the user asks for a release of 0.5.0
-- **THEN** publish runs for 0.5.0
+- **WHEN** `release.enabled` is true, a release of 0.5.0 is on main, and the user asks to publish it in its configured mode
+- **THEN** the version has an annotated tag at its release commit and an optional GitHub release with the tag's notes
 
 #### Scenario: Missing release block
 - **WHEN** `specwright.yaml` has no `release:` block and the user runs publish
@@ -59,10 +59,10 @@ A version file match that is a symlink, or is reached through one, inside the re
 - **THEN** the check exits non-zero naming the entry
 
 ### Requirement: Bump writes one commit across the version files
-Bump SHALL take a target version greater than the current one under semver ordering, rewrite only the captured version in every version file, and change no file when any file fails the agreement check. A write error part-way SHALL be reported, and rerunning the same bump SHALL complete it. The orchestrator SHALL commit exactly those files as one tracked task commit on the change branch, before the pre-ship review.
+In per-change mode, bump SHALL require a greater semver target, rewrite only the captured version and leave all files untouched if the agreement check fails. Report a partial write and finish it on retry with the same target. The orchestrator SHALL commit only those files as one tracked task on the change branch before pre-ship review. In batch mode, standalone bump SHALL refuse before writing and direct the user to `prepare`.
 
 #### Scenario: Minor bump
-- **WHEN** the files agree on `0.4.2` and bump runs with `0.5.0`
+- **WHEN** the files agree on `0.4.2` and per-change bump runs with `0.5.0`
 - **THEN** every version file carries `0.5.0`, no other line of those files changed, and one task commit holds exactly those files
 
 #### Scenario: Target not greater
@@ -76,6 +76,10 @@ Bump SHALL take a target version greater than the current one under semver order
 #### Scenario: Malformed target
 - **WHEN** bump runs with `v0.5` or `0.5.0-beta`
 - **THEN** bump exits non-zero saying the target must be `MAJOR.MINOR.PATCH`, and no file is changed
+
+#### Scenario: Standalone bump in batch mode
+- **WHEN** `release.mode: batch` and the user runs `sw release bump --to 0.6.0`
+- **THEN** the command directs the user to `sw release prepare` without editing any version file
 
 ### Requirement: The release commit is found on main
 Publish SHALL release V at the first commit in main's first-parent history whose primary file reads V. GitHub publish SHALL bind the commit from its own fetch to the selected tag and release destination and a successful checkout-local fetch receipt. Non-GitHub publish SHALL use local main. Missing history, missing or inconsistent proof or a changed destination SHALL stop before creating, fetching or pushing a release tag or creating a release.
@@ -109,18 +113,18 @@ Publish SHALL release V at the first commit in main's first-parent history whose
 - **THEN** it stops without issuing a proof, recording a successful receipt or publishing
 
 ### Requirement: Rebase-merged releases are refused
-Publish SHALL stop before any write, naming the commit, when V's release commit is neither a merge commit nor a commit whose subject ends in `(#<n>)` (a rebase-merged or directly pushed bump). Bump and publish SHALL refuse `release.enabled` together with `pr.merge_method: rebase`.
+In per-change mode publish SHALL stop before any write when V's release commit is neither a merge commit nor a commit whose subject ends in `(#<n>)`. Per-change bump and publish SHALL refuse `release.enabled` with `pr.merge_method: rebase`. Batch publish SHALL use the version commit on main without applying the per-change commit-shape check.
 
 #### Scenario: Rebase-merged bump
-- **WHEN** the first main commit reading 0.6.0 is a replayed `feat(x): task 6.1 bump to 0.6.0` commit with one parent
+- **WHEN** per-change publish finds that the first main commit reading 0.6.0 is a replayed `feat(x): task 6.1 bump to 0.6.0` commit with one parent
 - **THEN** publish exits non-zero naming that commit and saying the release commit must be a merge or squash commit, and no tag is created
 
 #### Scenario: Rebase merge method configured
-- **WHEN** `release.enabled` is true and `pr.merge_method` is `rebase`
+- **WHEN** `release.enabled` is true in per-change mode and `pr.merge_method` is `rebase`
 - **THEN** bump and publish exit non-zero naming both settings, and no file or tag is written
 
 ### Requirement: Notes list the changes merged since the previous release
-Notes for V SHALL list changes merged after the previous release commit through V: use valid `## Release Notes` items, otherwise the change name, archived proposal's first Why sentence and any PR number in main's commit subject. Use the release commit of the highest lower version tagged locally or on the selected code remote, otherwise the first-parent commit where the primary file took the value before V.
+Per-change notes for V SHALL cover changes from the previous release to V. Use the highest lower version tagged locally or on the code remote; if none, start at the first-parent commit where the primary version took its pre-V value. Use valid `## Release Notes` items or the change name, first Why sentence and PR number from main's commit subject, if present. For local planning read archives only at V's release commit.
 
 #### Scenario: One change in the range
 - **WHEN** publish runs for 0.4.2 and only `2026-10-15-pin-openspec-version` was archived between the 0.4.1 and 0.4.2 release commits, and its proposal has no `## Release Notes` section
@@ -147,11 +151,15 @@ Notes for V SHALL list changes merged after the previous release commit through 
 - **THEN** the notes are byte-for-byte what they were before sections existed: `Changes in <tag>:`, then one `- <name> (#<pr>): <why>` line per change
 
 ### Requirement: Store-backed notes use the code-merge proof
-In a store-backed project, a change SHALL be in V's notes when its archive is on the store main and its code-merge proof lies in range. The proof is `merge: <change-name>` in local mode, or a merged PR from the code repo's own `<prefix>/<change-name>` into its main in PR mode. Use the code main's branch name for PR discovery and the store main ref from its selected remote when available, else local main. Leave out planning-only changes (`code_changes: none`).
+A store archive SHALL contribute notes only if it is on the selected store main, includes code work and has code-merge evidence in range. Use `merge: <change-name>` for local finish or a batch without a supported PR interface. Otherwise use a merged PR from the code repo's `<prefix>/<change-name>` into its main. Use remote store main when available, otherwise local main. Read the store during batch preparation or per-change publication.
 
 #### Scenario: Code PR merged in the range
 - **WHEN** store-backed `add-x` is archived on the store's main and its code PR from `feat/add-x` merged in the range
 - **THEN** the notes list `add-x`
+
+#### Scenario: Batch with no supported PR interface
+- **WHEN** a project uses `finish: pr` but the selected code remote has no supported PR interface, and an archive on store main matches an in-range `merge: add-x` commit
+- **THEN** batch preparation includes `add-x` in the notes and returns no PR handoff
 
 #### Scenario: PR from another prefix
 - **WHEN** a merged PR from `docs/add-x` has its merge commit in the range and `add-x`'s branch is `feat/add-x`
@@ -162,8 +170,12 @@ In a store-backed project, a change SHALL be in V's notes when its archive is on
 - **THEN** the notes leave `add-y` out, and a later release whose range holds its merge lists it
 
 #### Scenario: PR discovery fails
-- **WHEN** merged-PR discovery exits nonzero
+- **WHEN** merged-PR discovery exits nonzero during per-change publication
 - **THEN** publish stops before creating the tag and names the failed call
+
+#### Scenario: Batch preparation cannot discover merged PRs
+- **WHEN** the same lookup fails during batch preparation
+- **THEN** prepare names the failed call and creates no release branch or commit; batch publication does not repeat that lookup
 
 #### Scenario: Store and code use separate named remotes
 - **WHEN** code fetch returns `publishing/main`, plans use `plans/main`, and an older `origin/main` has different archive contents
@@ -171,7 +183,7 @@ In a store-backed project, a change SHALL be in V's notes when its archive is on
 
 #### Scenario: Local-store archive has not reached store main
 - **WHEN** the in-range code PR merged and the user has manually archived the change on the retained local store branch but not brought it to store main
-- **THEN** release publication can proceed, but the archive contributes no notes until it reaches store main
+- **THEN** release can proceed, but the archive contributes no notes to the range being read
 
 ### Requirement: Publish creates and pushes an annotated tag
 Publish SHALL create an annotated tag named by `release.tag` (default `v{version}`; a template without `{version}` SHALL stop every subcommand, since every version would map to one tag) on the release commit, with the notes as its message, and push only that tag ref to the selected code remote under the project's GitHub identity policy. It SHALL NOT push any branch. In a store-backed project it SHALL tag the code repo only.
@@ -193,33 +205,37 @@ Publish SHALL create an annotated tag named by `release.tag` (default `v{version
 - **THEN** the code repo has the tag and the store has no new tag
 
 ### Requirement: Older untagged versions are published first
-`sw release untagged` SHALL list unpublished versions from main's first-parent primary-file history after the latest published version, oldest first (with none published, only the current version). Published means tagged on the selected code remote, or tagged locally when no remote is selected. Always include local tags missing on the remote. Publish of V SHALL stop before tag or release writes, naming any listed version lower than V.
+`sw release untagged` SHALL list unpublished versions from main's first-parent primary-file history after the latest published version, oldest first (with none published, only the current version). Published means tagged on the selected code remote, or tagged locally when no remote is selected. Always include local tags missing on the remote. In per-change mode publish of V SHALL stop before tag or release writes, naming any listed version lower than V. Batch mode SHALL NOT require backfills.
 
 #### Scenario: Older version untagged
-- **WHEN** `v0.4.2` is the latest tag, 0.5.0 has no tag and publish runs for 0.5.1
+- **WHEN** `v0.4.2` is the latest tag, 0.5.0 has no tag and per-change publish runs for 0.5.1
 - **THEN** publish exits non-zero naming 0.5.0, and `v0.5.1` is not created
 
 #### Scenario: Tag push failed earlier
 - **WHEN** `v0.4.2` is on the selected remote, `v0.5.0` exists only locally (its push failed), and 0.5.1 is merged
-- **THEN** `untagged` lists 0.5.0, and publish of 0.5.1 exits non-zero naming 0.5.0
+- **THEN** `untagged` lists 0.5.0, and per-change publish of 0.5.1 exits non-zero naming 0.5.0
 
 #### Scenario: First release's tag push failed
 - **WHEN** the selected remote has no tag, `v0.3.0` exists only locally (its push failed) and 0.3.1 is merged
-- **THEN** `untagged` lists 0.3.0 then 0.3.1, and publish of 0.3.1 exits non-zero naming 0.3.0
+- **THEN** `untagged` lists 0.3.0 then 0.3.1, and per-change publish of 0.3.1 exits non-zero naming 0.3.0
 
 #### Scenario: Backfill below the latest tag
-- **WHEN** `v0.5.0` is the only tag and publish runs for 0.4.1
+- **WHEN** `v0.5.0` is the only tag and per-change publish runs for 0.4.1
 - **THEN** publish is not blocked, and the notes range starts at the commit where `VERSION` first read 0.4.0
 
+#### Scenario: Batch skips unpublished versions
+- **WHEN** 0.5.0 and 0.5.1 are untagged and a reviewed batch PR bringing 0.6.0 and its notes has merged
+- **THEN** batch publish of 0.6.0 does not refuse `older_untagged` and creates neither older tag
+
 ### Requirement: Re-runs never move a published tag
-Before tag or release writes, publish SHALL check local tags and the selected remote (`ls-remote`). Keep a tag on the release commit and count it done; fetch a remote-only tag. Stop without changes on a tag at another commit (name both commits) or any lightweight tag (name its location). Publish SHALL NOT delete, move or force-push a tag.
+Before tag or release writes, publish SHALL check local tags and the selected remote (`ls-remote`). Keep an annotated tag on the release commit; fetch it when it exists only on the remote. In batch mode its annotation must also match the committed notes. Stop without changing tags or releases when a tag is lightweight, points elsewhere or fails the batch notes check. Publish SHALL NOT delete, move or force-push a tag.
 
 #### Scenario: Re-run after an interrupted publish
-- **WHEN** `v0.5.0` exists on the selected remote at the release commit but no GitHub release exists
+- **WHEN** `v0.5.0` exists on the selected remote at the release commit and no GitHub release exists, and in batch mode the annotation matches the committed notes
 - **THEN** publish creates only the GitHub release and reports the tag as already published
 
 #### Scenario: Tag only on origin
-- **WHEN** `v0.5.0` is on the selected remote at the release commit, there is no local tag and no GitHub release
+- **WHEN** `v0.5.0` is on the selected remote at the release commit, no local tag or GitHub release exists, and in batch mode the annotation matches the committed notes
 - **THEN** publish fetches `v0.5.0` from that remote, creates no tag object, and creates the release with that remote's tag message as its body
 
 #### Scenario: Tag on another commit
@@ -246,11 +262,15 @@ Publish SHALL stop before proof fetch, tag changes or release creation on fetch/
 - **THEN** publish exits non-zero naming both repositories before reading remote tags
 
 ### Requirement: A release uses the tag on origin
-A local tag and a tag on the selected code remote at the release commit that are different tag objects SHALL stop publish without changing tags or releases, naming both objects, so the release body is always the message of the tag on that remote.
+Before a tag write, a local tag and a tag on the selected code remote at the release commit that are different tag objects SHALL stop publish without changing tags or releases, naming both objects. Keep this conflict rule in per-change mode. For read-back of a cut-off batch push, the expected object is the one verified before the push; a later local ref change does not replace that evidence. The release body SHALL be the message of the tag on the selected remote.
 
 #### Scenario: Lost push race
 - **WHEN** `v0.5.0` is on the selected remote at the release commit, and the local `v0.5.0` is another annotated tag object at the same commit
-- **THEN** publish exits non-zero naming both tag objects, and creates no GitHub release; once the user deletes the local tag, a re-run fetches the remote's tag and releases with its message
+- **THEN** publish exits non-zero naming both tag objects, and creates no GitHub release; once the user deletes the local tag, a re-run fetches the remote's tag and releases with its message if it agrees with the committed notes in batch mode
+
+#### Scenario: Batch read-back proves the verified tag landed
+- **WHEN** a batch tag push is cut off, the local ref has since changed, and the remote holds the verified pre-push tag object
+- **THEN** publish counts the tag as published and uses the verified object's body for the release, without changing either tag
 
 ### Requirement: The GitHub release is optional and created once
 With `release.github_release` true, publish SHALL create a GitHub release for the pushed tag on the configured GitHub host, after the tag is on the selected code remote, with the tag's message as its body (never notes derived again). A release that already exists for the tag SHALL be left unchanged. With the key false, or the selected remote not on the configured GitHub host, no release SHALL be created and the report SHALL say so.
@@ -287,10 +307,10 @@ With `--local`, `sw release untagged` SHALL read local tags only, make no networ
 - **THEN** it lists nothing, and its output still says the list comes from local tags, so the selected remote may lack a tag it counted
 
 ### Requirement: A bumped version is greater than main's before it merges
-`sw release check --main <ref>` SHALL refuse, before any write, a branch that bumped (its version differs from its merge base with `<ref>`, or the newest of its own non-merge commits that changed the primary file's version raised it) to a version not greater than `<ref>`'s, naming both versions and saying to bump again. No readable version at `<ref>` SHALL pass.
+`sw release check --main <ref>` SHALL refuse a branch that bumped to a version not greater than `<ref>`'s, naming both. A bump differs from the merge base or raises the primary version in the newest non-merge version change. The check SHALL pass if `<ref>` has no readable version. In per-change mode say to bump again; in batch mode say to remove the change branch's bump.
 
 #### Scenario: Two changes bump to the same version
-- **WHEN** branches `feat/a` and `feat/b` both start at 0.4.2 and bump to 0.5.0, `feat/a` has merged, and ship runs for `feat/b` with `origin/main` at 0.5.0
+- **WHEN** per-change branches `feat/a` and `feat/b` both start at 0.4.2 and bump to 0.5.0, `feat/a` has merged, and ship runs for `feat/b` with `origin/main` at 0.5.0
 - **THEN** `check --main origin/main` exits non-zero naming 0.5.0 on the branch and on `origin/main`, nothing is pushed, and the message says to bump `feat/b` again
 
 #### Scenario: Main moved past the bump
@@ -314,15 +334,19 @@ With `--local`, `sw release untagged` SHALL read local tags only, make no networ
 - **THEN** the check exits 0 and refuses nothing, since the branch carries no release of its own
 
 #### Scenario: Main was merged into the branch after the duplicate landed
-- **WHEN** `feat/a` and `feat/b` both bumped 0.4.2 to 0.5.0, `feat/a` merged, and `origin/main` was then merged into `feat/b`
+- **WHEN** per-change branches `feat/a` and `feat/b` both bumped 0.4.2 to 0.5.0, `feat/a` merged, and `origin/main` was then merged into `feat/b`
 - **THEN** `check --main origin/main` exits non-zero naming 0.5.0 on the branch and on `origin/main`, and says to bump again
 
 #### Scenario: Main has no version yet
 - **WHEN** the branch adds `VERSION` at 0.1.0 with `release.enabled`, and `origin/main` has no `VERSION` file
 - **THEN** the check exits 0 and reports version 0.1.0
 
+#### Scenario: A batch change bumped to an existing version
+- **WHEN** batch mode is enabled and `check --main` finds that a change branch manually bumped to a version already on main
+- **THEN** the check exits non-zero, names both versions and says to remove the bump rather than run `release bump` again
+
 ### Requirement: Ship, local merge and watch check the version against main
-With `release.enabled` true, when a code PR is expected, `specwright-pr` ship SHALL check the version against the selected code remote's freshly fetched main before any push, and watch SHALL refresh and check it before reporting ready or merging. `specwright-finish` SHALL run `check --main <main>` before a local merge. A refusal SHALL stop the step.
+With `release.enabled` true, for a code PR ship and watch SHALL check the version against the selected code remote's freshly fetched main before push or readiness and merge, respectively. Local finish SHALL run the check against local main before merging. A refusal SHALL stop the step. For a conflicting manual bump in batch mode, tell the author to remove the change's bump and prepare a batch rather than rerun `release bump`.
 
 #### Scenario: Ship of a duplicate version
 - **WHEN** `feat/a` merged at 0.5.0 and ship runs for `feat/b`, which also bumped 0.4.2 to 0.5.0
@@ -335,6 +359,10 @@ With `release.enabled` true, when a code PR is expected, `specwright-pr` ship SH
 #### Scenario: Local merge of a duplicate version
 - **WHEN** `finish` is `local`, local main already holds a merge at 0.5.0, and the branch also bumped 0.4.2 to 0.5.0
 - **THEN** finish stops before `git merge`, main is unchanged, and the report names 0.5.0
+
+#### Scenario: A conflicting manual bump in batch mode
+- **WHEN** a change branch manually bumps to a version no greater than main in batch mode and ship, watch or local finish runs
+- **THEN** the step refuses, reports both versions, and tells the user to remove the branch's bump instead of running `release bump`
 
 #### Scenario: Releases disabled
 - **WHEN** `release.enabled` is false and two branches carry the same `VERSION` edit
@@ -402,7 +430,7 @@ Every `git` or `gh` network command `sw release` runs SHALL run under ADR 0012's
 - **THEN** `sw release` exits 3 with `"error": "response_too_large"` naming `gh api`, and creates no tag
 
 ### Requirement: A cut-off tag push or release creation is decided by a read-back
-If a bound stops tag push or `gh release create`, publish SHALL read back only from the agreed destination. Count a tag done only if the remote holds the local tag object at the release commit; otherwise apply conflict or mismatch rules. Count an existing release done. A missing write is not done: name the limit. An unreadable or changed destination leaves state unknown; uncertain tag evidence SHALL NOT create a GitHub release.
+If tag push or `gh release create` is cut off, read back only from the agreed destination. Count a tag done when the remote holds the expected annotated object at the release commit. In batch mode use the verified pre-push object; per-change uses the local tag object. Count an existing release done. A missing write reports the limit; an unreadable or changed destination leaves state unknown. Uncertain tag evidence SHALL NOT create a GitHub release.
 
 #### Scenario: Push cut off after it landed
 - **WHEN** the tag push passes its deadline after the selected remote received the local `v0.5.0` tag object
@@ -427,6 +455,10 @@ If a bound stops tag push or `gh release create`, publish SHALL read back only f
 #### Scenario: Remote retargeted after the tag push is cut off
 - **WHEN** the tag push is cut off and the remote name now resolves to a different destination
 - **THEN** publish does not use the new destination to decide what happened, reports unknown if the original cannot be read safely, and does not create a release from the uncertain result
+
+#### Scenario: Batch push lands and the local tag moves before read-back
+- **WHEN** the remote receives a verified batch tag object, the push is cut off, and the local tag ref moves before read-back
+- **THEN** the matching remote object counts as published and release creation uses the pre-push verified notes, not the replacement annotation
 
 ### Requirement: A Release Notes section has one format
 A proposal's `## Release Notes` section SHALL run to the next `##` heading or the end of the file and hold a summary of at most 600 characters, then one or more of the headings `### Added`, `### Changed`, `### Fixed` and `### Removed`, each at most once, each followed only by list items. Each item SHALL be at most 500 characters. Any other content SHALL make the section invalid.
@@ -475,22 +507,22 @@ Before parsing, HTML comments (`<!-- ... -->`, also across lines) SHALL be remov
 - **THEN** the summary is both sentences joined by one space
 
 ### Requirement: Notes open with the release summary and group the items
-When at least one change in V's range has a valid section, the notes SHALL open with the release summary (next requirement), then list `Added:`, `Changed:`, `Fixed:` and `Removed:` in that order, each with every item from every change's section under that heading, in the changes' order, leaving out a heading with no item. Changes without a valid section SHALL follow under `Changes:`, one `- <name> (#<pr>): <why>` line each.
+When a range has a valid section, notes SHALL open with the per-change or batch summary, then group items under `Added:`, `Changed:`, `Fixed:` and `Removed:` in that order and by change within each group. Omit empty groups. Changes without a valid section SHALL follow under `Changes:`, one `- <name> (#<pr>): <why>` line each.
 
 #### Scenario: One change with a section
-- **WHEN** the range holds only `fix-m4-gaps` (#129), whose section has a summary and eight `Fixed` items
+- **WHEN** a per-change range holds only `fix-m4-gaps` (#129), whose section has a summary and eight `Fixed` items
 - **THEN** the notes are the summary, a blank line, `Fixed:` and the eight items, and nothing under `Added:`, `Changed:`, `Removed:` or `Changes:`
 
 #### Scenario: Exact layout of several groups
-- **WHEN** the range holds `old-x` (#7, no section) then `new-y` (#8), whose section has summary `S.`, `### Fixed` item `F (#5)` and `### Added` item `A`
+- **WHEN** the per-change range holds `old-x` (#7, no section) then `new-y` (#8), whose section has summary `S.`, `### Fixed` item `F (#5)` and `### Added` item `A`
 - **THEN** the notes are exactly `S.`, blank, `Added:`, `- A (#8)`, blank, `Fixed:`, `- F (#5)`, blank, `Changes:`, `- old-x (#7): <why>`, with one blank line between groups and no trailing blank line
 
 #### Scenario: Two changes with sections
-- **WHEN** the range holds `add-a` then `add-b`, both with sections, and both have `Added` items
+- **WHEN** the per-change range holds `add-a` then `add-b`, both with sections, and both have `Added` items
 - **THEN** the notes open with `add-b`'s summary, and `Added:` lists `add-a`'s items before `add-b`'s
 
 #### Scenario: A change with a section and an older one without
-- **WHEN** the range holds `old-x` (no section) then `new-y` (a section with one `Changed` item)
+- **WHEN** the per-change range holds `old-x` (no section) then `new-y` (a section with one `Changed` item)
 - **THEN** the notes are `new-y`'s summary, `Changed:` with its item, then `Changes:` with `- old-x (#<pr>): <why>`
 
 #### Scenario: Many items
@@ -498,11 +530,15 @@ When at least one change in V's range has a valid section, the notes SHALL open 
 - **THEN** the notes list the first 150 in group and change order, the line `…and 20 more items` follows the 150th item directly with no blank line, a group whose items all fall past the 150th is left out, and `Changes:` (when present) follows after one blank line
 
 #### Scenario: More than 100 changes in the range
-- **WHEN** the range holds 120 changes, only the last of which (the bumping change) has a section
+- **WHEN** the per-change range holds 120 changes, only the last of which (the bumping change) has a section
 - **THEN** the notes open with that change's summary and list its items, and `Changes:` lists the first 100 of the other 119 by name only, then `…and 19 more`
 
+#### Scenario: A batch has sections and a fallback change
+- **WHEN** preparation reads valid Added and Fixed notes from different archives and an older archive with no section
+- **THEN** the committed body starts with `Changes in <tag>:`, groups the valid items in heading and change order, and lists the older archive under `Changes:`
+
 ### Requirement: The release summary comes from the bumping change
-The release summary SHALL be the summary of the change in V's range whose archived `tasks.md` has a ticked task running `release.sh bump --to <V>` or `sw release bump --to <V>` (the form skills write from this change on; the older form stays recognised for earlier releases and backfills) and whose section is valid. When no change or more than one matches, it SHALL be the summary of the last change with a valid section in the notes' order.
+In per-change mode, the summary SHALL come from the only change with valid notes and a checked `release.sh bump --to <V>` or `sw release bump --to <V>` task in the range. Otherwise use the last valid section in notes order. Batch notes SHALL introduce the batch instead.
 
 #### Scenario: Bumping change archived with another in the same commit
 - **WHEN** the release commit adds the archives `2026-11-02-b-bump` (its `tasks.md` has `- [x] 3.1 release.sh bump --to 0.9.0`) and `2026-11-02-c-other`, both with valid sections, and `c-other` sorts last
@@ -519,6 +555,10 @@ The release summary SHALL be the summary of the change in V's range whose archiv
 #### Scenario: Native bump task wins over a later-sorting archive
 - **WHEN** the release commit adds `2026-11-02-b-bump`, whose `tasks.md` has `- [x] 3.1 <sw> release bump --to 0.9.0`, and `2026-11-02-c-other`, both with valid sections, and `c-other` sorts last
 - **THEN** the notes open with `b-bump`'s summary
+
+#### Scenario: A batch covers an earlier bump
+- **WHEN** a batch range includes a previously untagged bump and other changes
+- **THEN** the generated notes introduce the batch and list the items from all relevant archived proposals without using that bump's summary
 
 ### Requirement: An item without a reference gets its change's PR
 An item that names no issue or PR (`#<n>` or `<owner>/<repo>#<n>` outside a code span) SHALL be listed with ` (#<pr>)` appended, `<pr>` being its change's PR from main's commit subject or the store-backed code-merge proof. With no PR known, the item SHALL be listed as written.
@@ -540,23 +580,27 @@ An item that names no issue or PR (`#<n>` or `<owner>/<repo>#<n>` outside a code
 - **THEN** it is listed as `- New --dry-run flag`
 
 ### Requirement: An invalid section falls back to the Why line
-When an archived proposal's `## Release Notes` section is invalid, or the proposal is over 64 KB, `status` and `publish` SHALL list that change under `Changes:` as a change without a section, with a `warnings` entry naming the change and the first error. It SHALL NOT stop either subcommand. `warnings` describe the derived notes: publish reports them only when it creates the tag, and `[]` when the tag exists.
+An invalid `## Release Notes` section or a proposal over 64 KiB SHALL yield a fallback entry under `Changes:` and a warning naming the change and first error. Per-change `status` and first `publish` derive those warnings and can read the Why line from an oversized proposal. Batch `prepare` can use the Why line within its read bound, otherwise it lists the name. Batch `status` and `publish` SHALL NOT derive archive warnings.
 
 #### Scenario: Unknown heading in an archived proposal
-- **WHEN** publish runs for V and one change's archived section has a `### Security` heading
+- **WHEN** per-change publish runs for V and one change's archived section has a `### Security` heading
 - **THEN** the tag is created, the notes list that change under `Changes:` with its Why line, and the JSON's `warnings` names the change and `Security`
 
 #### Scenario: Valid sections
-- **WHEN** every section in the range is valid
+- **WHEN** every section in the range checked by batch prepare or per-change status is valid
 - **THEN** `warnings` is an empty list
 
 #### Scenario: Proposal over the read bound
-- **WHEN** a change's archived `proposal.md` is 70 KB, with a valid section in its first 64 KB
+- **WHEN** per-change mode reads a 70 KB archived `proposal.md` with a valid section in its first 64 KB
 - **THEN** that change is listed under `Changes:`, and `warnings` names it and the 64 KB limit
 
 #### Scenario: Publish re-run after the tag exists
-- **WHEN** publish runs again for V after its tag was created, and an archived section in the range is invalid
+- **WHEN** per-change publish runs again for V after its tag was created, and an archived section in the range is invalid
 - **THEN** the notes reported are the tag's message, and `warnings` is `[]`
+
+#### Scenario: A batch contains an invalid or oversized proposal
+- **WHEN** batch prepare reads an invalid section or finds an oversized proposal
+- **THEN** the committed notes include the fallback entry under `Changes:` even if no section is valid, and prepare reports a warning; status and publish use the committed notes without looking up the archive again
 
 ### Requirement: One proposal's section can be checked before it merges
 `sw release notes --proposal <file>` SHALL parse that file's section and print its summary, its items by heading and the line the notes would give each item (an unreferenced item's line ending in the literal ` (#<pr>)`), with no git or network call and whether or not releases are enabled. A valid section SHALL exit 0. An invalid one SHALL exit 1 with `release_notes_invalid` and every error, and a file without the section SHALL exit 1 with `no_release_notes`.
@@ -582,11 +626,15 @@ When an archived proposal's `## Release Notes` section is invalid, or the propos
 - **THEN** it exits 1 with `release_notes_invalid` and an error naming the 64 KB limit
 
 ### Requirement: The bump task writes the release summary
-With `release.enabled` true, the task that bumps the version SHALL rewrite the summary of the bumping change's section to describe the whole release, and check it with `sw release notes --proposal`. The proposal instruction SHALL ask for the section when `release.enabled` is true, and apply SHALL keep its items current with what the change ships.
+With releases enabled in per-change mode, the task that bumps the version SHALL rewrite the summary of the bumping change's section to describe the whole release, and check it with `sw release notes --proposal`. In either mode the proposal instruction SHALL ask for the section when `release.enabled` is true, and apply SHALL keep its items current with what the change ships.
 
 #### Scenario: Bump task in a project with releases
-- **WHEN** the tasks of a change in a project with `release.enabled: true` are written
+- **WHEN** the tasks of a change in a project with per-change releases are written
 - **THEN** the last group's bump task names rewriting the section's summary for the release and verifies it with `sw release notes --proposal`
+
+#### Scenario: Batch tasks leave the version alone
+- **WHEN** the tasks of a change in a project with batch releases are written
+- **THEN** no bump task is added, and apply still validates edits to the proposal's release notes
 
 #### Scenario: Releases off
 - **WHEN** `release.enabled` is false and a proposal is written
@@ -604,7 +652,7 @@ With `release.enabled` true, the task that bumps the version SHALL rewrite the s
 - **THEN** the release skill-text test fails and names that file
 
 ### Requirement: Release operations run in the project's sw
-Each `release.sh` subcommand SHALL run as `sw release`, called directly, keeping its options, JSON fields, error names and exits 0/1/2/3. The operations SHALL NOT start Python, bash, sh or a shipped script for their own work, and SHALL read the code repo's VCS backend in process. When the project's `VERSION` is missing or differs from the running `sw`'s version, the command SHALL print one `sw_mismatch` JSON document and exit 1, with no fallback.
+Call `sw release` directly. Per-change mode SHALL preserve its options, JSON fields, errors and exits 0/1/2/3. Read the VCS backend in process. Do not start Python, bash, sh or a shipped script for release work; batch ship may use the platform shell only for the project's configured `pr.validate`. If the installed version is missing or differs from the running `sw`, print one `sw_mismatch` JSON document and exit 1 without falling back.
 
 #### Scenario: Publish without Python or bash
 - **WHEN** `sw release publish --version 0.5.0` runs on Linux, Windows and macOS with failing `python`, `python3`, `bash` and `sh` first on `PATH` for `sw`, a merged release commit for 0.5.0, a bare origin and a fake `gh`
@@ -615,11 +663,11 @@ Each `release.sh` subcommand SHALL run as `sw release`, called directly, keeping
 - **THEN** it exits 2 with the existing usage error asking for `--branch`, and no `sw vcs` or `sw pr` process starts
 
 #### Scenario: Status keeps its document
-- **WHEN** `sw release status --version 0.5.0` runs on a repository where the Python `release.sh` printed a status document before the port
-- **THEN** the document has the same fields with the same values, `notes` included, apart from message wording
+- **WHEN** per-change `sw release status --version 0.5.0` runs on a repository where the Python `release.sh` printed a status document before the port
+- **THEN** the document has the same fields with the same values, apart from message wording
 
 #### Scenario: No matching sw
-- **WHEN** `sw release --dir <project> untagged` runs and the project's `VERSION` names another version than the running `sw`, or is missing
+- **WHEN** `sw release --dir <project> untagged` runs and the project's installed version differs from the running `sw` or is missing
 - **THEN** it prints one `sw_mismatch` JSON document, exits 1, and reads no tag and starts no `git ls-remote`
 
 ### Requirement: Version file patterns are JavaScript regular expressions
@@ -670,3 +718,269 @@ Bump SHALL check every version file it would rewrite before it writes any file. 
 #### Scenario: Check reads the malformed file
 - **WHEN** the same `README.md` holds `0xFF` and `sw release check` runs
 - **THEN** it exits 0 with version `0.4.2`
+
+### Requirement: Release timing is configurable
+With releases enabled, `release.mode` SHALL be `per-change` (the default) or `batch`. Batch change proposals SHALL keep their `## Release Notes` section, and apply SHALL keep it current. Batch change tasks SHALL NOT bump version files. `release.auto` SHALL have no effect in batch mode.
+
+#### Scenario: Existing release settings
+- **WHEN** a project enables releases and omits `release.mode`
+- **THEN** it plans a per-change bump and retains the existing publication order and `release.auto` behavior
+
+#### Scenario: Batch change planned and applied
+- **WHEN** a project enables `release.mode: batch` and plans and applies a user-visible change
+- **THEN** the proposal holds its release notes, the tasks have no bump, and the configured version files keep their version
+
+#### Scenario: Invalid mode
+- **WHEN** a settings-reading release command finds `release.mode: weekly`
+- **THEN** it stops with `bad_settings` naming the value and both valid modes before git calls or writes, and `sw release notes --proposal` remains independent of the setting
+
+### Requirement: A batch is prepared on its own branch
+`sw release prepare --to V` SHALL preflight main and use the selected VCS to make one `chore(release): vV` commit on `release/vV`. Before reporting it, verify that captured main is its only parent and check the subject, exact paths and bytes, unchanged version-file modes and a regular `release-notes/vV.md` entry. Prepare SHALL NOT push, open or merge a PR, write to main or tag anything.
+
+#### Scenario: Clean checkout at current main
+- **WHEN** the user asks to prepare a batch to 0.6.0 and all configured version files on the captured main agree at 0.5.1
+- **THEN** `release/v0.6.0` has exactly one commit above that main, with version files at 0.6.0 and its notes file, and the report names the branch, commit and notes file
+- **AND** main and all remote branches and tags are unchanged
+
+#### Scenario: Unusable checkout or target
+- **WHEN** the checkout has changes, does not match the captured main, the target is not greater than main's version, the target tag or branch already exists, or an existing notes path would be overwritten
+- **THEN** preparation refuses with the reason and does not write version files, notes, branch commits or tags
+
+#### Scenario: Target is older than a published release
+- **WHEN** main's version was lowered after a tag and the requested target is no greater than the latest published version
+- **THEN** preparation refuses without creating a branch, rewriting files, or tagging
+
+#### Scenario: A version file fails preflight
+- **WHEN** a configured file does not read exactly one version, is not valid UTF-8, or disagrees with the other version files
+- **THEN** preparation names the file and creates neither the branch nor a version or notes edit
+
+#### Scenario: A write fails after branch creation
+- **WHEN** the branch was created but writing or committing the release fails
+- **THEN** preparation reports the branch and the failed operation, does not report a ready candidate, and does not push, reset or delete any ref
+
+#### Scenario: Backend reports a commit on the wrong base
+- **WHEN** the selected VCS leaves a branch with a different or an extra parent, or the committed paths, versions or notes do not match the preparation
+- **THEN** prepare reports the mismatch and the branch without reporting a ready candidate, pushing, or undoing the commit
+
+#### Scenario: A commit hook edits a version file outside its capture
+- **WHEN** a commit hook changes a non-version line in a version file while leaving V intact
+- **THEN** prepare identifies the unexpected committed content, leaves the branch for inspection and does not report it as ready
+
+#### Scenario: A hook changes a version file mode or makes the notes a symlink
+- **WHEN** a hook preserves the planned blob contents but changes a version file's executable bit or commits the notes as a symlink
+- **THEN** prepare names the unexpected mode without reporting a ready candidate or undoing the commit
+
+#### Scenario: Git checkout hook fails after creating the branch
+- **WHEN** Git creates `release/vV` and its checkout hook returns a failure
+- **THEN** prepare names the branch and checkout failure without editing version files, committing notes or reporting a ready candidate
+
+#### Scenario: jj cannot advance the release bookmark
+- **WHEN** jj produces a commit but fails to move `release/vV` to that commit
+- **THEN** prepare reports the failed advance, does not report a ready candidate and does not push or reset the bookmark
+
+#### Scenario: GitButler reports a different target or foreign assignment
+- **WHEN** the workspace target does not equal current main or a version path belongs to another applied branch
+- **THEN** prepare refuses rather than bump or commit on the wrong branch
+
+### Requirement: The release skill ships only the prepared batch branch
+The release skill SHALL check the prepared version against freshly fetched main before validation or push. It SHALL push only the prepared commit to `release/vV`. For a PR retry, retain the branch, commit, repository, base and account. Report success only when the PR's observed head and base match. The skill SHALL NOT push main, merge, or publish. For local merges it SHALL report the branch and leave merging and any main push to the user.
+
+#### Scenario: Prepared batch is ready for review
+- **WHEN** the release branch still matches the prepared commit and validation succeeds for the selected GitHub destination
+- **THEN** the skill pushes only `release/vV` and opens or finds its release PR, without making an OpenSpec change or publishing a tag
+
+#### Scenario: Validation fails or the branch tip changed
+- **WHEN** freshly fetched main carries the prepared version or a newer one, validation fails, or the checked tip no longer matches the prepared commit
+- **THEN** no branch is pushed and no PR is created by that run
+
+#### Scenario: Git status hides a validator input
+- **WHEN** a tracked file is marked assume-unchanged or skip-worktree and `pr.validate` is configured
+- **THEN** ship names the flagged file and stops before validation or push
+
+#### Scenario: Git settings hide a changed submodule
+- **WHEN** a submodule differs from the prepared commit and Git is configured to ignore it
+- **THEN** ship refuses the dirty checkout before validation or push
+
+#### Scenario: Validation needs a submodule checkout
+- **WHEN** `pr.validate` is configured and a submodule is not checked out at its recorded revision
+- **THEN** ship refuses before validation or push and asks for the recorded submodule checkout
+
+#### Scenario: Branch moves after the push reads the expected tip
+- **WHEN** the release branch moves after the push has bound the verified commit
+- **THEN** the push sends at most the verified commit to `release/vV`, never its unverified replacement
+
+#### Scenario: Release remote changes
+- **WHEN** the push destination no longer matches the repository selected for the release PR
+- **THEN** the skill stops before pushing or opening a PR
+
+#### Scenario: Pull request creation fails
+- **WHEN** the release branch push succeeds but opening the PR fails
+- **THEN** the skill reports the pushed branch, commit, repository, base and failure. On retry it verifies that commit and reuses any matching already-created PR without editing its body
+
+#### Scenario: A release push cannot be confirmed
+- **WHEN** ship attempts a push and cannot verify the resulting release ref
+- **THEN** it reports `branch_pushed: null` and does not create a PR; retry reads the remote ref before deciding whether to push
+
+#### Scenario: PR lookup returns a different head or base
+- **WHEN** the release branch was verified remotely but PR creation or lookup returns a PR with a different observed head or base
+- **THEN** report the mismatch and do not report a successful handoff or change the PR
+
+#### Scenario: Release branch will merge locally
+- **WHEN** the project uses a local merge or the selected remote has no supported PR interface
+- **THEN** the skill reports the prepared branch and does not push or open a PR
+
+### Requirement: A batch collects archives across unpublished versions
+Preparation SHALL collect archives through captured main and record it in the notes. Start after main recorded by the highest eligible release on the selected remote, or in local tags without a remote. Use its tag commit only if tree lookup confirms the notes file is absent. With no qualifying tag, use all of main. Untagged bumps do not set the boundary. Unreadable evidence or history too short to prove the range SHALL stop preparation before branch creation.
+
+#### Scenario: Earlier bumps were never tagged
+- **WHEN** v0.4.2 is the latest published release, main contains untagged 0.5.0 and 0.5.1, and several changes were archived at and after those version commits
+- **THEN** preparing 0.6.0 includes the archived changes after v0.4.2 through the captured main, in main's first-parent order, and creates neither v0.5.0 nor v0.5.1
+
+#### Scenario: A previous tag is local only
+- **WHEN** a selected remote has v0.4.2 and a local v0.5.0 never reached that remote
+- **THEN** preparing 0.6.0 starts after the published v0.4.2, not after the local v0.5.0
+
+#### Scenario: First batch with no published release
+- **WHEN** main has no published release tag and archives predate the version the checkout currently carries
+- **THEN** preparing the first batch includes those archives as well
+
+#### Scenario: An archive lands between preparation and the release merge
+- **WHEN** batch V covers main through A, archive B lands after A but before V merges, and the next batch is prepared and published
+- **THEN** V's published notes remain unchanged, the following batch includes B without repeating V's archives, and preparation after that batch does not include B again
+
+#### Scenario: Prior batch notes do not name a main commit
+- **WHEN** the previous tagged release has a batch notes file but its recorded main is missing, malformed or outside the tag's first-parent history
+- **THEN** preparation reports the invalid boundary and does not create a release branch or fall back to the tag commit
+
+#### Scenario: The prior notes entry is unreadable
+- **WHEN** the previous tagged tree has a notes entry but its blob cannot be read
+- **THEN** preparation reports unreadable notes, creates no branch, and does not use the tag commit as a fallback
+
+#### Scenario: Main history is too shallow to select a range
+- **WHEN** shallow history prevents establishing the first-parent version history or checking the recorded preparation commit
+- **THEN** prepare reports insufficient history and creates no release branch
+
+#### Scenario: A merged side branch has shallow history
+- **WHEN** store-backed batch preparation needs PR merge evidence and the code clone is shallow, even though the code main's first-parent chain is complete
+- **THEN** prepare asks for full code history and creates no release branch
+
+#### Scenario: A published tag disagrees with main history
+- **WHEN** the highest release tag that names a version from main points at a different commit, or the selected remote's tags cannot be read
+- **THEN** prepare reports the conflicting or unavailable tag evidence, creating no release branch
+
+#### Scenario: Lightweight previous release tag without batch notes
+- **WHEN** the highest eligible release tag is lightweight, points to its version commit, and the tree at that commit has no batch notes file
+- **THEN** preparation starts its archive range after the tagged commit
+
+#### Scenario: Lightweight previous release tag with batch notes
+- **WHEN** the highest eligible release tag is lightweight and its tagged version commit contains valid batch notes
+- **THEN** preparation starts after the recorded main commit, not the tagged commit
+
+#### Scenario: A higher tag exists only off main
+- **WHEN** a higher release tag names a version that never appeared in current main's first-parent history
+- **THEN** the tag does not replace the previous-release anchor found on main
+
+#### Scenario: Tag version order differs from history order
+- **WHEN** the tagged v0.5.0 commit precedes a tagged v0.4.3 commit on main
+- **THEN** v0.5.0 anchors the batch and a lower target is refused
+
+#### Scenario: Local tag inventory fails
+- **WHEN** there is no selected remote and the local tag command fails
+- **THEN** prepare reports a read failure without treating the history as untagged and without creating a branch
+
+#### Scenario: An archive is only on a change branch
+- **WHEN** a proposal exists on a branch or is archived off main and no archive for that change is on main at preparation
+- **THEN** it contributes no notes to the batch
+
+#### Scenario: A separate planning store supplies the archive
+- **WHEN** a store-backed project's change has a code-merge proof in range and its proposal is archived on the selected store main
+- **THEN** preparation includes the proposal, leaves out planning-only and pending-code changes, and commits only in the code repository
+
+#### Scenario: A store archive arrives too late
+- **WHEN** a code change's merge belongs to the prepared range but its archive has not reached store main at preparation
+- **THEN** it is not in that batch's notes, and a later batch does not add it solely because the archive arrived after the earlier batch's tag
+
+### Requirement: Batch publication uses committed release notes
+Batch `status` and `publish` SHALL find V's first main commit and verify the version files. The committed notes SHALL begin with `<!-- specwright-batch-main: <oid> -->` (40 or 64 lowercase hex digits) and two LF bytes. Use the remaining non-whitespace body verbatim, ending in one LF. Keep the verified tag object and body through push, read-back and release creation. Publish SHALL NOT require PR evidence, a merge shape or range freshness. Verify the recorded main in the next preparation instead.
+
+#### Scenario: A release branch reaches main
+- **WHEN** a batch reached main by squash, merge, or local merge and a later change is now also on main
+- **THEN** publish tags the first main commit that carried V, uses its committed notes for the annotation and optional GitHub release, and creates no intermediate tags
+
+#### Scenario: Release PR has not merged
+- **WHEN** the version and notes exist only on the release branch
+- **THEN** publish reports that the version is not on main and does not write a tag or release
+
+#### Scenario: Main advanced after preparation
+- **WHEN** another change lands after preparation and the batch then reaches main with version V and its committed notes
+- **THEN** publish tags the commit that brought V to main and uses those notes without adding anything from the intervening change
+
+#### Scenario: Main carries the batch without a PR
+- **WHEN** the version commit has one parent and no PR-shaped subject, but its committed notes exist and its configured files all read V
+- **THEN** the absence of a PR or a merge-shaped commit does not stop publication
+
+#### Scenario: Non-GitHub target
+- **WHEN** a batch with agreeing versions and committed notes is merged locally and the selected remote is not GitHub
+- **THEN** publish can push the annotated tag to that remote and reports that no GitHub release was created
+
+#### Scenario: No remote is available for publication
+- **WHEN** the batch is on local main but there is no selected code remote
+- **THEN** publish names the missing remote and creates no tag, as it does for a per-change release
+
+#### Scenario: An old bump has no batch notes
+- **WHEN** batch publish is requested for a merged per-change bump with no committed batch notes and no existing tag
+- **THEN** it reports the missing notes and creates no tag or release
+
+#### Scenario: Committed versions disagree
+- **WHEN** the selected main commit has notes for V but one of its configured version files has another version
+- **THEN** publish identifies the disagreement and writes no tag or release
+
+#### Scenario: The committed notes cannot be used
+- **WHEN** the version's notes file is empty, contains a NUL, is not a regular file, is larger than 1 MiB, is invalid UTF-8, or does not have a single final LF
+- **THEN** first publication reports the invalid file and writes no tag or release
+
+#### Scenario: The committed notes contain metadata but no changelog
+- **WHEN** the file contains the exact metadata line and separator but no non-whitespace text follows
+- **THEN** publication reports invalid notes and writes no tag or release
+
+#### Scenario: A local-only tag has different notes
+- **WHEN** V already has a local annotated tag on the right commit and its body differs from the committed notes, with no tag on the selected remote
+- **THEN** publish reports the mismatch without editing or pushing the tag or creating the release
+
+#### Scenario: The local tag ref changes after verification
+- **WHEN** the local tag ref moves after publish has verified the original annotation
+- **THEN** any push and read-back use the verified object, the replacement is never sent, and any GitHub release uses the verified notes
+
+#### Scenario: A remote-only tag has different notes
+- **WHEN** the selected remote has an annotated tag at V's release commit but its annotation differs from the notes file, and there is no local tag
+- **THEN** publish names the tag and file and does not install a local tag, change the remote tag or create a GitHub release
+
+#### Scenario: A batch tag points at another commit
+- **WHEN** a local or remote tag for V points anywhere other than V's selected main commit
+- **THEN** publish reports both commits and leaves tags and release state unchanged
+
+#### Scenario: The notes contain non-ASCII text and blank lines
+- **WHEN** first publication reads a committed notes file with a preparation comment and a body with interior blank lines and non-ASCII text
+- **THEN** the raw annotation and the file supplied to GitHub both contain exactly the committed body, including the final LF, without the preparation comment
+
+#### Scenario: A release page is missing for an existing matching tag
+- **WHEN** the merged batch already has its annotated tag on the selected remote but has no GitHub release
+- **THEN** if the annotation matches the committed notes, publish creates the missing release from that annotation and does not recreate or push the tag
+
+### Requirement: Batch status reads the committed candidate
+Batch `status` SHALL report the requested version, main ref, release commit, files, committed notes path and text, and tag and release state. It SHALL NOT reconstruct preparation-time archive ranges or warnings from current history or from the working tree.
+
+#### Scenario: Notes changed in the working tree
+- **WHEN** an unpublished batch is on main and someone edits the working copy of its notes without committing
+- **THEN** status reports V, its commit and original committed notes, and performs no write
+
+#### Scenario: Notes missing on main but present on another branch
+- **WHEN** status finds V on main without the committed notes file
+- **THEN** it names that missing file and reports no ready candidate
+
+### Requirement: Batch preparation requires a batch-capable installation
+The release skill SHALL use the installed `sw` selected by the project stamp. If that binary lacks `release prepare`, the skill SHALL stop without using per-change bump and tell the maintainer to install a version with batch support. A source checkout can install the binary and matching skills from its own tree without changing tracked version files.
+
+#### Scenario: The matching binary predates batch preparation
+- **WHEN** the stamped binary starts but does not recognize `release prepare`
+- **THEN** no release branch, version edit or per-change bump is made. After a source install of the batch-capable tree with the same version stamp, the command can prepare the branch
