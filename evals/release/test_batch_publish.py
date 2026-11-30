@@ -74,7 +74,7 @@ class TestPublishBatch(BatchRepo, legacy.GhFlow):
         self.state['repos'][legacy.CODE_SLUG]['releases'] = {self.TAG: record}
         self.save()
 
-    def configure_recovery(self, record, *, cutoff=False, unreadable=False):
+    def configure_recovery(self, record, *, cutoff=False, unreadable=False, api_conflict=False):
         # The first lookup sees no release. A competing publisher's write
         # becomes visible when this publisher attempts its own create.
         patch = {}
@@ -84,6 +84,12 @@ class TestPublishBatch(BatchRepo, legacy.GhFlow):
             patch['repos'] = held
         if unreadable:
             patch['fail'] = [{'match': '^release view ', 'stderr': 'connection reset'}]
+        if api_conflict:
+            patch['fail'] = [{
+                'match': '^release create ',
+                'stderr': 'HTTP 422: Validation Failed (https://api.github.com/repos/acme/code/releases)\n'
+                          'Release.tag_name already_exists',
+            }]
         self.state['tick'] = {'match': '^release create ', 'skip': 0, 'patch': patch}
         self.state['flood'] = [{'match': '^release create ', 'bytes': 24576}] if cutoff else []
         self.save()
@@ -283,6 +289,15 @@ class TestPublishBatch(BatchRepo, legacy.GhFlow):
                         self.assertEqual((code, doc.get('error')), (1, error), raw)
                     self.assertEqual(self.release_verbs()[start:], ['view', 'create', 'view'])
                     self.assertEqual(self.remote_release(), existing)
+
+    def test_create_recovers_from_duplicate_tag_api_error(self):
+        self.candidate()
+        self.seed_tag(self.BODY, push=True)
+        existing = self.release_record()
+        self.assertEqual(self.published(env=self.configure_recovery(existing, api_conflict=True))['github_release'],
+                         'existing')
+        self.assertEqual(self.release_verbs(), ['view', 'create', 'view'])
+        self.assertEqual(self.remote_release(), existing)
 
     def test_cut_off_create_distinguishes_absent_and_unreadable_release(self):
         self.candidate()

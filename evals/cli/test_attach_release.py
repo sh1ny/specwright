@@ -194,6 +194,12 @@ class AttachReleaseTests(unittest.TestCase):
 
     def test_workflow_uses_current_helper_for_old_tag(self):
         root = Path(self.tmp.name)
+        attach_job = job(read("release.yml"), "attach")
+        checkouts = re.findall(r"^      - uses: actions/checkout@[^\n]+\n((?:        [^\n]+\n?)+)",
+                               attach_job, re.M)
+        helper_checkout = [step for step in checkouts if "path: release-workflow" in step]
+        self.assertEqual(len(helper_checkout), 1)
+        self.assertIn("ref: ${{ github.workflow_sha }}", helper_checkout[0])
         _, sha = release_checkout(root, TAG)
         old_helper = root / "release-source/cli/tool/attach_release.py"
         old_helper.parent.mkdir(parents=True)
@@ -204,7 +210,7 @@ class AttachReleaseTests(unittest.TestCase):
         assets = {name: b"published" for name in NAMES}
         assets[SUMS] = b"old invalid seal"
         folder = self.release(assets=assets)
-        script = release_step(job(read("release.yml"), "attach"), "Attach the binaries and seal the release")
+        script = release_step(attach_job, "Attach the binaries and seal the release")
         self.assertIsNotNone(script)
         env = dict(self.env, TAG=TAG, SOURCE_SHA=sha, GITHUB_REPOSITORY="o/n", RUNNER_TEMP=str(root))
         result = run_release_step(script, root, **env)

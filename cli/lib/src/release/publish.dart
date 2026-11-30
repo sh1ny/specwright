@@ -458,8 +458,11 @@ Future<(String, String?)> _githubRelease(
     final out = lossy(r.stdout).trim();
     return ('created', out.isEmpty ? null : out.split('\n').last.trim());
   }
-  // another session won the race
-  if (lossy(r.stderr).toLowerCase().contains('already exists')) {
+  // gh may report either its own conflict message or GitHub's validation code.
+  final stderr = lossy(r.stderr).toLowerCase();
+  if (stderr.contains('already exists') ||
+      (stderr.contains('http 422') &&
+          stderr.contains('release.tag_name already_exists'))) {
     final raced = await read();
     if (raced.state == 'existing') {
       _checkExistingRelease(raced, tag, verifiedBody);
