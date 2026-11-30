@@ -173,34 +173,7 @@ Future<Map<String, Object?>> shipBatch(
     }
     await requirePreparedCheckout(forValidation: settings.validate.isNotEmpty);
     if (settings.validate.isNotEmpty) {
-      final windows = Platform.isWindows;
-      // Read commands in command-line mode. In a .cmd file a command that
-      // starts another .cmd can transfer control and skip the remaining lines.
-      final validation = await launch(
-        windows
-            ? [commandInterpreter(Platform.environment), '/d', '/q']
-            : ['/bin/sh', '-c', settings.validate],
-        cwd: git.root,
-        input: windows
-            ? utf8.encode(
-                '@echo off\r\n@chcp 65001 >nul\r\n'
-                '${settings.validate.replaceAll(RegExp(r'\r?\n'), '\r\n')}\r\n'
-                '@exit /b %errorlevel%\r\n',
-              )
-            : null,
-        stdoutCap: 1024 * 1024,
-        stderrCap: 1024 * 1024,
-      );
-      if (validation.exitCode != 0 ||
-          validation.outputTooLarge ||
-          validation.streamError != null) {
-        final error = trimmed(validation.stderr);
-        throw ReleaseStop(
-          'validation_failed',
-          'pr.validate failed'
-              '${error.isEmpty ? ' (exit ${validation.exitCode})' : ': $error'}',
-        );
-      }
+      await _validateRelease(git.root, settings.validate);
       // Keep the project's installed validator tooling available, but discard
       // its result if the checkout stopped representing the prepared commit.
       await requirePreparedCheckout(forValidation: true);
@@ -301,6 +274,36 @@ Future<Map<String, Object?>> shipBatch(
       ...evidence,
       'branch_pushed': pushed,
     });
+  }
+}
+
+Future<void> _validateRelease(String root, String command) async {
+  final windows = Platform.isWindows;
+  // Read commands in command-line mode. In a .cmd file a command that
+  // starts another .cmd can transfer control and skip the remaining lines.
+  final result = await launch(
+    windows
+        ? [commandInterpreter(Platform.environment), '/d', '/q']
+        : ['sh', '-c', command],
+    cwd: root,
+    input: windows
+        ? utf8.encode(
+            '@echo off\r\n@chcp 65001 >nul\r\n'
+            '${command.replaceAll(RegExp(r'\r?\n'), '\r\n')}\r\n'
+            '@exit /b %errorlevel%\r\n',
+          )
+        : null,
+    stdoutCap: 1024 * 1024,
+    stderrCap: 1024 * 1024,
+  );
+  if (result.exitCode != 0 ||
+      result.outputTooLarge ||
+      result.streamError != null) {
+    final error = trimmed(result.stderr);
+    throw ReleaseStop(
+      'validation_failed',
+      'pr.validate failed${error.isEmpty ? ' (exit ${result.exitCode})' : ': $error'}',
+    );
   }
 }
 

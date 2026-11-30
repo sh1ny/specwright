@@ -192,7 +192,7 @@ sys.exit(subprocess.call([real, *args], timeout=30))
                          files={'path with spaces.txt': 'Tracked validation input.\n'})
         self.assert_created()
 
-    @unittest.skipUnless(os.name == 'nt', 'Windows .cmd dispatch')
+    @unittest.skipUnless(os.name == 'nt', 'platform: Windows .cmd dispatch')
     def test_validator_cmd_cannot_skip_a_later_failing_check(self):
         self.setup_batch(validate='validator-ok.cmd\nexit /b 23',
                          files={'validator-ok.cmd': '@exit /b 0\n'})

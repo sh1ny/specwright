@@ -219,8 +219,9 @@ class TestPrepare(BatchRepo):
     def test_missing_sparse_version_glob_match_refuses_before_branch(self):
         self.batch_repo()
         missing = 'skills/specwright-debug/SKILL.md'
-        fx.git(self.work, 'sparse-checkout', 'set', '--cone', 'openspec', 'skills/specwright-pr')
-        self.assertFalse((self.work / missing).exists())
+        fx.git(self.work, 'update-index', '--skip-worktree', '--', missing)
+        (self.work / missing).unlink()
+        self.assertEqual(fx.git(self.work, 'status', '--porcelain'), '')
         before = fx.snapshot(self.work)
         self.assertStops(self.prepare(), missing)
         self.no_branch()

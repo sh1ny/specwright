@@ -28,14 +28,7 @@ With releases enabled in per-change mode, roadmap **close** SHALL list the versi
 - **THEN** close lists no versions, makes no release offer and writes no pending release decision
 
 ### Requirement: Autonomy never passes a gate meant for the owner
-In any mode the agent SHALL NOT supply the owner's agreement itself. Without the owner's explicit agreement it SHALL NOT:
-- mark a user-verified exit criterion passed;
-- write a `Split agreed` line;
-- apply an amendment to an agreed split;
-- enable a pack;
-- publish a release.
-
-In `autonomous` mode each such item SHALL be a row awaiting the owner, and the run SHALL go on where the step allows. A step that stops before its branch exists SHALL write nothing and report the item. Batch mode has no release step and creates no pending release row.
+The agent SHALL NOT pass a user-verified exit criterion, agree to or amend a split, enable a pack or publish a release without the owner's approval. In `autonomous` mode, record an item needing approval in a row awaiting the owner and continue where possible. If the step stops before its branch exists, report the item without writing a file. Batch mode has no release step and creates no pending release row.
 
 #### Scenario: Autonomous close with an agreed split and an amendment
 - **WHEN** autonomous close promotes a Next with a `Split agreed` line and the milestone suggests dropping one of its changes

@@ -260,7 +260,7 @@ The release skill SHALL use the installed `sw` selected by the project stamp. If
 - **THEN** publish exits non-zero with a message naming `release.enabled`, and no tag, commit or GitHub release is created
 
 ### Requirement: Bump writes one commit across the version files
-In per-change mode, bump SHALL take a target version greater than the current one under semver ordering, rewrite only the captured version in every version file, and change no file when any file fails the agreement check. A write error part-way SHALL be reported, and rerunning the same bump SHALL complete it. The orchestrator SHALL commit exactly those files as one tracked task commit on the change branch, before the pre-ship review. In batch mode, standalone bump SHALL refuse before writing and direct the user to `prepare`.
+In per-change mode, bump SHALL require a greater semver target, rewrite only the captured version and leave all files untouched if the agreement check fails. Report a partial write and finish it on retry with the same target. The orchestrator SHALL commit only those files as one tracked task on the change branch before pre-ship review. In batch mode, standalone bump SHALL refuse before writing and direct the user to `prepare`.
 
 #### Scenario: Minor bump
 - **WHEN** the files agree on `0.4.2` and per-change bump runs with `0.5.0`
@@ -294,7 +294,7 @@ In per-change mode publish SHALL stop before any write when V's release commit i
 - **THEN** bump and publish exit non-zero naming both settings, and no file or tag is written
 
 ### Requirement: Notes list the changes merged since the previous release
-In per-change mode, notes for V SHALL list changes merged after the previous release commit through V: use valid `## Release Notes` items, otherwise the change name, archived proposal's first Why sentence and any PR number in main's commit subject. With repo-local planning, read the archived proposals from V's release commit, not a later main tip. Archives that arrive after that commit do not contribute to V's notes. Use the release commit of the highest lower version tagged locally or on the selected code remote, otherwise the first-parent commit where the primary file took the value before V.
+Per-change notes for V SHALL cover changes from the previous release to V. Use the highest lower version tagged locally or on the code remote; if none, start at the first-parent commit where the primary version took its pre-V value. Use valid `## Release Notes` items or the change name, first Why sentence and PR number from main's commit subject, if present. For local planning read archives only at V's release commit.
 
 #### Scenario: One change in the range
 - **WHEN** publish runs for 0.4.2 and only `2026-10-15-pin-openspec-version` was archived between the 0.4.1 and 0.4.2 release commits, and its proposal has no `## Release Notes` section
@@ -344,7 +344,7 @@ In per-change mode, notes for V SHALL list changes merged after the previous rel
 - **THEN** batch publish of 0.6.0 does not refuse `older_untagged` and creates neither older tag
 
 ### Requirement: The release summary comes from the bumping change
-In per-change mode the release summary SHALL be the summary of the change in V's range whose archived `tasks.md` has a ticked task running `release.sh bump --to <V>` or `sw release bump --to <V>` (the form skills write from this change on; the older form stays recognised for earlier releases and backfills) and whose section is valid. When no change or more than one matches, it SHALL be the summary of the last change with a valid section in the notes' order. In batch mode the generated notes SHALL introduce the batch, not use an individual change's summary.
+In per-change mode, the summary SHALL come from the only change with valid notes and a checked `release.sh bump --to <V>` or `sw release bump --to <V>` task in the range. Otherwise use the last valid section in notes order. Batch notes SHALL introduce the batch instead.
 
 #### Scenario: Bumping change archived with another in the same commit
 - **WHEN** the release commit adds the archives `2026-11-02-b-bump` (its `tasks.md` has `- [x] 3.1 release.sh bump --to 0.9.0`) and `2026-11-02-c-other`, both with valid sections, and `c-other` sorts last
@@ -382,7 +382,7 @@ With releases enabled in per-change mode, the task that bumps the version SHALL 
 - **THEN** the instruction does not ask for a `## Release Notes` section, and no task checks one
 
 ### Requirement: Release operations run in the project's sw
-Each `release.sh` subcommand SHALL run as `sw release`, called directly. Per-change mode SHALL preserve its existing command options, JSON fields, error names and exits 0/1/2/3. Release operations in either mode SHALL NOT start Python, bash, sh or a shipped script for their own work, and SHALL read the code repo's VCS backend in process. When the project's installed version is missing or differs from the running `sw`'s version, the command SHALL print one `sw_mismatch` JSON document and exit 1, with no fallback.
+Call `sw release` directly. Per-change mode SHALL preserve its existing options, JSON fields, errors and exits 0/1/2/3. In either mode read the VCS backend in process and do not start Python, bash, sh or a shipped script for release work. If the installed version is missing or differs from the running `sw`, print one `sw_mismatch` JSON document and exit 1 without falling back.
 
 #### Scenario: Publish without Python or bash
 - **WHEN** `sw release publish --version 0.5.0` runs on Linux, Windows and macOS with failing `python`, `python3`, `bash` and `sh` first on `PATH` for `sw`, a merged release commit for 0.5.0, a bare origin and a fake `gh`

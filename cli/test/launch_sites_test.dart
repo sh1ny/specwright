@@ -17,10 +17,9 @@
 //     printed-command, message or label site;
 //   * a shell as a launch command: a literal `bash` or `sh` (with or without
 //     `.exe`), bare or at the end of a path (`/bin/bash`, `/bin/sh`, a Git Bash
-//     path), inside any launch call. No transport through a shell is listed;
+//     path), inside a launch call other than the configured release validator;
 //   * a shell named by absolute path anywhere under `lib/src`. The Windows
-//     `bash -c` stdin transport (C9) is the one listed caller-requested shell
-//     site (`callerShellSites`); it names bash bare and starts nothing itself.
+//     `bash -c` stdin transport (C9) names bash bare but starts nothing itself.
 //
 // Registering a new launch (constraints C1 and C2): add the file and runner
 // symbol to `calls` in [launchAllowlist] with its count and one of the kinds
@@ -54,6 +53,7 @@ class Call {
     this.function,
     this.labels = const {},
     this.binaryArgs,
+    this.validationShell = false,
   });
   final int count;
   final LaunchKind kind;
@@ -68,6 +68,9 @@ class Call {
   /// Script names a call's arguments may hold as a label (the `$0` of the
   /// fence prelude), not as a launched script.
   final Set<String> labels;
+
+  /// The release validator may pass the project's `pr.validate` to `sh -c`.
+  final bool validationShell;
 }
 
 /// A permitted self-launch list: the literal head after the executable, and
@@ -460,11 +463,15 @@ List<String> scanLaunchSites(Map<String, String> sources, Allowlist allow) {
             );
           }
         }
-        for (final shell in _shellLiteral.allMatches(
-          code.substring(open, close),
-        )) {
+        final argv = code.substring(open, close);
+        for (final shell in _shellLiteral.allMatches(argv)) {
+          if (call.validationShell &&
+              shell.start > 0 &&
+              argv.startsWith("['sh', '-c', command]", shell.start - 1)) {
+            continue;
+          }
           findings.add(
-            '$file: $symbol launch command is a shell (${shell.group(0)}); nothing starts a shell by name or path',
+            '$file: $symbol launch command is an unlisted shell (${shell.group(0)})',
           );
         }
       }
@@ -1416,6 +1423,14 @@ const launchAllowlist = Allowlist(
     'release/git.dart': {
       'launch': Call(1, _tool),
       'runBoundedCommand': Call(1, _tool),
+    },
+    'release/ship.dart': {
+      'launch': Call(
+        1,
+        _tool,
+        function: '_validateRelease',
+        validationShell: true,
+      ),
     },
     // `sw update`: external tools through `launch()` (no shell), the network
     // `git ls-remote` bounded. The downloaded `sw` runs only `version --json`

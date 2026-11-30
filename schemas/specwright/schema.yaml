@@ -738,7 +738,7 @@ artifacts:
         `<sw> release notes --proposal <proposal.md>` too. With releases off
         or in `release.mode: batch`, add no bump task. In batch mode keep the
         proposal's `## Release Notes` section and update it during apply as
-        usual. Leave the version files for `sw release prepare`.
+        usual. Leave the version files for `<sw> release prepare`.
 
       Reference specs for what needs to be built, design for how to build it.
     requires:
