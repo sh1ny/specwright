@@ -219,7 +219,7 @@ void main() {
     });
 
     const usageLine =
-        'usage: vcs.sh <command> --repo <dir> --role code|store '
+        'usage: sw vcs <command> --repo <dir> --role code|store '
         '[--code <dir>] [options] [-- paths...]';
 
     test('a missing --repo or a bad --role gives the usage line', () {
@@ -421,6 +421,21 @@ void main() {
         expect(doc(out)['error'], 'usage', reason: '$args');
       }
     });
+
+    test(
+      'a recognized command with missing required options names sw vcs',
+      () async {
+        final (code, out, _) = await run([
+          '--project',
+          repo.path,
+          'vcs',
+          'state',
+        ]);
+        expect(code, 2);
+        expect(doc(out)['error'], 'usage');
+        expect(doc(out)['message'], startsWith('usage: sw vcs '));
+      },
+    );
 
     test('the old handoff flag is an unknown option, exit 2', () async {
       for (final args in [

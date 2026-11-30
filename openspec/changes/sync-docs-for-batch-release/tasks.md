@@ -32,8 +32,8 @@
 
 ## 2. Native CLI usage
 
-- [ ] 2.1 Extend the CLI boundary tests and confirm the usage assertions fail on the old output. Run only the modified Dart test files through `mise`.
-- [ ] 2.2 Update release usage and VCS and fence argument diagnostics. Re-run the modified Dart test files and smoke the actual CLI usage.
+- [x] 2.1 Extend the CLI boundary tests and confirm the usage assertions fail on the old output. Run only the modified Dart test files through `mise`.
+- [x] 2.2 Update release usage and VCS and fence argument diagnostics. Re-run the modified Dart test files and smoke the actual CLI usage.
 
 ## Workflow follow-up
 
