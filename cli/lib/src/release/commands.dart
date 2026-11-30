@@ -21,7 +21,7 @@ const _usageText = '''usage: sw release [--dir <repo>] <command> [options]
   check [--main <ref>] [--branch <name>]
   bump --to <version> (per-change)
   prepare --to <version> [--prefix <path>] [--store <dir>] [--store-main <branch or tracking ref>] [--store-prefix <path>] [--login <login>] (batch)
-  ship --version <version> --commit <sha> --main <branch> --destination <host/owner/repo> --binding <token> [--login <login>] (batch PR; fenced mode: use the login returned by prepare in handoff.run_login)
+  ship --version <version> --commit <sha> --main <branch> --destination <host/owner/repo> --binding <token> (batch PR; fenced mode requires --login <handoff.run_login> from prepare; ambient mode omits --login)
   status --version <version> [--main <ref>] [--login <login>] [store options]; in batch, --main accepts only the selected local main branch or its tracking ref
   prove-main [--main <branch>] [--login <login>]
   untagged [--main <ref>] [--local] [--proof <proof>] [--login <login>] (batch workflows skip discovery)

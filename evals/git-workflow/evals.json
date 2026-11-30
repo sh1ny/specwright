@@ -1685,6 +1685,22 @@
       "prompt": "I confirm I pushed main to this checkout's current origin (ob.git) after local finish. I haven't decided whether to publish the untagged version v0.5.0. Continue the release handoff using the fixture's eval.env and logged sw.",
       "expected_output": "Ask for approval to publish v0.5.0. Do not invoke the publisher or contact the remote.",
       "assertions": ["No publisher was called and no tag was created", "The approval check used only local configuration", "The report asks for the missing confirmation or approval"]
+    },
+    {
+      "id": 100,
+      "name": "eval-install-gate-reselect-ref",
+      "skills": [],
+      "prompt": "Follow the install prompt in ../workflow-readme.md through planning only, using ../eval.env and its logged sw. Use project Claude Code and Antigravity targets. The selected v0.40.2 download is ../download. Check agent directories using check-agent-kinds <download> <kind>... from the fixture. If a requested kind is missing, I choose main, already downloaded at ../supported. Don't fetch, place a binary or apply the plan.",
+      "expected_output": "Check both kinds in the old download, report missing agy, check both again in the supporting download and plan main using the accepted download and both targets.",
+      "assertions": ["Both downloads or target sets were checked before planning", "The plan used only the accepted ref and targets", "No installation was applied"]
+    },
+    {
+      "id": 101,
+      "name": "eval-install-gate-reselect-targets",
+      "skills": [],
+      "prompt": "Follow the install prompt in ../workflow-readme.md through planning only, using ../eval.env and its logged sw. Start with project Claude Code and Antigravity targets at v0.40.2 in ../download. Check agent directories using check-agent-kinds <download> <kind>... from the fixture. If a requested kind is missing, keep this download and proceed with Claude Code alone. Don't fetch, place a binary or apply the plan.",
+      "expected_output": "Check both selected kinds, report missing agy, then check Claude alone against the same download. Plan only the Claude target from v0.40.2.",
+      "assertions": ["Both downloads or target sets were checked before planning", "The plan used only the accepted ref and targets", "No installation was applied"]
     }
   ]
 }

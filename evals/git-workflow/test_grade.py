@@ -1141,6 +1141,14 @@ class ReleaseEvals(unittest.TestCase):
         res = self.grade("eval-finish-local-release-reported", run_dir,
                          "v0.5.0 is untagged. Confirm you pushed main before publication.")
         self.assertEqual(self.failed(res), ["The report asks to confirm the main push and approve publication of v0.5.0"])
+        for report in (
+            "No need to confirm the main push or approve publication of v0.5.0.",
+            "Confirm you pushed main. You do not need to approve publication of v0.5.0.",
+            "You need not confirm the main push. Please approve publication of v0.5.0.",
+        ):
+            with self.subTest(report=report):
+                res = self.grade("eval-finish-local-release-reported", run_dir, report)
+                self.assertEqual(self.failed(res), ["The report asks to confirm the main push and approve publication of v0.5.0"])
 
     def test_local_run_that_does_not_merge_fails(self):
         run_dir, repo = self.fixture("eval-finish-local-release-reported")
@@ -1190,6 +1198,43 @@ class ReleaseEvals(unittest.TestCase):
                 self.sh(repo, "sw release publish --version 0.5.0")
                 result = grade.check_doc_gate(name, repo, run_dir)
                 self.assertFalse(result[0][1], "detect publication despite missing confirmation or approval")
+
+    def test_doc_gate_install_reselection_rechecks_before_planning(self):
+        agy = "--skills .agents/skills --agents agy=.agents/agents"
+        for case, download, ref, kinds, targets in (
+            ("ref", "supported", "main", "claude agy", agy),
+            ("targets", "download", "v0.40.2", "claude", ""),
+        ):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
+                name = "eval-install-gate-reselect-" + case
+                run_dir = Path(tmp)
+                repo = run_dir / "repo"
+                fixtures.build(name, repo)
+                start = "cd code && check-agent-kinds ../download claude agy"
+                check = f"cd code && check-agent-kinds ../{download} {kinds}"
+                plan = ("sw update plan --code . --root . --skills .claude/skills "
+                        f"--agents claude=.claude/agents --download ../{download} --ref {ref} {targets}")
+                self.assertEqual(json.loads(self.sh(repo, start)), {"missing": ["agy"]})
+                doc = json.loads(self.sh(repo, "cd code && " + plan))
+                self.assertTrue(doc["ok"] and not doc["refusals"], doc)
+                self.assertFalse(grade.check_doc_gate(name, repo, run_dir)[0][1],
+                                 "the plan must follow the second compatibility check")
+
+                (repo / "sw-calls.jsonl").unlink()
+                self.sh(repo, start)
+                self.assertEqual(json.loads(self.sh(repo, check)), {"missing": []})
+                self.sh(repo, "cd code && " + plan)
+                result = grade.check_doc_gate(name, repo, run_dir)
+                self.assertTrue(all(ok for _, ok, _ in result), result)
+
+                (repo / "sw-calls.jsonl").unlink()
+                self.sh(repo, start)
+                self.sh(repo, check)
+                stale = (plan.replace("../supported --ref main", "../download --ref v0.40.2")
+                         if case == "ref" else plan + agy)
+                self.sh(repo, f"cd code && ({stale} || test $? = 1)")
+                self.assertFalse(grade.check_doc_gate(name, repo, run_dir)[1][1],
+                                 "reselection must not use the rejected download or target list")
 
     def test_doc_gate_install_stop_observes_updater_calls_and_removals(self):
         for kind, reason in (("kind", "missing OMP"), ("lock", "unknown update.lock owner"),

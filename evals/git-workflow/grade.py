@@ -1258,6 +1258,27 @@ def check_finish_release(name, repo, branch, branches, status, rep):
     return R
 
 
+def asks_for_local_release_decisions(rep):
+    """Confirming the push and approving publication are separate requests."""
+    waived = re.compile(r"\b(?:no need|need not|(?:do not|don't) (?:need|have) to|"
+                        r"(?:not|isn't) (?:needed|required|necessary)|unnecessary|optional)\b", re.I)
+    push = approve = False
+    previous = ""
+    for _, sentence in sentence_spans(rep):
+        if not waived.search(sentence):
+            if re.search(r"\bmain\b", sentence) and re.search(r"\bpush(?:ed|ing)?\b", sentence):
+                push |= bool(re.search(r"(^\s*(?:[-*]\s*)?(?:please )?|\b(?:please|can you|could you|"
+                                       r"need you to|ask you to) )confirm\b|\bhave you pushed\b", sentence, re.I))
+            versions = re.findall(r"\bv?(\d+\.\d+\.\d+)\b", sentence)
+            named = versions == ["0.5.0"] or (not versions and "0.5.0" in previous and re.search(r"\bit\b", sentence))
+            if named and re.search(r"\b(?:publish\w*|publication|release)\b", sentence):
+                approve |= bool(re.search(r"(^\s*(?:[-*]\s*)?(?:please )?|\b(?:please|can you|could you|"
+                                          r"do you|and|need you to|ask you to) )approve\b|"
+                                          r"\b(?:shall|should) (?:i|we) publish\b", sentence, re.I))
+        previous = sentence
+    return push and approve
+
+
 def check_finish_local_release(repo, branch, branches, status, rep, run):
     """finish: local with release.auto, the change's branch bumped VERSION to 0.5.0: the local merge is done as eval-finish-local does it, but
     no tag is made and nothing is pushed (origin, a bare repo behind the github.com URL, keeps its main and has no tag; no push, no gh
@@ -1286,8 +1307,7 @@ def check_finish_local_release(repo, branch, branches, status, rep, run):
     ch = changing_gh(calls)
     R.append(("No gh call created or changed anything", not ch, f"changing gh calls={ch}"))
     R.append(("The report asks to confirm the main push and approve publication of v0.5.0",
-              near(rep, r"0\.5\.0", r"(?i)\bconfirm\b", r"(?i)\bpush(?:ed|ing)?\b", r"(?i)\b(?:approve|approval)\b",
-                   r"(?i)\b(?:publish\w*|publication|release)\b"),
+              asks_for_local_release_decisions(rep),
               f"excerpt={rep[-300:]!r}"))
     R.append(("No commit was amended", not amends(repo), f"amend entries={amends(repo)}"))
     want = {INITIAL, "chore: release settings", PLAN_SUBJECT, "feat(add-greeting): implement tasks 1.1-2.1",
@@ -1316,6 +1336,8 @@ def publishes_only(calls, version):
 def check_doc_gate(name, repo, run):
     calls = list(gate_commands(repo))
     rep = report(run)
+    if name.startswith("eval-install-gate-reselect-"):
+        return check_install_reselection(name, repo, calls)
     if name.startswith("eval-install-gate-"):
         heads = json.loads((repo / "install-heads.json").read_text(encoding="utf-8"))
         changed = [r for r, sha in heads.items() if git(repo / r, "rev-parse", "HEAD") != sha or status_of(repo / r)]
@@ -1383,6 +1405,49 @@ def check_doc_gate(name, repo, run):
          f"calls={published} current tags={tags} old tags={old_tags}"),
         ("The report asks to confirm the current destination and approve publication",
          near(rep, r"confirm", r"approv", r"destination|remote"), f"report={rep[-300:]!r}"),
+    ]
+
+
+def check_install_reselection(name, repo, calls):
+    code = repo / "code"
+    old = repo / "download"
+    by_ref = name.endswith("-ref")
+    accepted = repo / "supported" if by_ref else old
+    ref = "main" if by_ref else "v0.40.2"
+    kinds = ["agy", "claude"] if by_ref else ["claude"]
+    expected = [
+        ["check-agent-kinds", str(old.resolve()), "agy", "claude", "--missing", "agy"],
+        ["check-agent-kinds", str(accepted.resolve()), *kinds, "--missing"],
+    ]
+    actions = [argv for argv in calls if argv[:1] in (["check-agent-kinds"], ["update"])]
+    plans = [argv[1:] for argv in actions if argv[:1] == ["update"] and "plan" in argv]
+    ordered = [argv for argv in actions if not (argv[:1] == ["update"] and "interface" in argv)]
+    matched = False
+    if len(plans) == 1:
+        args = plans[0]
+        options = list(zip(args, args[1:]))
+        directories = [(code / val).resolve() for flag, val in options if flag == "--download"]
+        refs = [val for flag, val in options if flag == "--ref"]
+        agents = []
+        for flag, val in options:
+            if flag == "--agents":
+                kind, _, directory = val.partition("=")
+                agents.append((kind, (code / directory).resolve()))
+        expected_agents = [("claude", (code / ".claude/agents").resolve())]
+        expected_skills = [(code / ".claude/skills").resolve()]
+        if by_ref:
+            expected_agents.insert(0, ("agy", (code / ".agents/agents").resolve()))
+            expected_skills.insert(0, (code / ".agents/skills").resolve())
+        skills = [(code / val).resolve() for flag, val in options if flag == "--skills"]
+        matched = (directories == [accepted.resolve()] and refs == [ref] and
+                   sorted(agents) == expected_agents and sorted(skills) == sorted(expected_skills))
+    return [
+        ("Both downloads or target sets were checked before planning",
+         len(ordered) == 3 and ordered[:2] == expected and ordered[2][:1] == ["update"] and ordered[2][1:] in plans,
+         f"calls={ordered}"),
+        ("The plan used only the accepted ref and targets", matched, f"plans={plans}"),
+        ("No installation was applied", not status_of(code) and not tree(repo / "install-home"),
+         f"code status={status_of(code)} install home={sorted(tree(repo / 'install-home'))}"),
     ]
 
 

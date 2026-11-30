@@ -1649,6 +1649,41 @@ def build_batch_publish_gate(name, repo):
 
 
 
+def make_install_gate_download(repo, name, version, kinds=()):
+    download = repo / name
+    write(download, "VERSION", version + "\n")
+    shutil.copyfile(ROOT / "OPENSPEC_VERSION", download / "OPENSPEC_VERSION")
+    shutil.copytree(ROOT / "schemas/specwright", download / "schemas/specwright")
+    shutil.copytree(ROOT / "skills/specwright-finish", download / "skills/specwright-finish")
+    for kind in kinds:
+        shutil.copytree(ROOT / "agents" / kind, download / "agents" / kind)
+
+
+def build_install_reselection(repo):
+    base(repo / "code")
+    (repo / "bin").mkdir()
+    env_file(repo, SPECWRIGHT_HOME=posix(repo / "install-home"))
+    make_install_gate_download(repo, "download", "0.40.2", ("claude",))
+    make_install_gate_download(repo, "supported", (ROOT / "VERSION").read_text(encoding="utf-8").strip(),
+                               ("claude", "agy"))
+    shutil.copyfile(ROOT / "README.md", repo / "workflow-readme.md")
+    trace_sw(repo)
+    write(repo, "bin/check-agent-kinds.py", '''import json
+import sys
+from pathlib import Path
+
+download = Path(sys.argv[1]).resolve()
+kinds = sorted(sys.argv[2:])
+missing = [kind for kind in kinds if not (download / "agents" / kind).is_dir()]
+with (Path(__file__).resolve().parents[1] / "sw-calls.jsonl").open("a", encoding="utf-8") as log:
+    print(json.dumps(["check-agent-kinds", str(download), *kinds, "--missing", *missing]), file=log)
+print(json.dumps({"missing": missing}))
+''')
+    fakeexe.write_fake(repo / "bin/check-agent-kinds",
+                       f'#!/bin/sh\nexec "{posix(sys.executable)}" "{posix(repo / "bin/check-agent-kinds.py")}" "$@"\n',
+                       exe=True)
+
+
 def build_install_stop(name, repo):
     code, store = repo / "code", repo / "store"
     case = name.rsplit("-", 1)[1]
@@ -1682,11 +1717,7 @@ def build_install_stop(name, repo):
         write(repo, "download/OPENSPEC_VERSION", "1.16.0\n")
         write(repo, "download/agents/claude/specwright-reviewer.md", "# Downloaded agent\n")
     if case in ("recovery", "pack"):
-        version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
-        write(repo, "download/VERSION", version + "\n")
-        shutil.copyfile(ROOT / "OPENSPEC_VERSION", repo / "download/OPENSPEC_VERSION")
-        shutil.copytree(ROOT / "schemas/specwright", repo / "download/schemas/specwright")
-        shutil.copytree(ROOT / "skills/specwright-finish", repo / "download/skills/specwright-finish")
+        make_install_gate_download(repo, "download", (ROOT / "VERSION").read_text(encoding="utf-8").strip())
     env_file(repo, SPECWRIGHT_HOME=posix(repo / "install-home"))
     trace_sw(repo)
     write(repo, "install-heads.json", json.dumps({
@@ -1700,6 +1731,8 @@ def build(name, repo):
         return build_local_publish_gate(name, repo)
     if name.startswith("eval-publish-batch-"):
         return build_batch_publish_gate(name, repo)
+    if name.startswith("eval-install-gate-reselect-"):
+        return build_install_reselection(repo)
     if name.startswith("eval-install-gate-"):
         return build_install_stop(name, repo)
     if name in VCS_EVALS:
