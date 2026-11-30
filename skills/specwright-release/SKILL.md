@@ -51,7 +51,7 @@ Batch mode only; run when the maintainer chooses a version. Run batches one at a
      --destination <handoff.destination> --binding <handoff.binding>
    ```
 
-   Add `--login <handoff.run_login>` in fenced mode. Ship checks the version against freshly fetched main, runs `pr.validate`, pushes only the prepared commit to `release/v<version>`, and verifies the PR's head and base. If a GitButler workspace includes changes outside the prepared commit, unapply the other branches before validating. Report the PR URL only on success. On failure, keep the original evidence and login. `branch_pushed: null` means ship could not confirm the push. Retry with the same evidence; if the push landed, ship finds or creates the PR without pushing again. Do not run change **ship** or **watch**, merge, or publish as part of preparation.
+   Add `--login <handoff.run_login>` in fenced mode. Ship checks the version against freshly fetched main, runs `pr.validate`, pushes only the prepared commit to `release/v<version>`, and verifies the PR's head and base. For configured validation, use a full checkout without assume-unchanged or skip-worktree flags. If a GitButler workspace includes changes outside the prepared commit, unapply the other branches. Report the PR URL only on success. On failure, keep the original evidence and login. `branch_pushed: null` means ship could not confirm the push. Retry with the same evidence; if the push landed, ship finds or creates the PR without pushing again. Do not run change **ship** or **watch**, merge, or publish as part of preparation.
 
 ## Release notes
 

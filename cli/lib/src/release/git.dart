@@ -491,13 +491,29 @@ class ReleaseGit {
   Set<String>? _published;
 
   /// A local `git` call: no deadline.
-  Future<LaunchResult> run(List<String> args, {List<int>? input}) =>
-      _localGit(['git', ...args], _ambient, input: input);
+  Future<LaunchResult> run(
+    List<String> args, {
+    List<int>? input,
+    Future<void> Function(List<int>)? stdoutSink,
+  }) => _localGit(
+    ['git', ...args],
+    _ambient,
+    input: input,
+    stdoutSink: stdoutSink,
+  );
+
   Future<LaunchResult> _localGit(
     List<String> command,
     Map<String, String> env, {
     List<int>? input,
-  }) => launch(command, cwd: root, input: input, environment: env);
+    Future<void> Function(List<int>)? stdoutSink,
+  }) => launch(
+    command,
+    cwd: root,
+    input: input,
+    environment: env,
+    stdoutSink: stdoutSink,
+  );
 
   /// The trimmed stdout of a local `git` call.
   Future<String> text(List<String> args) async =>
@@ -511,19 +527,9 @@ class ReleaseGit {
   Future<bool> refExists(String ref) =>
       succeeds(['rev-parse', '--verify', '--quiet', '$ref^{commit}']);
 
-  /// True when [sha] is an ancestor of [tip]; a strict check never treats a
-  /// failed ancestry read as evidence that the commit is outside the range.
-  Future<bool> isAncestor(String sha, String tip, {bool strict = false}) async {
-    final r = await run(['merge-base', '--is-ancestor', sha, tip]);
-    if (strict && r.exitCode != 0 && r.exitCode != 1) {
-      throw ReleaseStop(
-        'incomplete_batch_history',
-        'cannot prove ancestry of $sha at $tip: ${trimmed(r.stderr)}',
-        code: 3,
-      );
-    }
-    return r.exitCode == 0;
-  }
+  /// True when [sha] is an ancestor of [tip].
+  Future<bool> isAncestor(String sha, String tip) =>
+      succeeds(['merge-base', '--is-ancestor', sha, tip]);
 
   /// A `git` command that reaches origin (`ls-remote`, `fetch`, `push`), under
   /// the network bounds. Throws [ReleaseCut] when a bound stopped it.

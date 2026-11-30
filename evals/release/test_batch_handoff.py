@@ -204,6 +204,24 @@ sys.exit(subprocess.call([real, *args], timeout=30))
         self.assertEqual(self.remote_tip(), '')
         self.assertFalse(any(call['argv'][:2] == ['pr', 'create'] for call in self.gh_calls()))
 
+    def test_flagged_local_edit_cannot_make_validation_pass(self):
+        validator = (f'"{sys.executable}" -c "from pathlib import Path; import sys; '
+                     "sys.exit(Path('validator.txt').read_text().strip() != 'OK')\"")
+        self.setup_batch(validate=validator, files={'validator.txt': 'FAIL\n'})
+        for flag in ('assume-unchanged', 'skip-worktree'):
+            with self.subTest(flag=flag):
+                fx.git(self.work, 'update-index', '--' + flag, '--', 'validator.txt')
+                fx.write(self.work, 'validator.txt', 'OK\n')
+                self.assertEqual(fx.git(self.work, 'status', '--porcelain'), '')
+                try:
+                    code, doc, raw = self.ship()
+                    self.assertNotEqual(code, 0, raw)
+                    self.assertIn('validator.txt', doc['message'], raw)
+                    self.assertEqual(self.remote_tip(), '')
+                finally:
+                    fx.write(self.work, 'validator.txt', 'FAIL\n')
+                    fx.git(self.work, 'update-index', '--no-' + flag, '--', 'validator.txt')
+
     def test_untracked_file_blocks_validation_despite_git_config(self):
         self.setup_batch(validate='exit 17')
         fx.git(self.work, 'config', 'status.showUntrackedFiles', 'no')

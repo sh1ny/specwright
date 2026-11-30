@@ -682,6 +682,22 @@ class TestStoreDiscovery(BatchRepo, legacy.GhFlow):
         self.assertEqual(doc['error'], 'pr_discovery_failed', raw)
         self.no_branch()
 
+    def test_off_main_merge_object_is_not_required(self):
+        self.batch_repo(remote=True)
+        self.connect()
+        current = fx.commit(self.work, 'Merge current code', allow_empty=True)
+        fx.push(self.work)
+        store = fx.make_store(self.tmp, [('rewritten', 'Old code.', False),
+                                         ('current', 'New code.', False)])
+        off_main = 'a' * 40
+        self.assertEqual(fx.git(self.work, 'cat-file', '-t', off_main, check=False), '')
+        legacy.TestStoreNotes.pull(self, 41, 'rewritten', off_main)
+        legacy.TestStoreNotes.pull(self, 42, 'current', current)
+        self.save()
+        doc = self.prepared('0.6.0', '--store', str(store), env=self.env())
+        self.assertIn('New code.', doc['notes'])
+        self.assertNotIn('Old code.', doc['notes'])
+
     def assert_ancestry_failure_stops(self, *, at_previous):
         self.batch_repo(remote=True)
         self.connect()
@@ -695,8 +711,7 @@ class TestStoreDiscovery(BatchRepo, legacy.GhFlow):
         store = fx.make_store(self.tmp, [(name, 'Planning evidence.', False)])
         legacy.TestStoreNotes.pull(self, 42, name, commit)
         self.save()
-        compare_to = previous if at_previous else head
-        env = git_filter(self.tmp, f"args[:2] == ['merge-base', '--is-ancestor'] and args[-1] == {compare_to!r}", """
+        env = git_filter(self.tmp, f"args == ['rev-list', {f'{previous}..{head}'!r}]", """
     print('ancestry object unreadable', file=sys.stderr)
     sys.exit(128)""", self.env(), fx.transport_git(self.tmp))
         code, doc, raw = self.prepare('0.6.0', '--store', str(store), env=env)
@@ -704,10 +719,10 @@ class TestStoreDiscovery(BatchRepo, legacy.GhFlow):
         self.assertIn('ancestry object unreadable', doc['message'], raw)
         self.no_branch()
 
-    def test_main_ancestry_failure_stops(self):
+    def test_unreadable_store_merge_range_stops(self):
         self.assert_ancestry_failure_stops(at_previous=False)
 
-    def test_previous_boundary_ancestry_failure_stops(self):
+    def test_unreadable_store_merge_range_cannot_drop_a_prior_pr(self):
         self.assert_ancestry_failure_stops(at_previous=True)
 
 

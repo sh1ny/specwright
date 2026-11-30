@@ -1,7 +1,10 @@
+import 'dart:convert';
+
 import 'package:path/path.dart' as p;
 
 import '../pr/identity.dart' show matchesPull;
 import '../vcs/document.dart' show decodeJson;
+import 'batch_notes.dart' show gitOid;
 import 'git.dart';
 import 'history.dart';
 import 'notes.dart' show archiveMarkerMatches, changeName;
@@ -66,6 +69,54 @@ Future<List<RangeCommit>> rangeCommits(
           subject: line.substring(line.indexOf('\x02') + 1),
         ),
   ];
+}
+
+/// Intersect the verified code range with the reported PR merge commits,
+/// without reading objects referenced only by an off-main PR.
+Future<Set<String>> _reachablePulls(
+  ReleaseGit git,
+  String? prev,
+  String rel,
+  Set<String> candidates,
+) async {
+  if (candidates.isEmpty) return const {};
+  final intersection = _PullIntersection(candidates);
+  final lines = ascii.decoder.startChunkedConversion(
+    const LineSplitter().startChunkedConversion(intersection),
+  );
+  final result = await git.run([
+    'rev-list',
+    prev == null ? rel : '$prev..$rel',
+  ], stdoutSink: (chunk) async => lines.add(chunk));
+  lines.close();
+  if (result.exitCode != 0 ||
+      result.streamError != null ||
+      intersection.invalidLine) {
+    final error = trimmed(result.stderr);
+    throw ReleaseStop(
+      'incomplete_batch_history',
+      'cannot read the batch code range${error.isEmpty ? '' : ': $error'}',
+      code: 3,
+    );
+  }
+  return intersection.reachable;
+}
+
+class _PullIntersection implements Sink<String> {
+  _PullIntersection(this.candidates);
+
+  final Set<String> candidates;
+  final reachable = <String>{};
+  var invalidLine = false;
+
+  @override
+  void add(String sha) {
+    if (!gitOid.hasMatch(sha)) invalidLine = true;
+    if (candidates.remove(sha)) reachable.add(sha);
+  }
+
+  @override
+  void close() {}
 }
 
 /// The names of the archive directories under `<prefix>/changes/archive/` at
@@ -393,6 +444,7 @@ Future<ChangeSet> storeChanges(
         (a, b) =>
             ((a['number'] as int?) ?? 0).compareTo((b['number'] as int?) ?? 0),
       );
+    final eligible = <(String sha, String dir, int? pr)>[];
     for (final pull in pulls) {
       final head = _map(pull['head']);
       final sha = pull['merge_commit_sha'];
@@ -412,18 +464,26 @@ Future<ChangeSet> storeChanges(
         continue;
       }
       final name = headRef.substring(headRef.lastIndexOf('/') + 1);
-      if (!candidates.containsKey(name) ||
-          headRef != '${branchPrefix(name)}/$name' ||
-          found.any((f) => f.$2 == candidates[name])) {
-        continue;
+      final dir = candidates[name];
+      if (dir != null && headRef == '${branchPrefix(name)}/$name') {
+        eligible.add((sha, dir, pull['number'] as int?));
       }
-      if (await git.isAncestor(sha, rel, strict: batch) &&
-          !(prev != null && await git.isAncestor(sha, prev, strict: batch))) {
-        found.add((
-          position[sha] ?? position.length,
-          candidates[name]!,
-          pull['number'] as int?,
-        ));
+    }
+    final reachable = batch
+        ? await _reachablePulls(git, prev, rel, {
+            for (final row in eligible) row.$1,
+          })
+        : null;
+    final matched = <String>{};
+    for (final (sha, dir, pr) in eligible) {
+      if (matched.contains(dir)) continue;
+      final inRange = reachable != null
+          ? reachable.contains(sha)
+          : await git.isAncestor(sha, rel) &&
+                !(prev != null && await git.isAncestor(sha, prev));
+      if (inRange) {
+        matched.add(dir);
+        found.add((position[sha] ?? position.length, dir, pr));
       }
     }
   }

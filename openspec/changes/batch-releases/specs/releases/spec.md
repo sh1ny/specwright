@@ -74,6 +74,10 @@ The release skill SHALL check the prepared version against freshly fetched main 
 - **WHEN** freshly fetched main carries the prepared version or a newer one, validation fails, or the checked tip no longer matches the prepared commit
 - **THEN** no branch is pushed and no PR is created by that run
 
+#### Scenario: Git status hides a validator input
+- **WHEN** a tracked file is marked assume-unchanged or skip-worktree and `pr.validate` is configured
+- **THEN** ship names the flagged file and stops before validation or push
+
 #### Scenario: Branch moves after the push reads the expected tip
 - **WHEN** the release branch moves after the push has bound the verified commit
 - **THEN** the push sends at most the verified commit to `release/vV`, never its unverified replacement
