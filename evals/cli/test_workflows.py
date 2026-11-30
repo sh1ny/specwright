@@ -241,6 +241,9 @@ class ReleaseTests(unittest.TestCase):
                     if expected == branch_sha:
                         for item in (tag, tag_sha, branch_sha):
                             self.assertIn(item, result.stderr)
+                    else:
+                        self.assertIn("expected_commit must be a full 40-character hexadecimal commit SHA",
+                                      result.stderr)
             for expected in (tag_sha, tag_sha.upper()):
                 with self.subTest(expected=expected):
                     output.unlink(missing_ok=True)
