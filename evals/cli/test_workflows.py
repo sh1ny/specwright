@@ -196,7 +196,23 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(matching.returncode, 0, matching.stdout + matching.stderr)
             self.assertEqual(output.read_text().splitlines(), [f"sha={commit}"])
 
-    def test_manual_dispatch_resolves_requested_tag_not_branch(self):
+    def test_manual_dispatch_requires_expected_commit_input(self):
+        release = read("release.yml")
+        dispatch = block(block(release, "on", 0), "workflow_dispatch", 2)
+        expected = block(block(dispatch, "inputs", 4), "expected_commit", 6)
+        self.assertRegex(expected, r"(?m)^\s+required: true$")
+        self.assertRegex(expected, r"(?m)^\s+type: string$")
+        self.assertNotRegex(expected, r"(?m)^\s+default:")
+        resolver = job(release, "resolve")
+        self.assertRegex(resolver, r"(?m)^      EXPECTED_COMMIT: \$\{\{ inputs\.expected_commit \}\}$")
+        self.assertRegex(resolver, r"(?m)^      - name: Resolve the source commit\n        id: source$")
+        self.assertRegex(block(resolver, "outputs", 4), r"(?m)^      sha: \$\{\{ steps\.source\.outputs\.sha \}\}$")
+        build = job(release, "build")
+        self.assertRegex(build, r"(?m)^    needs: resolve$")
+        self.assertNotRegex(build, r"(?m)^    if:")
+        self.assertRegex(build, r"(?m)^      ref: \$\{\{ needs\.resolve\.outputs\.sha \}\}$")
+
+    def test_manual_dispatch_checks_expected_commit(self):
         resolver = job(read("release.yml"), "resolve")
         checkout = re.search(r"(?m)^\s+ref: (.+)$", resolver)
         self.assertIsNotNone(checkout, "resolver checkout must select a ref")
@@ -213,11 +229,27 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(ref, f"refs/tags/{tag}")
             release_git(origin, "checkout", "--detach", ref)
             output = root / "output"
-            result = run_release_step(script, origin, TAG=tag, GITHUB_EVENT_NAME="workflow_dispatch",
-                                      GITHUB_SHA=branch_sha, GITHUB_OUTPUT=str(output))
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            env = dict(TAG=tag, GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_SHA=branch_sha,
+                       GITHUB_OUTPUT=str(output))
             self.assertNotEqual(tag_sha, branch_sha)
-            self.assertEqual(output.read_text().splitlines(), [f"sha={tag_sha}"])
+            for expected in (branch_sha, tag_sha[:12], "", "g" * 40, tag_sha + "0"):
+                with self.subTest(expected=expected):
+                    output.unlink(missing_ok=True)
+                    result = run_release_step(script, origin, **env, EXPECTED_COMMIT=expected)
+                    self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertFalse(output.exists(), "a refused dispatch exported a build commit")
+                    if expected == branch_sha:
+                        for item in (tag, tag_sha, branch_sha):
+                            self.assertIn(item, result.stderr)
+                    else:
+                        self.assertIn("expected_commit must be a full 40-character hexadecimal commit SHA",
+                                      result.stderr)
+            for expected in (tag_sha, tag_sha.upper()):
+                with self.subTest(expected=expected):
+                    output.unlink(missing_ok=True)
+                    result = run_release_step(script, origin, **env, EXPECTED_COMMIT=expected)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertEqual(output.read_text().splitlines(), [f"sha={tag_sha}"])
 
     def test_attach_rejects_moved_or_deleted_tag(self):
         script = release_step(job(read("release.yml"), "attach"), "Attach the binaries and seal the release")
