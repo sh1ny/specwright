@@ -5,7 +5,7 @@ import '../pr/context.dart';
 import '../pr/identity.dart' show matchesPull;
 import '../pr/pair.dart' show PairStop;
 import '../pr/workflow.dart';
-import '../process/launch.dart' show launch;
+import '../process/launch.dart' show LaunchResult, launch;
 import '../vcs/args.dart';
 import '../vcs/stop.dart';
 import 'batch_notes.dart';
@@ -159,14 +159,21 @@ Future<Map<String, Object?>> shipBatch(
           );
         }
       }
-      final validation = await launch(
-        Platform.isWindows
-            ? ['cmd.exe', '/d', '/c', settings.validate]
-            : ['/bin/sh', '-c', settings.validate],
+      Future<LaunchResult> runValidation(List<String> command) => launch(
+        command,
         cwd: git.root,
         stdoutCap: 1024 * 1024,
         stderrCap: 1024 * 1024,
       );
+      // cmd.exe parses a command tail as shell text, not as a quoted argv
+      // element. Let it read the trusted validator from a batch file instead.
+      final validation = Platform.isWindows
+          ? await withTempFile(
+              '@echo off\r\n@chcp 65001 >nul\r\n${settings.validate}\r\n',
+              (path) => runValidation([path]),
+              name: 'validate.cmd',
+            )
+          : await runValidation(['/bin/sh', '-c', settings.validate]);
       if (validation.exitCode != 0 ||
           validation.outputTooLarge ||
           validation.streamError != null) {

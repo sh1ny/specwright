@@ -17,14 +17,22 @@ class TestMode(legacy.Flow):
     def test_invalid_mode_before_writes(self):
         self.repo(extra_release='  mode: weekly\n')
         before = fx.snapshot(self.work)
-        code, doc, raw = self.release('bump', '--to', '0.5.0')
+        called = self.tmp / 'git-called'
+        env = wrap_command(self.tmp, 'git', f"""
+from pathlib import Path
+Path({str(called)!r}).touch()
+sys.exit('release settings must be checked before Git')
+""")
+        code, doc, raw = self.release('bump', '--to', '0.5.0', env=env)
         self.assertEqual(code, 1, raw)
         self.assertEqual(doc['error'], 'bad_settings', raw)
         self.assertRegex(doc['message'], r'weekly.*per-change.*batch')
+        self.assertFalse(called.exists())
         self.assertEqual(fx.snapshot(self.work), before)
         proposal = self.work / 'proposal.md'
         proposal.write_text(legacy.section('A change.', fixed=['A fix.']), encoding='utf-8')
-        self.assertEqual(self.release('notes', '--proposal', str(proposal))[0], 0)
+        self.assertEqual(self.release('notes', '--proposal', str(proposal), env=env)[0], 0)
+        self.assertFalse(called.exists())
 
     def test_batch_refuses_bump(self):
         self.repo(extra_release='  mode: batch\n  auto: true\n')
@@ -44,16 +52,75 @@ class TestMode(legacy.Flow):
         self.assertEqual(out[1]['error'], 'version_not_ahead_of_main')
 
 
+def write_delegating_fake(path, source):
+    """A real tool can itself be a shim that searches PATH again."""
+    return legacy.fakeexe.write_python_fake(path, f"""
+import os, sys
+guard = {('SPECWRIGHT_EVAL_FAKE_' + path.name.upper().replace('-', '_'))!r}
+if guard in os.environ:
+    sys.exit('refusing to re-enter fake tool: ' + sys.argv[0])
+os.environ[guard] = '1'
+def normalized(path):
+    return os.path.normcase(os.path.realpath(path))
+fake_dir = normalized({str(path.parent)!r})
+os.environ['PATH'] = os.pathsep.join(
+    item for item in os.environ.get('PATH', '').split(os.pathsep)
+    if normalized(item.strip('"')) != fake_dir
+)
+""" + source)
+
+
 def wrap_command(root, name, source, env=None):
     bin_dir = root / 'bin'
     bin_dir.mkdir(exist_ok=True)
-    script = root / (name + '-logic.py')
-    script.write_text(source, encoding='utf-8')
-    legacy.fakeexe.write_fake(bin_dir / name, legacy.GH_SCRIPT.format(
-        Path(sys.executable).resolve().as_posix(), script.as_posix()), exe=True)
+    write_delegating_fake(bin_dir / name, source)
     run_env = dict(os.environ if env is None else env)
     run_env['PATH'] = os.pathsep.join((str(bin_dir), run_env.get('PATH', '')))
     return run_env
+
+
+class TestDelegatingFake(legacy.Base):
+    def test_tool_shim_resolves_next_executable_without_reentering_fake(self):
+        bin_dir = self.tmp / 'bin'
+        installed_dir = self.tmp / 'installed'
+        bin_dir.mkdir()
+        installed_dir.mkdir()
+        installed = legacy.fakeexe.write_python_fake(installed_dir / 'jj', "print('installed jj')\n")
+        shim = legacy.fakeexe.write_python_fake(self.tmp / 'shim', """
+import os, shutil, subprocess, sys
+if 'FIXTURE_SHIM_ENTERED' in os.environ:
+    sys.exit('fixture shim would recurse')
+os.environ['FIXTURE_SHIM_ENTERED'] = '1'
+sys.exit(subprocess.call([shutil.which('jj'), *sys.argv[1:]], timeout=5))
+""")
+        fake = write_delegating_fake(bin_dir / 'jj', f"""
+import subprocess
+sys.exit(subprocess.call([{str(shim)!r}, *sys.argv[1:]], timeout=8))
+""")
+        env = dict(os.environ)
+        env['PATH'] = os.pathsep.join((str(bin_dir), str(installed.parent), env['PATH']))
+        env.pop('FIXTURE_SHIM_ENTERED', None)
+        result = subprocess.run([str(fake), '--version'], cwd=self.tmp, env=env,
+                                capture_output=True, encoding='utf-8', timeout=12)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.stdout.strip(), 'installed jj')
+
+    def test_even_direct_reentry_stops_before_delegation(self):
+        bin_dir = self.tmp / 'bin'
+        bin_dir.mkdir()
+        fake_path = bin_dir / ('jj.exe' if os.name == 'nt' else 'jj')
+        fake = write_delegating_fake(bin_dir / 'jj', f"""
+import subprocess
+if 'FIXTURE_REENTERED' in os.environ:
+    sys.exit('recursive fake reached its body')
+os.environ['FIXTURE_REENTERED'] = '1'
+sys.exit(subprocess.call([{str(fake_path)!r}], timeout=5))
+""")
+        result = subprocess.run([str(fake)], cwd=self.tmp, capture_output=True,
+                                encoding='utf-8', timeout=8)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('refusing to re-enter fake tool', result.stderr)
+        self.assertNotIn('recursive fake reached its body', result.stderr)
 
 
 def git_filter(root, condition, action, env=None, git=None):
@@ -611,14 +678,14 @@ class TestBackends(BatchRepo):
         env = {**os.environ, 'JJ_CONFIG': str(config), 'JJ_USER': fx.NAME, 'JJ_EMAIL': fx.EMAIL}
         subprocess.run([jj, 'git', 'init', '--colocate'], cwd=self.work, env=env, check=True,
                        capture_output=True, text=True)
-        child_path = env.get('PATH', '')
+        self.assertTrue(os.path.isabs(jj), jj)
         env = wrap_command(self.tmp, 'jj', f"""
 import os, subprocess, sys
 args = sys.argv[1:]
 if args[:3] == ['bookmark', 'set', 'release/v0.6.0']:
     print('cannot advance release bookmark', file=sys.stderr)
     sys.exit(1)
-sys.exit(subprocess.call([{jj!r}, *args], env={{**os.environ, 'PATH': {child_path!r}}}))
+sys.exit(subprocess.call([{jj!r}, *args]))
 """, env)
         self.assertStops(self.prepare(env=env), 'release/v0.6.0', 'cannot advance release bookmark')
         self.assertEqual(self.sha('release/v0.6.0'), base)

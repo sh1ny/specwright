@@ -8,14 +8,15 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_batch_release import BatchRepo, fx, git_filter, legacy
+from test_batch_release import BatchRepo, fx, git_filter, legacy, write_delegating_fake
 
 
 class TestHandoff(BatchRepo, legacy.GhFlow):
     branch = 'release/v0.6.0'
     ref = 'refs/heads/' + branch
 
-    def setup_batch(self, *, validate=None, github=True, finish='pr', backend='git', fenced=False):
+    def setup_batch(self, *, validate=None, github=True, finish='pr',
+                    backend='git', fenced=False, files=None):
         self.batch_repo(remote=True, finish=finish)
         if github:
             self.connect()
@@ -30,7 +31,7 @@ class TestHandoff(BatchRepo, legacy.GhFlow):
         if extra:
             settings = self.work / 'openspec/specwright.yaml'
             fx.write(self.work, 'openspec/specwright.yaml', settings.read_text(encoding='utf-8') + extra)
-        fx.commit(self.work, 'batch settings', allow_empty=True)
+        fx.commit(self.work, 'batch settings', files=files, allow_empty=True)
         fx.push(self.work)
         self.save()
         self.preflight_main = self.sha()
@@ -45,7 +46,7 @@ class TestHandoff(BatchRepo, legacy.GhFlow):
             url = f'https://github.com/{legacy.CODE_SLUG}.git'
             transport = self.tmp / 'bin' / ('jj-git.exe' if os.name == 'nt' else 'jj-git')
             # jj passes Git global flags before `push` and uses the URL, not the remote name.
-            legacy.fakeexe.write_python_fake(transport.with_name('jj-git'), f"""
+            write_delegating_fake(transport.with_name('jj-git'), f"""
 import subprocess, sys
 args = sys.argv[1:]
 rule = {f'url.{origin}.insteadOf={url}'!r}
@@ -146,18 +147,16 @@ sys.exit(subprocess.call([{real_git!r}, '-c', rule, *args]))
     def test_jj_move_after_observing_bookmark_does_not_push_replacement(self):
         self.setup_batch(backend='jj')
         self.pull()
-        legacy.fakeexe.write_python_fake(self.tmp / 'bin' / 'jj', f"""
-import os, subprocess, sys
+        write_delegating_fake(self.tmp / 'bin' / 'jj', f"""
+import subprocess
 from pathlib import Path
 real, branch = {self.jj!r}, {self.branch!r}
 args = sys.argv[1:]
-env = dict(os.environ)
-env['PATH'] = os.pathsep.join(p for p in env['PATH'].split(os.pathsep) if p != {str(self.tmp / 'bin')!r})
 if 'git' in args and args[args.index('git') + 1:args.index('git') + 2] == ['push']:
-    subprocess.run([real, 'new', branch, '-m', 'Replacement release tip'], check=True, env=env)
-    subprocess.run([real, 'bookmark', 'set', branch, '-r', '@'], check=True, env=env)
+    subprocess.run([real, 'new', branch, '-m', 'Replacement release tip'], check=True, timeout=15)
+    subprocess.run([real, 'bookmark', 'set', branch, '-r', '@'], check=True, timeout=15)
     Path({str(self.tmp / 'bookmark-moved')!r}).touch()
-sys.exit(subprocess.call([real, *args], env=env))
+sys.exit(subprocess.call([real, *args], timeout=30))
 """)
         code, doc, raw = self.ship()
         self.assertTrue((self.tmp / 'bookmark-moved').exists(), raw)
@@ -165,6 +164,11 @@ sys.exit(subprocess.call([real, *args], env=env))
         self.assertEqual(doc['pr']['head_sha'], self.candidate['commit'])
         self.assertEqual(self.remote_tip(), self.candidate['commit'])
         self.assert_no_other_refs()
+
+    def test_validation_passes_quoted_path_as_one_argument(self):
+        self.setup_batch(validate='git ls-files --error-unmatch "path with spaces.txt"',
+                         files={'path with spaces.txt': 'Tracked validation input.\n'})
+        self.assert_created()
 
     def test_invalid_handoff_stops_before_push(self):
         self.setup_batch(validate='exit 17')
