@@ -76,3 +76,5 @@ The release guide now explains how to move to batch releases, get a prepared rel
 - Show the available `sw release` commands and options and point argument errors to `sw vcs` and `sw as`.
 - Stop the install prompt before installing an agent target that the selected release does not provide.
 - Keep shared planning files on uninstall and stop removal while required update or pack cleanup is pending.
+- Explain which version and store ref to use when preparing a batch, how to land the release branch, and when it is safe to retry publication.
+- Explain that the default branch sets the PR quiet window and that changing `pr.settle` on a PR counts as a merge policy change.

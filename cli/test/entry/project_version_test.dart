@@ -203,7 +203,13 @@ void main() {
       final usage = doc['message']! as String;
       for (final phrases in [
         ['prepare', '--store-main', '--store-prefix'],
-        ['ship', '--binding', '--login', 'required in fenced mode'],
+        [
+          'ship',
+          '--binding',
+          '--login',
+          'fenced mode: use the login returned by prepare',
+          'handoff.run_login',
+        ],
         ['status', 'tracking ref', 'batch'],
         ['untagged', '--proof', '--local', 'batch workflows skip discovery'],
         ['publish', '--main', '--base', '--proof', 'per-change'],

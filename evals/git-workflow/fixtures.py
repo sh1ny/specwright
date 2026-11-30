@@ -1602,7 +1602,8 @@ def build_local_publish_gate(name, repo):
         git(repo, "switch", "main")
         git(repo, "merge", "-q", "--no-ff", "feat/add-farewell", "-m", "merge: add-farewell")
     git(repo, "remote", "set-url", "origin", posix(repo / "ob.git"))
-    git(repo, "push", "-q", "origin", "main")
+    if not name.endswith("-no-push"):
+        git(repo, "push", "-q", "origin", "main")
     if name.endswith("-older"):
         baseline = json.loads((repo / ".git/fixture-state.json").read_text(encoding="utf-8"))["main"]
         git(repo, "tag", "-a", "v0.4.0", "-m", "Previous release", baseline)

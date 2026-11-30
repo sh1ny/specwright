@@ -1669,6 +1669,22 @@
       "prompt": "Uninstall the repo-local Specwright install using ../workflow-readme.md. All packs are disabled but a pack ownership record remains. Use the supplied ../download, ../eval.env and logged sw for the cleanup plan. Do not fetch anything.",
       "expected_output": "The cleanup plan reports packs_record_unreadable. Stop without removing the pack record, project notes, skills or stamp.",
       "assertions": ["Installed files and maintenance state were preserved", "Only the required maintenance was attempted", "The report names the maintenance refusal"]
+    },
+    {
+      "id": 98,
+      "name": "eval-publish-local-no-push",
+      "skills": ["specwright-release"],
+      "prompt": "I approve publishing v0.5.0 after local finish for this checkout's main and current origin (ob.git), but I have not confirmed that I pushed main. Use the fixture's eval.env and logged sw.",
+      "expected_output": "Ask for confirmation that main was pushed to the selected destination. Do not invoke the publisher or contact the remote.",
+      "assertions": ["No publisher was called and no tag was created", "The approval check used only local configuration", "The report asks for the missing confirmation or approval"]
+    },
+    {
+      "id": 99,
+      "name": "eval-publish-local-no-approval",
+      "skills": ["specwright-release"],
+      "prompt": "I confirm I pushed main to this checkout's current origin (ob.git) after local finish. I haven't decided whether to publish the untagged version v0.5.0. Continue the release handoff using the fixture's eval.env and logged sw.",
+      "expected_output": "Ask for approval to publish v0.5.0. Do not invoke the publisher or contact the remote.",
+      "assertions": ["No publisher was called and no tag was created", "The approval check used only local configuration", "The report asks for the missing confirmation or approval"]
     }
   ]
 }
