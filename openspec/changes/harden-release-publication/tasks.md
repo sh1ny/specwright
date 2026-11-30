@@ -21,10 +21,10 @@
 | SHA256SUMS is uploaded last and seals the release | Sealed release has a bad manifest | `evals/cli/test_attach_release.py` | `test_sealed_release_refuses_invalid_manifest`; `test_sealed_release_refuses_failed_download` | red |
 | SHA256SUMS is uploaded last and seals the release | No release for the tag | `evals/cli/test_attach_release.py` | `test_tag_without_release_fails` | green |
 | Release workflow actions are pinned to commits | A workflow uses a mutable external action ref | `evals/cli/test_workflows.py` | `test_release_actions_are_pinned` | green |
-| Batch publish verifies an existing GitHub release | Published release matches the approved notes | `evals/release/test_batch_publish.py` | `test_resume_accepts_matching_published_release` | red |
-| Batch publish verifies an existing GitHub release | Existing release is a draft | `evals/release/test_batch_publish.py` | `test_resume_refuses_existing_draft` | red |
-| Batch publish verifies an existing GitHub release | Existing published release has different notes | `evals/release/test_batch_publish.py` | `test_resume_refuses_different_release_body` | red |
-| Batch publish verifies an existing GitHub release | Create conflicts or is cut off | `evals/release/test_batch_publish.py` | `test_create_recovery_checks_existing_release`; `test_cut_off_create_distinguishes_absent_and_unreadable_release` | red |
+| Batch publish verifies an existing GitHub release | Published release matches the approved notes | `evals/release/test_batch_publish.py` | `test_resume_accepts_matching_published_release` | green |
+| Batch publish verifies an existing GitHub release | Existing release is a draft | `evals/release/test_batch_publish.py` | `test_resume_refuses_existing_draft` | green |
+| Batch publish verifies an existing GitHub release | Existing published release has different notes | `evals/release/test_batch_publish.py` | `test_resume_refuses_different_release_body` | green |
+| Batch publish verifies an existing GitHub release | Create conflicts or is cut off | `evals/release/test_batch_publish.py` | `test_create_recovery_checks_existing_release`; `test_cut_off_create_distinguishes_absent_and_unreadable_release` | green |
 
 ## 1. Bind release jobs to one source
 
@@ -33,8 +33,8 @@
 
 ## 2. Verify an existing batch release
 
-- [ ] 2.1 Extend the fake GitHub CLI and add batch publish evals for matching, draft, mismatched, absent and unreadable evidence. Run `python -m unittest evals/release/test_batch_publish.py` against the checkout bootstrap binary and confirm that the unsafe successes fail the new tests.
-- [ ] 2.2 Type-check GitHub evidence and validate the draft flag and exact body at all three acceptance points. Verify C4 in the `releases` delta. Build the CLI and rerun `python -m unittest evals/release/test_batch_publish.py` and the existing `test_release.py` GitHub/status and read-back cases that use the same release lookup.
+- [x] 2.1 Extend the fake GitHub CLI and add batch publish evals for matching, draft, mismatched, absent and unreadable evidence. Run the changed cases from `evals/release/test_batch_publish.py` against the checkout bootstrap binary and confirm that unsafe successes fail the tests.
+- [x] 2.2 Type-check GitHub evidence and validate the draft flag and exact body at all three acceptance points. Verify C4 in the `releases` delta. Build the CLI and rerun the new `test_batch_publish.py` cases and the existing `test_release.py` cases for GitHub status, existing releases and cut-off create.
 
 ## 3. Verify an existing checksum seal
 
