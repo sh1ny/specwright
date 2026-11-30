@@ -46,5 +46,6 @@ Release jobs use one source commit. Resumed runs reject drafts, changed notes, a
 ### Fixed
 
 - Pin release workflow actions and stop uploads if the tag no longer points to the verified build commit.
+- Retry attachment alone to reuse verified artifacts. If a full rebuild collides with artifacts from an earlier attempt, start a new workflow run.
 - Refuse to resume batch publication against a draft release or a release with different notes.
 - Verify existing checksum seals against every required published asset before reporting the release complete.

@@ -231,10 +231,19 @@ class ReleaseTests(unittest.TestCase):
             self.assertIsNotNone(match, key)
             return match.group(1)
 
+        called_build = job(read("release.yml"), "build")
+        self.assertEqual(input_value(called_build, "ref"), "${{ needs.resolve.outputs.sha }}")
+        self.assertEqual(input_value(called_build, "needs"), "resolve")
         workflow = read("sw-build.yml")
-        upload = job(workflow, "build").split("actions/upload-artifact@", 1)[1]
-        verify = job(workflow, "verify").split("actions/download-artifact@", 1)[1]
-        attach = job(read("release.yml"), "attach").split("actions/download-artifact@", 1)[1]
+        build_job, verify_job = job(workflow, "build"), job(workflow, "verify")
+        for build_stage in (build_job, verify_job):
+            self.assertEqual(input_value(build_stage, "ref"), "${{ inputs.ref }}")
+        upload = build_job.split("actions/upload-artifact@", 1)[1]
+        verify = verify_job.split("actions/download-artifact@", 1)[1]
+        attach_job = job(read("release.yml"), "attach")
+        self.assertEqual(input_value(attach_job, "SOURCE_SHA"), "${{ needs.resolve.outputs.sha }}")
+        self.assertEqual(input_value(attach_job, "ref"), "${{ env.SOURCE_SHA }}")
+        attach = attach_job.split("actions/download-artifact@", 1)[1]
         first, second = "a" * 40, "b" * 40
         target = "windows-x64"
         name = input_value(upload, "name").replace("${{ matrix.target }}", target)
@@ -266,13 +275,12 @@ class ReleaseTests(unittest.TestCase):
         self.assertRegex(concurrency, r"cancel-in-progress:\s*false")
 
     def test_attach_needs_every_verify_job(self):
-        text = read("release.yml")
-        jobs = block(text, "jobs", 0) + "\n"  # not the `on:` triggers, which also sit at two spaces (release:)
-        build = re.search(r"^  (\w[\w-]*):\s*\n(?:\s+.*\n)*?\s+uses:\s*\./\.github/workflows/sw-build\.yml", jobs, re.M)
-        self.assertTrue(build, "release.yml calls sw-build.yml")
-        needs = re.search(r"needs:\s*(.+)", job(text, "attach"))
-        self.assertTrue(needs, "the attach job has needs")
-        self.assertIn(build.group(1), needs.group(1))
+        release = read("release.yml")
+        self.assertRegex(job(release, "build"), r"(?m)^    uses:\s*\./\.github/workflows/sw-build\.yml$")
+        self.assertRegex(job(read("sw-build.yml"), "verify"), r"(?m)^    needs: build$")
+        needs = re.search(r"^    needs: \[([^\]]+)\]$", job(release, "attach"), re.M)
+        self.assertIsNotNone(needs, "attachment must depend on the resolver and shared workflow")
+        self.assertEqual({name.strip() for name in needs.group(1).split(",")}, {"resolve", "build"})
 
     def test_only_attach_can_write(self):
         text = read("release.yml")
