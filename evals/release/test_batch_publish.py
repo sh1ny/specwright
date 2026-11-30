@@ -58,6 +58,43 @@ class TestPublishBatch(BatchRepo, legacy.GhFlow):
     def release_body(self):
         return json.loads(self.gh_state.read_text(encoding='utf-8'))['repos'][legacy.CODE_SLUG]['releases'][self.TAG]['body']
 
+    def release_record(self, body=BODY, *, draft=False):
+        return {'tag_name': self.TAG, 'name': self.TAG, 'body': body, 'draft': draft}
+
+    def remote_release(self):
+        repo = json.loads(self.gh_state.read_text(encoding='utf-8'))['repos'][legacy.CODE_SLUG]
+        return repo.get('releases', {}).get(self.TAG)
+
+    def release_verbs(self):
+        return [call['argv'][1] for call in self.gh_calls() if call['argv'][0] == 'release']
+
+    def existing_github_release(self, record):
+        self.candidate()
+        self.seed_tag(self.BODY, push=True)
+        self.state['repos'][legacy.CODE_SLUG]['releases'] = {self.TAG: record}
+        self.save()
+
+    def configure_recovery(self, record, *, cutoff=False, unreadable=False, api_conflict=False):
+        # The first lookup sees no release. A competing publisher's write
+        # becomes visible when this publisher attempts its own create.
+        patch = {}
+        if record is not None:
+            held = json.loads(json.dumps(self.state['repos']))
+            held[legacy.CODE_SLUG]['releases'] = {self.TAG: record}
+            patch['repos'] = held
+        if unreadable:
+            patch['fail'] = [{'match': '^release view ', 'stderr': 'connection reset'}]
+        if api_conflict:
+            patch['fail'] = [{
+                'match': '^release create ',
+                'stderr': 'HTTP 422: Validation Failed (https://api.github.com/repos/acme/code/releases)\n'
+                          'Release.tag_name already_exists',
+            }]
+        self.state['tick'] = {'match': '^release create ', 'skip': 0, 'patch': patch}
+        self.state['flood'] = [{'match': '^release create ', 'bytes': 24576}] if cutoff else []
+        self.save()
+        return {**self.env(), 'SPECWRIGHT_NET_MAX_BYTES': '8192'}
+
     def test_merged_candidate(self):
         base = self.project(github=False)
         fx.git(self.work, 'switch', '-c', 'release/v0.5.0')
@@ -225,6 +262,77 @@ class TestPublishBatch(BatchRepo, legacy.GhFlow):
         self.assertEqual((result['tag_remote'], result['github_release']), ('existing', 'created'))
         self.assertEqual(fx.git(origin, 'rev-parse', self.TAG), pushed)
         self.assertEqual(self.release_body(), self.BODY)
+
+    def test_resume_accepts_matching_published_release(self):
+        existing = self.release_record()
+        self.existing_github_release(existing)
+        self.assertEqual(self.published()['github_release'], 'existing')
+        self.assertEqual(self.release_verbs(), ['view'])
+        self.assertEqual(self.remote_release(), existing)
+
+    def test_resume_refuses_existing_draft(self):
+        existing = self.release_record(draft=True)
+        self.existing_github_release(existing)
+        code, doc, raw = self.publish()
+        self.assertEqual((code, doc.get('error')), (1, 'release_is_draft'), raw)
+        self.assertIn(self.TAG, doc['message'])
+        self.assertEqual(self.release_verbs(), ['view'])
+        self.assertEqual(self.remote_release(), existing)
+
+    def test_resume_refuses_different_release_body(self):
+        existing = self.release_record(self.BODY[:-1])
+        self.existing_github_release(existing)
+        code, doc, raw = self.publish()
+        self.assertEqual((code, doc.get('error')), (1, 'release_notes_mismatch'), raw)
+        self.assertIn(self.TAG, doc['message'])
+        self.assertEqual(self.release_verbs(), ['view'])
+        self.assertEqual(self.remote_release(), existing)
+
+    def test_create_recovery_checks_existing_release(self):
+        self.candidate()
+        self.seed_tag(self.BODY, push=True)
+        for cutoff in (False, True):
+            for existing, error in (
+                (self.release_record(draft=True), 'release_is_draft'),
+                (self.release_record('Different notes.\n'), 'release_notes_mismatch'),
+                (self.release_record(), None),
+            ):
+                with self.subTest(cutoff=cutoff, error=error):
+                    start = len(self.release_verbs())
+                    code, doc, raw = self.publish(env=self.configure_recovery(existing, cutoff=cutoff))
+                    if error is None:
+                        self.assertEqual(code, 0, raw)
+                        self.assertEqual(doc['github_release'], 'created' if cutoff else 'existing')
+                    else:
+                        self.assertEqual((code, doc.get('error')), (1, error), raw)
+                    self.assertEqual(self.release_verbs()[start:], ['view', 'create', 'view'])
+                    self.assertEqual(self.remote_release(), existing)
+
+    def test_create_recovers_from_duplicate_tag_api_error(self):
+        self.candidate()
+        self.seed_tag(self.BODY, push=True)
+        existing = self.release_record()
+        self.assertEqual(self.published(env=self.configure_recovery(existing, api_conflict=True))['github_release'],
+                         'existing')
+        self.assertEqual(self.release_verbs(), ['view', 'create', 'view'])
+        self.assertEqual(self.remote_release(), existing)
+
+    def test_cut_off_create_distinguishes_absent_and_unreadable_release(self):
+        self.candidate()
+        self.seed_tag(self.BODY, push=True)
+        for existing, unreadable, expected_state in (
+            (None, False, None),
+            (None, True, 'unknown'),
+            (self.release_record(draft=None), False, 'unknown'),
+        ):
+            with self.subTest(existing=existing, unreadable=unreadable):
+                start = len(self.release_verbs())
+                env = self.configure_recovery(existing, cutoff=True, unreadable=unreadable)
+                code, doc, raw = self.publish(env=env)
+                self.assertEqual((code, doc.get('error'), doc.get('state')),
+                                 (3, 'response_too_large', expected_state), raw)
+                self.assertEqual(self.release_verbs()[start:], ['view', 'create', 'view'])
+                self.assertEqual(self.remote_release(), existing)
 
     def test_status_uses_committed_notes(self):
         commit = self.candidate(github=False, remote=False)

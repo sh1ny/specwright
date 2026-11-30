@@ -854,7 +854,7 @@ The default branch decides the merge policy ([ADR 0020](docs/adr/0020-agent-merg
 | `release.mode` | Change PR | Release |
 |---|---|---|
 | `per-change` (default) | Add release notes and bump in the last task group with `sw release bump --to <version>`. | Finish, watch and roadmap close can offer publication. `release.auto` lets finish and watch publish without asking after a PR merge, not after a local merge. |
-| `batch` | Add release notes to the proposal. Do not bump or offer a release. | Prepare one release branch for the batch. Review and land it on main before publishing the named version. `release.auto` has no effect. |
+| `batch` | Add release notes to the proposal. Do not bump or offer a release. | Prepare and land one release branch on main before publishing the named version. A rerun accepts an existing GitHub release only if it is published with the exact approved notes. `release.auto` has no effect. |
 
 **Switch to batch releases.** In `openspec/specwright.yaml`, keep `release.enabled: true` and set `release.mode: batch`. Remove any per-change version bumps from in-flight changes before shipping them, even if `sw release check` passes. That check can reject a bump that is not ahead of main; a pass does not make the bump part of the batch workflow. See the [release skill's checks](skills/specwright-release/SKILL.md#bump).
 

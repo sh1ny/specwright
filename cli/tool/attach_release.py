@@ -6,10 +6,10 @@ Asset contract (C1, ADR 0032): a release carries five binaries named sw-linux-x6
 sw-macos-arm64 and sw-macos-x64, and one SHA256SUMS file with a line `<sha256>  <name>` for each, sorted by name.
 From 0.30.0, THIRD_PARTY_NOTICES.txt is a sixth required asset. --dist holds every required asset and its <name>.sha256 sidecar.
 
-Seal rule (C9): SHA256SUMS is uploaded last and seals the release. A sealed release never changes: if it holds every required
-asset the script reports it complete and exits 0, if one is missing it fails and uploads nothing. Before the seal
-the assets may be replaced (uploaded with --clobber). Each asset is downloaded back and its SHA-256 compared with
-the local file before the seal is written; a difference fails and no seal is uploaded.
+Seal rule (C9): SHA256SUMS is uploaded last and seals the release. A sealed release never changes. On a rerun,
+the script verifies the manifest lists exactly the required assets and each hash matches the bytes downloaded
+from GitHub, or fails without uploading. Before the seal the assets may be replaced (uploaded with --clobber).
+Each asset is downloaded back and compared with the local file before the seal is written.
 
 The VERSION file (read at the tag) must equal the tag without its `v`, else nothing is uploaded.
 """
@@ -34,7 +34,11 @@ class Failure(Exception):
 
 
 def digest(path):
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    checksum = hashlib.sha256()
+    with path.open("rb") as data:
+        for chunk in iter(lambda: data.read(64 * 1024), b""):
+            checksum.update(chunk)
+    return checksum.hexdigest()
 
 
 class Gh:
@@ -52,6 +56,58 @@ class Gh:
         if result.returncode:
             raise Failure("gh %s failed (exit %d): %s" % (" ".join(args[:2]), result.returncode, result.stderr.strip()))
         return result.stdout
+
+
+def download(gh, tag, name, scratch):
+    try:
+        gh.run("release", "download", tag, "--pattern", name, "--dir", scratch)
+    except (Failure, OSError) as error:
+        raise Failure("could not download %s from release %s: %s" % (name, tag, error)) from error
+    path = Path(scratch) / name
+    if not path.is_file():
+        raise Failure("%s was not downloaded back from release %s" % (name, tag))
+    return path
+
+
+def download_digest(gh, tag, name, scratch):
+    path = download(gh, tag, name, scratch)
+    try:
+        checksum = digest(path)
+        path.unlink()
+        return checksum
+    except OSError as error:
+        raise Failure("could not verify downloaded %s: %s" % (name, error)) from error
+
+
+def seal_checksums(path, required):
+    # One line per required name: 64 hex digits, two spaces, name, one LF.
+    max_bytes = sum(67 + len(name) for name in required)
+    try:
+        with path.open("rb") as manifest:
+            raw = manifest.read(max_bytes + 1)
+    except OSError as error:
+        raise Failure("could not read %s: %s" % (SUMS, error)) from error
+    if len(raw) > max_bytes:
+        raise Failure("%s is larger than the required asset list" % SUMS)
+    lines = raw.split(b"\n")
+    if lines[-1] == b"":
+        lines.pop()
+    checksums = {}
+    known = set(required)
+    for line in lines:
+        match = re.fullmatch(rb"([0-9a-f]{64})  ([!-~]+)", line)
+        if not match:
+            raise Failure("%s contains a malformed checksum line" % SUMS)
+        name = match[2].decode("ascii")
+        if name not in known:
+            raise Failure("%s lists unexpected asset %s" % (SUMS, name))
+        if name in checksums:
+            raise Failure("%s lists %s more than once" % (SUMS, name))
+        checksums[name] = match[1].decode("ascii")
+    missing = [name for name in required if name not in checksums]
+    if missing:
+        raise Failure("%s lacks %s" % (SUMS, ", ".join(missing)))
+    return checksums
 
 
 def attach(args):
@@ -74,7 +130,15 @@ def attach(args):
     if SUMS in present:
         missing = [name for name in required if name not in present]
         if missing:
-            raise Failure("release %s is sealed but lacks %s" % (args.tag, ", ".join(missing)))
+            raise Failure("release %s is sealed but lacks %s; notify the release owner"
+                          % (args.tag, ", ".join(missing)))
+        with tempfile.TemporaryDirectory(prefix="attach-release-") as scratch:
+            checksums = seal_checksums(download(gh, args.tag, SUMS, scratch), required)
+            for name in required:
+                got = download_digest(gh, args.tag, name, scratch)
+                if got != checksums[name]:
+                    raise Failure("release %s is sealed but %s lists %s for %s, downloaded %s"
+                                  % (args.tag, SUMS, checksums[name], name, got))
         print("release %s is sealed and complete; nothing to do" % args.tag)
         return
 
@@ -94,13 +158,7 @@ def attach(args):
 
     with tempfile.TemporaryDirectory(prefix="attach-release-") as scratch:
         for name in required:
-            back = Path(scratch) / name
-            if back.exists():
-                back.unlink()
-            gh.run("release", "download", args.tag, "--pattern", name, "--dir", scratch)
-            if not back.is_file():
-                raise Failure("%s was not downloaded back" % name)
-            got = digest(back)
+            got = download_digest(gh, args.tag, name, scratch)
             if got != local[name]:
                 raise Failure("read-back mismatch for %s: local %s, release %s" % (name, local[name], got))
         sums = Path(scratch) / SUMS

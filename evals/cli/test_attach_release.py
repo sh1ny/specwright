@@ -3,21 +3,31 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_workflows import job, read, release_checkout, release_step, run_release_step
+
 ROOT = Path(__file__).resolve().parents[2]
 TOOL = ROOT / "cli" / "tool" / "attach_release.py"
 FAKE = ROOT / "evals" / "fakes" / "gh_release.py"
 NAMES = ["sw-linux-arm64", "sw-linux-x64", "sw-macos-arm64", "sw-macos-x64", "sw-windows-x64.exe"]
+NOTICE = "THIRD_PARTY_NOTICES.txt"
+SUMS = "SHA256SUMS"
 TAG = "v0.24.0"
 
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def manifest(assets):
+    return "".join(f"{sha(data)}  {name}\n" for name, data in sorted(assets.items())).encode("ascii")
 
 
 class AttachReleaseTests(unittest.TestCase):
@@ -136,14 +146,93 @@ class AttachReleaseTests(unittest.TestCase):
         self.assertTrue(any(Path(arg).name == "SHA256SUMS" for arg in self.uploads()[-1]))
 
     def test_sealed_complete_release_changes_nothing(self):
-        assets = {name: b"published" for name in NAMES}
-        assets["SHA256SUMS"] = b"sums"
-        folder = self.release(assets=assets)
-        result = self.run_tool()
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("complete", result.stdout)
+        for tag, names in ((TAG, NAMES), ("v0.30.0", NAMES + [NOTICE])):
+            with self.subTest(tag=tag):
+                self.version_file.write_text(tag[1:] + "\n", encoding="utf-8")
+                assets = {name: b"published instead of rebuilt" for name in names}
+                assets[SUMS] = manifest(assets)
+                folder = self.release(tag=tag, assets=assets)
+                result = self.run_tool(tag=tag)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("complete", result.stdout)
+                self.assertEqual({p.name: p.read_bytes() for p in folder.iterdir()}, assets)
         self.assertEqual(self.uploads(), [])
-        self.assertEqual((folder / "sw-linux-x64").read_bytes(), b"published")
+
+    def test_sealed_release_refuses_invalid_manifest(self):
+        assets = {name: b"published" for name in NAMES}
+        good = manifest(assets)
+        lines = good.splitlines(keepends=True)
+        bad_seals = {
+            "missing asset": b"".join(lines[1:]),
+            "duplicate asset": b"".join([*lines[:-1], lines[0]]),
+            "unknown asset": good.replace(NAMES[0].encode(), b"unknown", 1),
+            "malformed line": good.replace(b"  ", b" ", 1),
+            "oversized file": good + b"x" * 4096,
+        }
+        for case, sums in bad_seals.items():
+            with self.subTest(case=case):
+                before = {**assets, SUMS: sums}
+                folder = self.release(assets=before)
+                result = self.run_tool()
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(SUMS, result.stderr)
+                self.assertEqual({p.name: p.read_bytes() for p in folder.iterdir()}, before)
+        self.assertEqual(self.uploads(), [])
+
+    def test_sealed_release_checks_digest_of_every_asset(self):
+        tag = "v0.30.0"
+        self.version_file.write_text(tag[1:] + "\n", encoding="utf-8")
+        assets = {name: ("published " + name).encode("ascii") for name in NAMES + [NOTICE]}
+        for name in assets:
+            with self.subTest(name=name):
+                wrong = {**assets, name: b"stale bytes"}
+                before = {**assets, SUMS: manifest(wrong)}
+                folder = self.release(tag=tag, assets=before)
+                result = self.run_tool(tag=tag)
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(SUMS, result.stderr)
+                self.assertIn(name, result.stderr)
+                self.assertEqual(self.uploads(), [])
+                self.assertEqual({p.name: p.read_bytes() for p in folder.iterdir()}, before)
+
+    def test_sealed_release_refuses_failed_download(self):
+        assets = {name: b"published" for name in NAMES}
+        assets[SUMS] = manifest(assets)
+        folder = self.release(assets=assets)
+        for name in (SUMS, NAMES[0]):
+            with self.subTest(name=name):
+                result = self.run_tool(FAKE_REL_FAIL_DOWNLOAD=name)
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(name, result.stderr)
+        self.assertEqual(self.uploads(), [])
+        self.assertEqual({p.name: p.read_bytes() for p in folder.iterdir()}, assets)
+
+    def test_workflow_uses_current_helper_for_old_tag(self):
+        root = Path(self.tmp.name)
+        attach_job = job(read("release.yml"), "attach")
+        checkouts = re.findall(r"^      - uses: actions/checkout@[^\n]+\n((?:        [^\n]+\n?)+)",
+                               attach_job, re.M)
+        helper_checkout = [step for step in checkouts if "path: release-workflow" in step]
+        self.assertEqual(len(helper_checkout), 1)
+        self.assertIn("ref: ${{ github.workflow_sha }}", helper_checkout[0])
+        _, sha = release_checkout(root, TAG)
+        old_helper = root / "release-source/cli/tool/attach_release.py"
+        old_helper.parent.mkdir(parents=True)
+        old_helper.write_text('print("complete without validating the checksum")\n', encoding="utf-8")
+        current_helper = root / "release-workflow/cli/tool/attach_release.py"
+        current_helper.parent.mkdir(parents=True)
+        shutil.copyfile(TOOL, current_helper)
+        assets = {name: b"published" for name in NAMES}
+        assets[SUMS] = b"old invalid seal"
+        folder = self.release(assets=assets)
+        script = release_step(attach_job, "Attach the binaries and seal the release")
+        self.assertIsNotNone(script)
+        env = dict(self.env, TAG=TAG, SOURCE_SHA=sha, GITHUB_REPOSITORY="o/n", RUNNER_TEMP=str(root))
+        result = run_release_step(script, root, **env)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(SUMS, result.stderr)
+        self.assertEqual(self.uploads(), [])
+        self.assertEqual({p.name: p.read_bytes() for p in folder.iterdir()}, assets)
 
     def test_sealed_release_missing_binary_fails(self):
         assets = {name: b"published" for name in NAMES if name != "sw-macos-x64"}

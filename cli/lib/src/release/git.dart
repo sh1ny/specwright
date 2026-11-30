@@ -28,6 +28,12 @@ class ReleaseCut implements Exception {
   String toString() => '$limit: $call';
 }
 
+typedef ReleaseState = ({
+  String state,
+  String? slug,
+  ({bool isDraft, String body})? evidence,
+});
+
 /// The stop for a bound: `error` is the limit, exit 3, naming the command.
 ReleaseStop cutStop(
   ReleaseCut cut, [
@@ -883,25 +889,65 @@ class ReleaseGit {
   /// The GitHub release of [tag]: `existing`, `absent`, `disabled` (when
   /// [githubRelease] is off) or `not_github`, and the slug when there is one.
   /// One read-only `gh release view`: "release not found" is absent, any other
-  /// failure is exit 3 (`release_view_failed`).
-  Future<({String state, String? slug})> releaseState(
+  /// failure is exit 3 (`release_view_failed`). Batch publish requests typed
+  /// evidence so it can distinguish a refusal from a failed lookup.
+  Future<ReleaseState> releaseState(
     String tag, {
     required bool githubRelease,
+    bool readEvidence = false,
   }) async {
-    if (!githubRelease) return (state: 'disabled', slug: null);
+    if (!githubRelease) {
+      return (state: 'disabled', slug: null, evidence: null);
+    }
     final slug = await releaseSlug();
-    if (slug == null) return (state: 'not_github', slug: null);
+    if (slug == null) {
+      return (state: 'not_github', slug: null, evidence: null);
+    }
     final GhResult r;
     try {
-      r = await gh(['release', 'view', tag, '--repo', slug]);
+      r = await gh([
+        'release',
+        'view',
+        tag,
+        '--repo',
+        slug,
+        if (readEvidence) ...['--json', 'isDraft,body'],
+      ]);
     } on ReleaseCut catch (cut) {
       throw cutStop(cut);
     }
-    if (r.exitCode == 0) return (state: 'existing', slug: slug);
-    if (lossy(r.stderr).trim().toLowerCase().contains('release not found')) {
-      return (state: 'absent', slug: slug);
-    }
     final shown = 'gh release view $tag --repo $slug';
+    if (r.exitCode == 0) {
+      if (!readEvidence) {
+        return (state: 'existing', slug: slug, evidence: null);
+      }
+      Never malformed() => throw ReleaseStop(
+        'release_view_failed',
+        '$shown returned unreadable draft or notes evidence',
+        code: 3,
+        extra: {'call': shown},
+      );
+      final Object? decoded;
+      try {
+        decoded = jsonDecode(utf8.decode(r.stdout));
+      } on FormatException {
+        malformed();
+      }
+      if (decoded case {
+        'isDraft': final bool isDraft,
+        'body': final String body,
+      }) {
+        return (
+          state: 'existing',
+          slug: slug,
+          evidence: (isDraft: isDraft, body: body),
+        );
+      }
+      malformed();
+    }
+    if (lossy(r.stderr).trim().toLowerCase().contains('release not found')) {
+      return (state: 'absent', slug: slug, evidence: null);
+    }
     throw ReleaseStop(
       'release_view_failed',
       '$shown failed: ${_why(r)}; a re-run of publish resumes',

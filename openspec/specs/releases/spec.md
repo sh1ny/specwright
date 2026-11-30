@@ -986,7 +986,7 @@ The release skill SHALL use the installed `sw` selected by the project stamp. If
 - **THEN** no release branch, version edit or per-change bump is made. After a source install of the batch-capable tree with the same version stamp, the command can prepare the branch
 
 ### Requirement: Batch guidance distinguishes first publication from a retry
-Batch release instructions SHALL tell maintainers to publish each batch before preparing the next and stop before first publication if the order is unknown. If GitHub release creation failed after the tag reached the remote, ask the maintainer to verify by hand that the intended remote has the tag with the reviewed notes. Retry the named version only after confirmation. Do not advise a write on conflict or unknown state. These instructions add no verification to the release commands.
+Batch release instructions SHALL require publishing each batch before preparing the next. Stop before first publication if the order is unknown. After a failed GitHub release create, retry the same version only after the maintainer verifies the remote tag and reviewed notes and confirms the destination has not changed. Stop on conflict or unknown state. The CLI does not verify publication order or the original retry destination.
 
 #### Scenario: First publication after sequential preparation
 - **WHEN** the maintainer prepared a new batch after any preceding batch was published and landed the version and notes on main
@@ -1007,3 +1007,22 @@ Batch release instructions SHALL tell maintainers to publish each batch before p
 #### Scenario: Configured destination changes before a retry
 - **WHEN** the maintainer confirmed a partial publication but the currently configured effective destination no longer matches the confirmed destination
 - **THEN** the instructions direct the maintainer to stop before any retry or write
+
+### Requirement: Batch publish verifies an existing GitHub release
+On every batch publish lookup, including after a create conflict or cutoff, `sw` SHALL accept an existing GitHub release only if it is published and its body exactly matches the approved notes at the release commit. A draft, mismatch, or unreadable evidence SHALL stop publish. Publish SHALL NOT edit or publish an existing release automatically. Per-change publishing and read-only status SHALL be unchanged.
+
+#### Scenario: Published release matches the approved notes
+- **WHEN** the batch tag and a published GitHub release already exist with the approved body
+- **THEN** publish reports the release as existing without creating or editing it
+
+#### Scenario: Existing release is a draft
+- **WHEN** a GitHub release for the batch tag is a draft, even with the approved body
+- **THEN** publish reports that the release is a draft and does not publish, replace or edit it
+
+#### Scenario: Existing published release has different notes
+- **WHEN** the published release body differs from the approved body, including a difference only in the final LF
+- **THEN** publish reports that the release notes differ and leaves the release unchanged
+
+#### Scenario: Create conflicts or is cut off
+- **WHEN** release creation conflicts or is cut off and the read-back finds a draft or a published release with different notes
+- **THEN** publish reports the specific refusal, does not count the release as created or existing, and does not attempt another write

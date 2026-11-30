@@ -1982,6 +1982,22 @@ class TestGithubRelease(PubFlow):
         self.assertEqual(doc["github_release"], "existing")
         self.assertEqual(fx.git(self.bare, "tag"), self.TAG)
 
+    def test_per_change_does_not_recover_duplicate_tag_api_error(self):
+        winner = {"tag_name": self.TAG, "name": self.TAG, "body": "Published by another session.\n"}
+        repos = json.loads(json.dumps(self.state["repos"]))
+        repos[CODE_SLUG]["releases"] = {self.TAG: winner}
+        self.state["tick"] = {
+            "match": "^release create ", "skip": 0,
+            "patch": {"repos": repos, "fail": [{
+                "match": "^release create ",
+                "stderr": "HTTP 422: Validation Failed\nRelease.tag_name already_exists",
+            }]},
+        }
+        code, doc, raw = self.publish()
+        self.assertEqual((code, doc.get("error")), (3, "release_create_failed"), raw)
+        self.assertEqual([call["argv"][1] for call in self.gh_calls()], ["view", "create"])
+        self.assertEqual(self.releases(), {self.TAG: winner})
+
     def test_create_failure_resumable(self):
         self.state["fail"] = [{"match": "release create", "stderr": "gh: connection reset"}]
         code, doc, raw = self.publish()
