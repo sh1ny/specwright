@@ -381,7 +381,8 @@ Future<String> _hash(ReleaseGit git, List<int> bytes, [String? path]) async {
 
 void _checkPrefix(String prefix) {
   if (prefix.isEmpty ||
-      prefix.contains(RegExp(r'[\\:\r\n\x00]')) ||
+      prefix.contains(RegExp(r'[\\:\r\x00]')) ||
+      (Platform.isWindows && prefix.contains('\n')) ||
       prefix
           .split('/')
           .any((part) => part.isEmpty || part == '.' || part == '..')) {
