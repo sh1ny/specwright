@@ -52,7 +52,8 @@ jobs:
               printf 'expected_commit must be a full 40-character hexadecimal commit SHA.\n' >&2
               exit 1
             fi
-            if [[ "$sha" != "${EXPECTED_COMMIT,,}" ]]; then
+            expected=$(printf '%s' "$EXPECTED_COMMIT" | LC_ALL=C tr 'A-F' 'a-f')
+            if [[ "$sha" != "$expected" ]]; then
               printf 'Release tag %s points to %s, expected %s. No build started.\n' "$TAG" "$sha" "$EXPECTED_COMMIT" >&2
               exit 1
             fi
