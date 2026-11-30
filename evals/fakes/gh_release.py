@@ -10,6 +10,7 @@ Covers:
   release download <tag> --pattern <name> --dir <d>  copies the asset into <d>; a missing asset exits 1
   release upload <tag> <file>... [--clobber]         copies each file in; an existing asset without --clobber exits 1
 $FAKE_REL_CORRUPT names an asset whose download returns different bytes than were uploaded.
+$FAKE_REL_FAIL_DOWNLOAD names an asset whose download fails despite appearing in the release.
 Anything else exits 2.
 """
 import json
@@ -57,6 +58,8 @@ def main(argv):
         return 0
     if sub == "download":
         source = release / values.get("--pattern", "")
+        if os.environ.get("FAKE_REL_FAIL_DOWNLOAD") == source.name:
+            return fail("injected download failure")
         if not source.is_file():
             return fail("no assets match the file pattern")
         target = Path(values["--dir"]) / source.name

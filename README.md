@@ -842,7 +842,7 @@ Since 0.13.0 the default branch decides (ADR 0020). Before it archives and befor
 | `release.mode` | Change PR | Release |
 |---|---|---|
 | `per-change` (default) | Add release notes and bump in the last task group with `sw release bump --to <version>`. | Finish, watch and roadmap close can offer publication. `release.auto` lets finish and watch publish without asking where they support it. |
-| `batch` | Add release notes to the proposal. Do not bump or offer a release. | From current main, run `sw release prepare --to <version>`. Review the version files and `release-notes/v<version>.md` on `release/v<version>`. After it reaches main, run `sw release publish --version <version>`. `release.auto` has no effect. |
+| `batch` | Add release notes to the proposal. Do not bump or offer a release. | From current main, run `sw release prepare --to <version>`. Review the version files and `release-notes/v<version>.md` on `release/v<version>`. After it reaches main, run `sw release publish --version <version>`. A rerun accepts an existing GitHub release only if it is published with the exact approved notes. `release.auto` has no effect. |
 
 For a separate planning store, run `sw release prepare --to <version> --store <store checkout>`. Add `--store-prefix <path>` if the store keeps its OpenSpec files outside `openspec/`.
 

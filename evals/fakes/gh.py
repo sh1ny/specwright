@@ -1245,6 +1245,7 @@ def cmd_release(st, args):
         if rel is None:
             raise Fail("release not found")
         full = {"tagName": rel["tag_name"], "name": rel.get("name", ""), "body": rel.get("body", ""),
+                "isDraft": rel.get("draft", False),
                 "url": f"https://{st.get('host', 'github.com')}/{slug}/releases/tag/{tag}"}
         if "json" in o:
             return emit({k: full[k] for k in one(o, "json").split(",") if k in full}, one(o, "jq"))

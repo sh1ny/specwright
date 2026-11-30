@@ -414,11 +414,17 @@ Future<(String, String?)> _githubRelease(
   String tag, {
   String? verifiedBody,
 }) async {
-  final (:state, :slug) = await git.releaseState(
+  Future<ReleaseState> read() => git.releaseState(
     tag,
     githubRelease: settings.githubRelease,
+    readEvidence: verifiedBody != null,
   );
-  if (state != 'absent') return (state, null);
+  final release = await read();
+  if (release.state != 'absent') {
+    _checkExistingRelease(release, tag, verifiedBody);
+    return (release.state, null);
+  }
+  final slug = release.slug!;
   final shown = 'gh release create $tag --repo $slug --verify-tag';
   final message = verifiedBody ?? await git.tagMessage(tag);
   final GhResult r;
@@ -430,7 +436,7 @@ Future<(String, String?)> _githubRelease(
         'create',
         tag,
         '--repo',
-        slug!,
+        slug,
         '--verify-tag',
         '--title',
         tag,
@@ -439,26 +445,30 @@ Future<(String, String?)> _githubRelease(
       ], writes: true),
     );
   } on ReleaseCut catch (cut) {
-    await _releaseReadBack(
+    final recovered = await _releaseReadBack(
       git,
-      settings,
       tag,
       ReleaseCut(cut.limit, 'gh release create $tag'),
+      read,
     );
+    _checkExistingRelease(recovered, tag, verifiedBody);
     return ('created', 'https://${git.host}/$slug/releases/tag/$tag');
   }
   if (r.exitCode == 0) {
     final out = lossy(r.stdout).trim();
     return ('created', out.isEmpty ? null : out.split('\n').last.trim());
   }
-  // another session won the race
-  if (lossy(r.stderr).toLowerCase().contains('already exists') &&
-      (await git.releaseState(
-            tag,
-            githubRelease: settings.githubRelease,
-          )).state ==
-          'existing') {
-    return ('existing', null);
+  // Batch publish also recognizes GitHub's duplicate-tag validation code.
+  final stderr = lossy(r.stderr).toLowerCase();
+  if (stderr.contains('already exists') ||
+      (verifiedBody != null &&
+          stderr.contains('http 422') &&
+          stderr.contains('release.tag_name already_exists'))) {
+    final raced = await read();
+    if (raced.state == 'existing') {
+      _checkExistingRelease(raced, tag, verifiedBody);
+      return ('existing', null);
+    }
   }
   throw ReleaseStop(
     'release_create_failed',
@@ -469,21 +479,41 @@ Future<(String, String?)> _githubRelease(
   );
 }
 
-/// `gh release create` was cut off: reads the release back once, never
-/// retried. Returns when it exists (counts as created); not found stops with
-/// the limit; a failed read-back leaves the state `unknown`.
-Future<void> _releaseReadBack(
+void _checkExistingRelease(
+  ReleaseState release,
+  String tag,
+  String? verifiedBody,
+) {
+  if (verifiedBody == null || release.state != 'existing') return;
+  final evidence = release.evidence!;
+  if (evidence.isDraft) {
+    throw ReleaseStop(
+      'release_is_draft',
+      'GitHub release $tag in ${release.slug} is a draft; check it against the '
+          'approved notes and publish it before rerunning',
+    );
+  }
+  if (evidence.body != verifiedBody) {
+    throw ReleaseStop(
+      'release_notes_mismatch',
+      'GitHub release $tag in ${release.slug} has different notes from the '
+          'approved batch notes; reconcile the release before rerunning',
+    );
+  }
+}
+
+/// `gh release create` was cut off: read the release back once, never
+/// retrying the write. Absence preserves the cutoff; an unreadable release
+/// leaves the state unknown. The caller checks any recovered evidence.
+Future<ReleaseState> _releaseReadBack(
   ReleaseGit git,
-  ReleaseSettings settings,
   String tag,
   ReleaseCut cut,
+  Future<ReleaseState> Function() read,
 ) async {
-  final String state;
+  final ReleaseState release;
   try {
-    state = (await git.releaseState(
-      tag,
-      githubRelease: settings.githubRelease,
-    )).state;
+    release = await read();
   } on Object catch (e) {
     if (e is! ReleaseStop && e is! ReleaseCut) rethrow;
     throw _unknown(
@@ -493,7 +523,7 @@ Future<void> _releaseReadBack(
       'again',
     );
   }
-  if (state == 'existing') return;
+  if (release.state == 'existing') return release;
   throw cutStop(
     cut,
     'the release was not created (read back). The tag $tag is on ${git.remote} and '
