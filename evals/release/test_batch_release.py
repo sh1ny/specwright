@@ -138,6 +138,17 @@ class TestPrepare(BatchRepo):
         self.assertStops(self.prepare(), 'release-notes/v0.6.0.md')
         self.no_branch()
 
+    def test_existing_notes_omitted_by_sparse_checkout_refuses(self):
+        self.batch_repo()
+        path = 'release-notes/v0.6.0.md'
+        fx.commit(self.work, 'reserve the notes path', {path: 'Do not overwrite.\n'})
+        fx.git(self.work, 'sparse-checkout', 'set', 'openspec', 'skills')
+        self.assertFalse((self.work / path).exists())
+        self.assertEqual(fx.git(self.work, 'status', '--porcelain'), '')
+        self.assertStops(self.prepare(), path)
+        self.no_branch()
+        self.assertFalse((self.work / path).exists())
+
     def test_version_must_exceed_published(self):
         self.batch_repo()
         fx.squash_merge(self.work, 'higher', '0.7.0', 10)
@@ -516,6 +527,20 @@ class TestRange(BatchRepo):
         doc = self.prepared('0.6.0', '--store', str(store), '--store-main', 'main')
         self.assertIn('Already on store main.', doc['notes'])
         self.assertNotIn('Only on the local branch.', doc['notes'])
+
+    def test_out_of_range_store_marker_is_not_read(self):
+        self.batch_repo(finish='local')
+        store = fx.make_store(self.tmp, [('current', 'New code.', False),
+                                         ('previous', 'Already shipped.', False)])
+        path = f'openspec/changes/archive/{fx.DATE}-previous/specwright-change.yaml'
+        fx.commit(store, 'oversized unrelated marker', {path: 'x' * (64 * 1024 + 1)})
+        fx.commit(self.work, 'merge: previous', allow_empty=True)
+        fx.squash_merge(self.work, 'previous-release', '0.5.0', 12)
+        self.tag('v0.5.0')
+        fx.commit(self.work, 'merge: current', allow_empty=True)
+        doc = self.prepared('0.6.0', '--store', str(store))
+        self.assertIn('New code.', doc['notes'])
+        self.assertNotIn('Already shipped.', doc['notes'])
 
 
 class TestStoreDiscovery(BatchRepo, legacy.GhFlow):

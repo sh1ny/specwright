@@ -350,19 +350,16 @@ Future<ChangeSet> storeChanges(
     }
   }
   final dirs = (await archiveDirs(sg, commit, prefix)).toList()..sort();
-  final markerSpecs = [
-    for (final d in dirs)
-      '$commit:$prefix/changes/archive/$d/specwright-change.yaml',
-  ];
+  String markerSpec(String dir) =>
+      '$commit:$prefix/changes/archive/$dir/specwright-change.yaml';
   final planningOnly = batch
-      ? await archiveMarkerMatches(sg, commit, markerSpecs, _planningOnly)
-      : (await catBlobs(
-          top,
-          markerSpecs,
-        )).map((b) => b != null && _planningOnly.hasMatch(lossy(b))).toList();
+      ? const <bool>[]
+      : (await catBlobs(top, [
+          for (final dir in dirs) markerSpec(dir),
+        ])).map((b) => b != null && _planningOnly.hasMatch(lossy(b))).toList();
   final candidates = <String, String>{
     for (var i = 0; i < dirs.length; i++)
-      if (!planningOnly[i]) changeName(dirs[i]): dirs[i],
+      if (batch || !planningOnly[i]) changeName(dirs[i]): dirs[i],
   };
   final mode = settings.finish == 'local' ? 'local' : 'pr';
   final found = <(int, String, int?)>[];
@@ -430,8 +427,16 @@ Future<ChangeSet> storeChanges(
   found.sort(
     (a, b) => a.$1 != b.$1 ? a.$1.compareTo(b.$1) : a.$2.compareTo(b.$2),
   );
+  final excluded = batch
+      ? await archiveMarkerMatches(sg, commit, [
+          for (final row in found) markerSpec(row.$2),
+        ], _planningOnly)
+      : const <bool>[];
   return ChangeSet(
-    [for (final f in found) (dir: f.$2, pr: f.$3)],
+    [
+      for (var i = 0; i < found.length; i++)
+        if (!batch || !excluded[i]) (dir: found[i].$2, pr: found[i].$3),
+    ],
     commit,
     prefix,
     sg,

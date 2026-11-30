@@ -93,6 +93,19 @@ Future<Map<String, Object?>> prepareBatch(
     throw ReleaseStop('branch_exists', 'branch $branch already exists');
   }
   final path = batchNotesPath(version);
+  final notesParent = p.posix.dirname(path);
+  final existing = await batchTreeEntries(git, main.commit, [
+    notesParent,
+    path,
+  ]);
+  final parentMode = existing[notesParent]?.mode;
+  if (existing.containsKey(path) ||
+      (parentMode != null && parentMode != '040000')) {
+    throw ReleaseStop(
+      'unsafe_notes_path',
+      '$path exists or is not safe to create in captured main',
+    );
+  }
   await _checkNotesPath(git, path);
   final entries = settings.entries();
   final current = await agree(CommitTree(git.root, main.commit), entries);
