@@ -417,11 +417,15 @@ Call `sw release` directly. Per-change mode SHALL preserve its options, JSON fie
 - **THEN** it prints one `sw_mismatch` JSON document, exits 1, and reads no tag and starts no `git ls-remote`
 
 ### Requirement: Store-backed notes use the code-merge proof
-A store change SHALL contribute notes when its archive is on the selected store main and its code-merge proof lies in range. Use `merge: <change-name>` in local mode or a merged PR from the code repo's own `<prefix>/<change-name>` into its main in PR mode. Use the code base branch for PR discovery and the selected store remote main when available, else local main. Exclude `code_changes: none`. Read the store during per-change publication or batch preparation.
+A store archive SHALL contribute notes only if it is on the selected store main, includes code work and has code-merge evidence in range. Use `merge: <change-name>` for local finish or a batch without a supported PR interface. Otherwise use a merged PR from the code repo's `<prefix>/<change-name>` into its main. Use remote store main when available, otherwise local main. Read the store during batch preparation or per-change publication.
 
 #### Scenario: Code PR merged in the range
 - **WHEN** store-backed `add-x` is archived on the store's main and its code PR from `feat/add-x` merged in the range
 - **THEN** the notes list `add-x`
+
+#### Scenario: Batch with no supported PR interface
+- **WHEN** a project uses `finish: pr` but the selected code remote has no supported PR interface, and an archive on store main matches an in-range `merge: add-x` commit
+- **THEN** batch preparation includes `add-x` in the notes and returns no PR handoff
 
 #### Scenario: PR from another prefix
 - **WHEN** a merged PR from `docs/add-x` has its merge commit in the range and `add-x`'s branch is `feat/add-x`

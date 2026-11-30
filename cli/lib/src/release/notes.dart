@@ -312,6 +312,42 @@ ArchiveSection? summaryChoice(List<ArchiveSection> rows) {
   return valid.isEmpty ? null : valid.last;
 }
 
+/// git's line-based batch protocol cannot receive a path containing LF. Use
+/// its pinned tree entry's object ID instead; an empty request means absent.
+Future<List<String>> _archiveRequests(
+  ReleaseGit git,
+  String commit,
+  List<String> specs,
+) async {
+  if (!specs.any((spec) => spec.contains('\n'))) return specs;
+  final requests = [...specs];
+  final paths = <String>[];
+  final positions = <int>[];
+  var pathUnits = 0;
+  Future<void> resolve() async {
+    final entries = await batchTreeEntries(git, commit, paths);
+    for (var j = 0; j < paths.length; j++) {
+      requests[positions[j]] = entries[paths[j]]?.object ?? '';
+    }
+    paths.clear();
+    positions.clear();
+    pathUnits = 0;
+  }
+
+  for (var i = 0; i < specs.length; i++) {
+    if (!specs[i].contains('\n')) continue;
+    final path = specs[i].substring(commit.length + 1);
+    if (paths.isNotEmpty && pathUnits + path.length + 16 > 4000) {
+      await resolve();
+    }
+    paths.add(path);
+    positions.add(i);
+    pathUnits += path.length + 16;
+  }
+  if (paths.isNotEmpty) await resolve();
+  return requests;
+}
+
 /// The byte size of each `<commit>:<path>` spec through one `git cat-file
 /// --batch-check`. With [pinned], only a successful tree read can establish
 /// that a path without a readable blob is absent.
@@ -319,12 +355,13 @@ Future<List<int?>> _blobSizes(
   ReleaseGit git,
   List<String> specs, {
   String? pinned,
+  List<String>? requests,
 }) async {
   if (specs.isEmpty) return [];
   final r = await git.run([
     'cat-file',
     '--batch-check',
-  ], input: utf8.encode('${specs.join('\n')}\n'));
+  ], input: utf8.encode('${(requests ?? specs).join('\n')}\n'));
   if (r.exitCode != 0) {
     throw ReleaseStop(
       'git_failed',
@@ -363,7 +400,7 @@ Future<List<int?>> _blobSizes(
     }
 
     for (var i = 0; i < specs.length; i++) {
-      if (out[i] != null) continue;
+      if (out[i] != null || requests?[i] == '') continue;
       final path = specs[i].substring(pinned.length + 1);
       // Bound argv on Windows even with many absent optional store markers.
       if (paths.isNotEmpty && pathUnits + path.length + 16 > 4000) {
@@ -394,7 +431,13 @@ Future<List<bool>> archiveMarkerMatches(
   final matches = <bool>[];
   for (var i = 0; i < specs.length; i += 128) {
     final chunk = specs.sublist(i, min(i + 128, specs.length));
-    final sizes = await _blobSizes(git, chunk, pinned: commit);
+    final requests = await _archiveRequests(git, commit, chunk);
+    final sizes = await _blobSizes(
+      git,
+      chunk,
+      pinned: commit,
+      requests: requests,
+    );
     for (var j = 0; j < chunk.length; j++) {
       if ((sizes[j] ?? 0) > maxProposal) {
         throw ReleaseStop(
@@ -405,7 +448,7 @@ Future<List<bool>> archiveMarkerMatches(
     }
     final blobs = await catBlobs(git.root, [
       for (var j = 0; j < chunk.length; j++)
-        if (sizes[j] != null) chunk[j],
+        if (sizes[j] != null) requests[j],
     ]);
     var next = 0;
     for (var j = 0; j < chunk.length; j++) {
@@ -443,22 +486,26 @@ Future<Map<String, ArchiveSection>> readSections(
       for (final f in ['proposal.md', if (version != null) 'tasks.md'])
         '$base$d/$f',
   ];
+  final requests = version == null
+      ? await _archiveRequests(git, commit, specs)
+      : specs;
   final sizes = await _blobSizes(
     git,
     specs,
     pinned: version == null ? commit : null,
+    requests: requests,
   );
   final want = [
     for (var i = 0; i < specs.length; i++)
-      if (sizes[i] != null && sizes[i]! <= maxProposal) specs[i],
+      if (sizes[i] != null && sizes[i]! <= maxProposal) i,
   ];
-  final got = await catBlobs(git.root, want);
+  final got = await catBlobs(git.root, [for (final i in want) requests[i]]);
   if (version == null) {
     for (var i = 0; i < want.length; i++) {
-      if (got[i] == null) _unreadableArchive(want[i]);
+      if (got[i]?.length != sizes[want[i]]) _unreadableArchive(specs[want[i]]);
     }
   }
-  final blobs = {for (var i = 0; i < want.length; i++) want[i]: got[i]};
+  final blobs = {for (var i = 0; i < want.length; i++) specs[want[i]]: got[i]};
   final bump = version == null
       ? null
       : RegExp(

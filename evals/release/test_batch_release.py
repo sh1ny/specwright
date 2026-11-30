@@ -429,14 +429,16 @@ class TestRange(BatchRepo):
     @unittest.skipIf(os.name == 'nt', 'platform: Windows filenames cannot contain quotes')
     def test_nested_prefix_preserves_git_quoted_paths_and_order(self):
         self.batch_repo()
-        prefix = 'physical roots/plan"quoted/openspec'
+        prefix = 'physical roots/plan"quoted\nroot/openspec'
         for name, number in [('z-first', 41), ('a-second', 42)]:
             fx.commit(self.work, f'Archive {name} (#{number})', {
                 path.replace('openspec/', prefix + '/', 1): body
-                for path, body in fx.archive_files(name).items()
+                for path, body in fx.archive_files(name, why=f'Why for {name}.').items()
             })
         notes = self.prepared('0.6.0', '--prefix', prefix)['notes']
         self.assertLess(notes.index('- z-first'), notes.index('- a-second'), notes)
+        self.assertIn('Why for z-first.', notes)
+        self.assertIn('Why for a-second.', notes)
         self.assertIn('#41', notes)
         self.assertIn('#42', notes)
 
