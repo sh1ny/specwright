@@ -15,6 +15,7 @@ class VcsContext {
     this.sw,
     this.readOnlyStatus = false,
     this.strictTarget = false,
+    this.showUntrackedFiles = false,
   });
 
   /// Set only by the undo planner's state read: with `vcs: gitbutler` a failed
@@ -28,6 +29,9 @@ class VcsContext {
   /// rewrites the index and an unrelated non-UTF-8 name never stops it.
   /// Standalone `sw vcs state` leaves it unset and is unchanged.
   final bool readOnlyStatus;
+
+  /// A batch release must see untracked files even when Git's config hides them.
+  final bool showUntrackedFiles;
 
   /// The `sw` that `plan` prints; null is the running binary. Tests only.
   final String? sw;

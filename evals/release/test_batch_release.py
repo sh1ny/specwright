@@ -191,8 +191,10 @@ class TestPrepare(BatchRepo):
     def test_invalid_checkout_and_target(self):
         self.batch_repo()
         base = self.sha()
+        fx.git(self.work, 'config', 'status.showUntrackedFiles', 'no')
         fx.write(self.work, 'untracked', 'dirty')
         self.assertStops(self.prepare(), 'clean')
+        self.no_branch()
         (self.work / 'untracked').unlink()
         fx.git(self.work, 'switch', '--detach', base)
         self.assertStops(self.prepare(), 'main')

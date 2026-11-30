@@ -386,7 +386,7 @@ With releases enabled in per-change mode, the task that bumps the version SHALL 
 - **THEN** the instruction does not ask for a `## Release Notes` section, and no task checks one
 
 ### Requirement: Release operations run in the project's sw
-Call `sw release` directly. Per-change mode SHALL preserve its existing options, JSON fields, errors and exits 0/1/2/3. In either mode read the VCS backend in process and do not start Python, bash, sh or a shipped script for release work. If the installed version is missing or differs from the running `sw`, print one `sw_mismatch` JSON document and exit 1 without falling back.
+Call `sw release` directly. Per-change mode SHALL preserve its options, JSON fields, errors and exits 0/1/2/3. Read the VCS backend in process. Do not start Python, bash, sh or a shipped script for release work; batch ship may use the platform shell only for the project's configured `pr.validate`. If the installed version is missing or differs from the running `sw`, print one `sw_mismatch` JSON document and exit 1 without falling back.
 
 #### Scenario: Publish without Python or bash
 - **WHEN** `sw release publish --version 0.5.0` runs on Linux, Windows and macOS with failing `python`, `python3`, `bash` and `sh` first on `PATH` for `sw`, a merged release commit for 0.5.0, a bare origin and a fake `gh`

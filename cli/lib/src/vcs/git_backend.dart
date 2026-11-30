@@ -313,6 +313,7 @@ Future<Map<String, Object?>> gitState(VcsSession s) async {
       'status',
       '--porcelain',
       '-z',
+      if (s.ctx.showUntrackedFiles) '--untracked-files=normal',
     ]);
     if (status.code != 0) {
       final said = status.stderr.trim();

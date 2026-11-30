@@ -204,6 +204,16 @@ sys.exit(subprocess.call([real, *args], timeout=30))
         self.assertEqual(self.remote_tip(), '')
         self.assertFalse(any(call['argv'][:2] == ['pr', 'create'] for call in self.gh_calls()))
 
+    def test_untracked_file_blocks_validation_despite_git_config(self):
+        self.setup_batch(validate='exit 17')
+        fx.git(self.work, 'config', 'status.showUntrackedFiles', 'no')
+        fx.write(self.work, 'local-only.txt', 'Untracked validation input.\n')
+        code, doc, raw = self.ship()
+        self.assertNotEqual(code, 0, raw)
+        self.assertEqual(doc['error'], 'release_branch_not_ready', raw)
+        self.assertEqual(self.remote_tip(), '')
+        self.assertFalse(any(call['argv'][:2] == ['pr', 'create'] for call in self.gh_calls()))
+
     def test_invalid_handoff_stops_before_push(self):
         self.setup_batch(validate='exit 17')
         code, doc, raw = self.ship()

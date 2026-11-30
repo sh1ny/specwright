@@ -126,6 +126,7 @@ Future<Map<String, Object?>> shipBatch(
           expectedRepo: destination,
           expectedCommit: commit,
         ),
+        showUntrackedFiles: true,
       ),
     );
     Future<void> requirePreparedCheckout({bool forValidation = false}) async {
