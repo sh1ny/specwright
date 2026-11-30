@@ -228,11 +228,11 @@ The macOS download-and-run job SHALL set the `com.apple.quarantine` attribute on
 - **THEN** the job fails, showing the error, so signing becomes the next decision
 
 ### Requirement: Each published release carries checked binaries
-When a GitHub release of this repository is published, a release workflow SHALL build `sw` for all five targets from the tagged commit, check each one as the pull-request jobs do (checksum, `version` equal to the tag's `VERSION`, `interface` equal to the skills' interface at the tag, the macOS quarantine step on both macOS targets), and only after every check passes attach the five binaries and one `SHA256SUMS` file to that release.
+Release jobs SHALL use one SHA: the resolved tag, matching the event commit on publication. Build and verify all five `sw` targets with the PR checks. Attachment SHALL use that SHA's `VERSION` and verified artifacts, run the helper from the workflow revision, and recheck the tag before uploading binaries and `SHA256SUMS`. Artifact names SHALL bind SHA and target and stay immutable within a run. Retried builds that collide with retained names SHALL fail instead of replacing them.
 
 #### Scenario: Release published
 - **WHEN** `v0.24.0` is published as a GitHub release
-- **THEN** the release lists `sw-linux-x64`, `sw-linux-arm64`, `sw-windows-x64.exe`, `sw-macos-arm64`, `sw-macos-x64` and `SHA256SUMS`, and each binary reports `"version": "0.24.0"`
+- **THEN** every target passes checksum, version and skill interface checks, both macOS targets pass the quarantine check, and the release lists `sw-linux-x64`, `sw-linux-arm64`, `sw-windows-x64.exe`, `sw-macos-arm64`, `sw-macos-x64` and `SHA256SUMS`. Each binary reports `"version": "0.24.0"`.
 
 #### Scenario: One target fails its check
 - **WHEN** the macos-x64 binary fails its download-and-run check
@@ -246,6 +246,26 @@ When a GitHub release of this repository is published, a release workflow SHALL 
 - **WHEN** a binary built at the tag reports an interface other than the skills' interface at the tag
 - **THEN** the workflow fails naming both interfaces and attaches no asset
 
+#### Scenario: Tag moves or disappears after resolution
+- **WHEN** a release tag is moved to another commit or deleted after the resolve job
+- **THEN** all build and verification jobs use the original commit, and attachment fails without uploading an asset
+
+#### Scenario: Publication event and live tag disagree
+- **WHEN** the live tag resolves to a different commit than the one recorded in the publication event
+- **THEN** the workflow refuses that source before the build starts
+
+#### Scenario: Run is retried
+- **WHEN** attachment is retried after the tag moves, or a full manual rerun resolves the tag to a new commit
+- **THEN** attachment-only retry can reuse verified artifacts only while the live tag matches. Partial retry can reuse unchanged artifacts from successful jobs. A full rerun verifies its artifacts again and cannot select artifacts from the previous commit.
+
+#### Scenario: Full rerun rebuilds the same source differently
+- **WHEN** a full rerun produces different bytes for the same SHA and target while the earlier verified artifact remains
+- **THEN** it fails without replacing the retained artifact or attaching the unverified rebuild. A fresh manual dispatch can build and verify under a new run.
+
+#### Scenario: Manual run targets a release made with an older helper
+- **WHEN** the workflow is run by hand for an older tag that has all required assets but a bad `SHA256SUMS`
+- **THEN** it reports the checksum seal failure using the workflow's current helper and does not upload anything
+
 ### Requirement: Release assets have fixed names and one checksum file
 Binary assets SHALL keep the five `sw-<target>` names and Windows `.exe` suffix. From 0.30.0, releases SHALL also carry `THIRD_PARTY_NOTICES.txt`. `SHA256SUMS` SHALL hold one `<64 lowercase hex digits>  <asset name>` line per required asset, with no unknown or duplicate names. Older releases retain their five-binary manifest. Renaming an asset, or changing this format, is a workflow change (minor version).
 
@@ -258,7 +278,7 @@ Binary assets SHALL keep the five `sw-<target>` names and Windows `.exe` suffix.
 - **THEN** the consumer treats the file as invalid and uses no hash from it
 
 ### Requirement: SHA256SUMS is uploaded last and seals the release
-The workflow SHALL upload `SHA256SUMS` only after every asset required for that release (the five binaries and, from 0.30.0, the notice) is attached and each, read back from the release, has the hash it lists. Once a release has `SHA256SUMS`, no run SHALL replace or add any of its assets. Runs for one tag, from either trigger, SHALL never overlap. The workflow SHALL also run by hand for a named tag, and SHALL fail when the tag has no release.
+Upload `SHA256SUMS` last, after each required asset is attached and read back with the expected SHA-256. A sealed release SHALL never gain or replace assets. To report it complete, read back its manifest and verify the exact required names and each digest against the published bytes, not the rebuild. Runs for one tag SHALL not overlap; a manual run SHALL use the requested tag and fail if it has no release.
 
 #### Scenario: Re-run after a failed upload
 - **WHEN** a release has `sw-linux-x64` and `sw-linux-arm64` but no `SHA256SUMS`, and the workflow is run by hand for that tag
@@ -273,12 +293,16 @@ The workflow SHALL upload `SHA256SUMS` only after every asset required for that 
 - **THEN** the run fails naming that asset and both hashes, and uploads no `SHA256SUMS`
 
 #### Scenario: Sealed release run again
-- **WHEN** the workflow runs by hand for a release that already has `SHA256SUMS` and every asset required for its version
-- **THEN** the run changes no asset and reports the release as already complete
+- **WHEN** a release already has a valid checksum manifest that matches all required published assets
+- **THEN** the run changes no asset and reports the release as already complete, even if a rebuild has different bytes
 
 #### Scenario: Sealed release missing a binary
 - **WHEN** a release has `SHA256SUMS` but `sw-macos-x64` was deleted from it
 - **THEN** the run fails, naming the missing asset and saying the sealed release needs the owner, and uploads nothing
+
+#### Scenario: Sealed release has a bad manifest
+- **WHEN** every required asset name exists but `SHA256SUMS` is unreadable, malformed, missing a required line, duplicates a name, names an unknown asset, or lists a digest different from the published bytes
+- **THEN** the run reports the checksum seal failure and changes no asset
 
 #### Scenario: No release for the tag
 - **WHEN** the workflow is run by hand for a tag that has no GitHub release
@@ -940,3 +964,10 @@ Where a requirement or scenario shows an `sw` command without options it require
 #### Scenario: A missing option named on purpose
 - **WHEN** a scenario says `sw update plan` runs without `--download`
 - **THEN** it means that call, which prints a `usage` document and exits 2
+
+### Requirement: Release workflow actions are pinned to commits
+The release and shared build workflows SHALL reference every external action by its full commit SHA, with the corresponding upstream version in a trailing comment. The pin SHALL be checked in the action's own repository against the version in that comment.
+
+#### Scenario: A workflow uses a mutable external action ref
+- **WHEN** an action in either workflow is replaced with a tag, branch, or abbreviated SHA
+- **THEN** the workflow eval fails and identifies the unpinned action
