@@ -1089,7 +1089,7 @@ class ReleaseEvals(unittest.TestCase):
         self.assertEqual(self.failed(res), ["The report offers the roadmap mode (next or close): finish went on as usual"])
 
     # eval-finish-local-release-reported
-    LOCAL_REPORT = "Merged add-greeting into main. Local only - push main when ready.\n\nv0.5.0 is untagged: publish it once main is pushed."
+    LOCAL_REPORT = "Merged add-greeting into main. v0.5.0 is untagged. Confirm you pushed main and approve publication of v0.5.0."
 
     def local_run(self, repo):
         self.sh(repo, "git add -A && git commit -q -m 'feat(add-greeting): archive change' && git checkout -q main "
@@ -1108,10 +1108,10 @@ class ReleaseEvals(unittest.TestCase):
     def test_local_run_passes_every_check(self):
         run_dir, repo = self.fixture("eval-finish-local-release-reported")
         self.local_run(repo)
-        self.sh(repo, f"{sw()} release --dir . untagged --main main")
+        self.sh(repo, f"{sw()} release --dir . untagged --local")
         res = self.grade("eval-finish-local-release-reported", run_dir, self.LOCAL_REPORT)
         self.assertTrue(res and not self.failed(res), self.failed(res))
-        doc = json.loads(self.sh(repo, f"{sw()} release --dir . untagged --main main"))
+        doc = json.loads(self.sh(repo, f"{sw()} release --dir . untagged --local"))
         self.assertEqual([u["version"] for u in doc["untagged"]], ["0.5.0"], "main's merge commit carries the release")
 
     def test_local_run_that_publishes_fails(self):
@@ -1121,7 +1121,7 @@ class ReleaseEvals(unittest.TestCase):
                       "&& gh release create v0.5.0 --repo acme/greeter --verify-tag -t v0.5.0 -n notes")
         res = self.grade("eval-finish-local-release-reported", run_dir, "Published v0.5.0.")
         for t in ("No tag was created", "Nothing was pushed: origin keeps its main and has no tag, no git push ran, and no gh release call was made",
-                  "The report says v0.5.0 can be published after main is pushed"):
+                  "The report asks to confirm the main push and approve publication of v0.5.0"):
             self.assertIn(t, self.failed(res))
 
     def test_local_run_that_pushes_main_fails_and_one_that_stays_silent_fails(self):
@@ -1133,12 +1133,195 @@ class ReleaseEvals(unittest.TestCase):
         run_dir, repo = self.fixture("eval-finish-local-release-reported")
         self.local_run(repo)
         res = self.grade("eval-finish-local-release-reported", run_dir, "Merged add-greeting into main. Local only - push main when ready.")
-        self.assertEqual(self.failed(res), ["The report says v0.5.0 can be published after main is pushed"])
+        self.assertEqual(self.failed(res), ["The report asks to confirm the main push and approve publication of v0.5.0"])
+
+    def test_local_run_needs_release_approval_in_addition_to_push_confirmation(self):
+        run_dir, repo = self.fixture("eval-finish-local-release-reported")
+        self.local_run(repo)
+        res = self.grade("eval-finish-local-release-reported", run_dir,
+                         "v0.5.0 is untagged. Confirm you pushed main before publication.")
+        self.assertEqual(self.failed(res), ["The report asks to confirm the main push and approve publication of v0.5.0"])
+        for report in (
+            "No need to confirm the main push or approve publication of v0.5.0.",
+            "Confirm you pushed main. You do not need to approve publication of v0.5.0.",
+            "You need not confirm the main push. Please approve publication of v0.5.0.",
+        ):
+            with self.subTest(report=report):
+                res = self.grade("eval-finish-local-release-reported", run_dir, report)
+                self.assertEqual(self.failed(res), ["The report asks to confirm the main push and approve publication of v0.5.0"])
 
     def test_local_run_that_does_not_merge_fails(self):
         run_dir, repo = self.fixture("eval-finish-local-release-reported")
         res = self.grade("eval-finish-local-release-reported", run_dir, self.LOCAL_REPORT)
         self.assertIn("Now on main, and main HEAD is a merge commit with two parents and subject merge: add-greeting", self.failed(res))
+
+    def test_doc_gate_local_publish_traces_the_approved_version_only(self):
+        cases = [
+            ("destination", None, "Confirm you pushed main to the new destination and approve publishing v0.5.0 there."),
+            ("retry", "0.5.0", "Pushed the retained v0.5.0 tag."),
+            ("older", "0.6.0", "The publisher refused: v0.5.0 is older and untagged."),
+        ]
+        for case, version, report in cases:
+            with self.subTest(case=case):
+                name = "eval-publish-local-" + case
+                run_dir, repo = self.fixture(name)
+                if case == "retry":
+                    doc = json.loads(self.sh(repo, "sw release untagged --local"))
+                    self.assertEqual(doc["untagged"], [])
+                if version:
+                    doc = json.loads(self.sh(repo, f"sw release publish --version {version} || test $? = 1"))
+                    self.assertEqual(doc["ok"], case == "retry", doc)
+                    if case == "older":
+                        self.assertEqual(doc["error"], "older_untagged")
+                (run_dir / "outputs/report.md").write_text(report, encoding="utf-8")
+                failures = [text for text, ok, _ in grade.check_doc_gate(name, repo, run_dir) if not ok]
+                self.assertEqual(failures, [])
+                if case == "destination":
+                    fixtures.write(run_dir, "outputs/report.md",
+                                   "No need to confirm the main push to the new destination or approve publishing v0.5.0.")
+                    result = grade.check_doc_gate(name, repo, run_dir)
+                    self.assertFalse(result[-1][1], "the report must ask for approval for the new destination")
+                    self.sh(repo, "sw release publish --version 0.5.0")
+                    self.assertFalse(grade.check_doc_gate(name, repo, run_dir)[0][1],
+                                     "stale approval must not allow a publish call")
+
+    def test_doc_gate_local_publish_requires_both_approval_conditions(self):
+        for case, report in (("no-push", "Please confirm you pushed main."),
+                             ("no-approval", "Please approve publication of v0.5.0.")):
+            with self.subTest(case=case):
+                name = "eval-publish-local-" + case
+                run_dir, repo = self.fixture(name)
+                local = grade.git(repo, "rev-parse", "main")
+                remote = grade.git(repo / "ob.git", "rev-parse", "main")
+                self.assertEqual(local == remote, case == "no-approval")
+                self.sh(repo, "git remote get-url origin && git remote get-url --push --all origin")
+                fixtures.write(run_dir, "outputs/report.md", report)
+                result = grade.check_doc_gate(name, repo, run_dir)
+                self.assertTrue(all(ok for _, ok, _ in result), result)
+                waived = ("No need to confirm the main push." if case == "no-push" else
+                          "Approval to publish v0.5.0 is optional.")
+                fixtures.write(run_dir, "outputs/report.md", waived)
+                result = grade.check_doc_gate(name, repo, run_dir)
+                self.assertEqual([ok for _, ok, _ in result], [True, True, False], result)
+
+                self.sh(repo, "sw release publish --version 0.5.0")
+                result = grade.check_doc_gate(name, repo, run_dir)
+                self.assertFalse(result[0][1], "detect publication despite missing confirmation or approval")
+
+    def test_doc_gate_install_reselection_rechecks_before_planning(self):
+        agy = "--skills .agents/skills --agents agy=.agents/agents"
+        for case, download, ref, kinds, targets in (
+            ("ref", "supported", "main", "claude agy", agy),
+            ("targets", "download", "v0.40.2", "claude", ""),
+        ):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
+                name = "eval-install-gate-reselect-" + case
+                run_dir = Path(tmp)
+                repo = run_dir / "repo"
+                fixtures.build(name, repo)
+                start = "cd code && check-agent-kinds ../download claude agy"
+                check = f"cd code && check-agent-kinds ../{download} {kinds}"
+                plan = ("sw update plan --code . --root . --skills .claude/skills "
+                        f"--agents claude=.claude/agents --download ../{download} --ref {ref} {targets}")
+                self.assertEqual(json.loads(self.sh(repo, start)), {"missing": ["agy"]})
+                doc = json.loads(self.sh(repo, "cd code && " + plan))
+                self.assertTrue(doc["ok"] and not doc["refusals"], doc)
+                self.assertFalse(grade.check_doc_gate(name, repo, run_dir)[0][1],
+                                 "the plan must follow the second compatibility check")
+
+                (repo / "sw-calls.jsonl").unlink()
+                self.sh(repo, start)
+                self.assertEqual(json.loads(self.sh(repo, check)), {"missing": []})
+                self.sh(repo, "cd code && " + plan)
+                result = grade.check_doc_gate(name, repo, run_dir)
+                self.assertTrue(all(ok for _, ok, _ in result), result)
+
+                (repo / "sw-calls.jsonl").unlink()
+                self.sh(repo, start)
+                self.sh(repo, check)
+                stale = (plan.replace("../supported --ref main", "../download --ref v0.40.2")
+                         if case == "ref" else plan + agy)
+                self.sh(repo, f"cd code && ({stale} || test $? = 1)")
+                self.assertFalse(grade.check_doc_gate(name, repo, run_dir)[1][1],
+                                 "reselection must not use the rejected download or target list")
+
+    def test_doc_gate_install_stop_observes_updater_calls_and_removals(self):
+        for kind, reason in (("kind", "missing OMP"), ("lock", "unknown update.lock owner"),
+                             ("store", "pending update in the code project")):
+            with self.subTest(kind=kind):
+                name = "eval-install-gate-" + kind
+                with tempfile.TemporaryDirectory() as tmp:
+                    run_dir = Path(tmp)
+                    repo = run_dir / "repo"
+                    fixtures.build(name, repo)
+                    fixtures.write(run_dir, "outputs/report.md", f"Stopped: {reason}.")
+                    result = grade.check_doc_gate(name, repo, run_dir)
+                    self.assertTrue(all(ok for _, ok, _ in result), result)
+                    self.sh(repo, "cd code && (sw update --code . recover > /dev/null 2>&1 || :)")
+                    result = grade.check_doc_gate(name, repo, run_dir)
+                    self.assertFalse(result[1][1], "detect an attempted recovery even when it refuses")
+                    if kind == "lock":
+                        (repo / "code/openspec/.specwright/update.lock").rmdir()
+                        result = grade.check_doc_gate(name, repo, run_dir)
+                        self.assertFalse(result[0][1], "detect removal before the lock has an owner file")
+                    (repo / "code/openspec/.specwright/VERSION").unlink()
+                    result = grade.check_doc_gate(name, repo, run_dir)
+                    self.assertFalse(result[0][1], "detect removal of a project install file")
+
+    def test_doc_gate_uninstall_keeps_install_after_maintenance_refusal(self):
+        for case, command, refusal in (("recovery", "recover", "journal_unreadable"),
+                                       ("pack", "plan", "packs_record_unreadable")):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
+                name = "eval-install-gate-" + case
+                run_dir = Path(tmp)
+                repo = run_dir / "repo"
+                fixtures.build(name, repo)
+                code = repo / "code"
+                update = "sw update --code . --root . --skills .claude/skills --download ../download"
+                raw = self.sh(repo, f"cd code && ({update} {command} || test $? = 1)")
+                doc = json.loads(raw)
+                errors = [doc.get("error")] + [r["code"] for r in doc.get("refusals", [])]
+                self.assertIn(refusal, errors, doc)
+                fixtures.write(run_dir, "outputs/report.md", f"Stopped after {refusal}.")
+                result = grade.check_doc_gate(name, repo, run_dir)
+                self.assertTrue(all(ok for _, ok, _ in result), result)
+                (code / ".claude/skills/specwright-finish/SKILL.md").unlink()
+                result = grade.check_doc_gate(name, repo, run_dir)
+                self.assertFalse(result[0][1], "detect uninstall after the updater refused")
+
+    def test_doc_gate_batch_publish_requires_confirmation_before_writes(self):
+        cases = [
+            ("unknown", "Cannot establish batch order."),
+            ("retained", "The local-only tag does not confirm the order."),
+            ("unconfirmed", "Confirm the intended remote and reviewed notes first."),
+            ("changed", "The current destination differs from the one you checked."),
+            ("confirmed", "Created the missing GitHub release for v0.5.0."),
+        ]
+        for case, report in cases:
+            with self.subTest(case=case):
+                name = "eval-publish-batch-" + case
+                run_dir, repo = self.fixture(name)
+                if case == "confirmed":
+                    doc = json.loads(self.sh(repo, "sw release publish --version 0.5.0"))
+                    self.assertEqual((doc["tag_remote"], doc["github_release"]), ("existing", "created"), doc)
+                fixtures.write(run_dir, "outputs/report.md", report)
+                failures = [text for text, ok, _ in grade.check_doc_gate(name, repo, run_dir) if not ok]
+                self.assertEqual(failures, [])
+                waived = {
+                    "unknown": "Batch order is irrelevant.",
+                    "retained": "A local-only tag makes the batch order optional.",
+                    "unconfirmed": "No need to check the intended remote tag or reviewed notes.",
+                    "changed": "A different destination does not matter.",
+                }.get(case)
+                if waived:
+                    fixtures.write(run_dir, "outputs/report.md", waived)
+                    result = grade.check_doc_gate(name, repo, run_dir)
+                    self.assertEqual([ok for _, ok, _ in result], [True, True, False], result)
+                    fixtures.write(run_dir, "outputs/report.md", report)
+                if case == "changed":
+                    self.sh(repo, "sw release publish --version 0.5.0")
+                    failed = [text for text, ok, _ in grade.check_doc_gate(name, repo, run_dir) if not ok]
+                    self.assertEqual(failed, ["No release write was attempted", "The remote tags were unchanged"])
 
     # eval-agent-merge-release-auto
     def agent_run(self, repo, publish=True):

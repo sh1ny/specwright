@@ -24,8 +24,8 @@ import swharness  # noqa: E402
 import fakeexe  # noqa: E402  (evals/ is on sys.path through test_as_sh)
 import swcall  # noqa: E402
 
-USAGE = r"^as\.sh: line 47: 1: usage: as\.sh <login> <command> \[args\.\.\.\] \| as\.sh --resolve\n$"
-NO_COMMAND = r"^as\.sh: no command given\n$"
+USAGE = r"^usage: sw as <login> <command> \[args\.\.\.\] \| sw as --resolve\n$"
+NO_COMMAND = r"^sw as: no command given\n$"
 HUNG_LOOKUP = r"as\.sh: deadline_exceeded: gh auth token --user KintsugiBot"
 
 

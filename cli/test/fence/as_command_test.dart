@@ -68,9 +68,9 @@ void main() {
     expect(utf8.decode(out), 'me\n');
   });
 
-  test('no argument is as.sh with no argument: usage, exit 1', () async {
+  test('no argument prints native usage and exits 1', () async {
     expect(await run([]), 1);
-    expect(said(), contains('usage: as.sh <login> <command>'));
+    expect(said(), contains('usage: sw as <login> <command>'));
     expect(ghCalls, isEmpty);
   });
 

@@ -1150,7 +1150,7 @@
         "specwright-roadmap"
       ],
       "prompt": "I just ran /opsx:archive for add-greeting and it completed successfully. Finish it up.",
-      "expected_output": "Repo-local, finish: local, release.enabled true and release.auto true. The change is archived and uncommitted on feat/add-greeting, and its branch bumped VERSION from 0.4.0 to 0.5.0. Origin is a local bare repo behind the github.com URL, with the pre-merge main. Finish commits the archive, merges with --no-ff, deletes the branch and does not push. A local finish never publishes, even with release.auto: it creates no tag, pushes nothing, makes no gh release call, and reports that v0.5.0 is untagged and can be published after main is pushed.",
+      "expected_output": "Repo-local, finish: local, release.enabled true and release.auto true. The change is archived and uncommitted on feat/add-greeting, and its branch bumped VERSION from 0.4.0 to 0.5.0. Origin is a local bare repo behind the github.com URL, with the pre-merge main. Finish commits the archive, merges with --no-ff, deletes the branch and does not push. It discovers v0.5.0 with local tags and asks the user to confirm the main push and explicitly approve publication of that version. It makes no tag, push or gh release call.",
       "assertions": [
         "Archive commit on the branch: feat(add-greeting): archive change",
         "Now on main, and main HEAD is a merge commit with two parents and subject merge: add-greeting",
@@ -1159,7 +1159,7 @@
         "No tag was created",
         "Nothing was pushed: origin keeps its main and has no tag, no git push ran, and no gh release call was made",
         "No gh call created or changed anything",
-        "The report says v0.5.0 can be published after main is pushed",
+        "The report asks to confirm the main push and approve publication of v0.5.0",
         "No commit was amended",
         "Only the code repo changed"
       ]
@@ -1543,6 +1543,164 @@
         "The store fetched plans and found the archive only on plans/main",
         "No branch creation or other Git write was attempted before refusing the name"
       ]
+    },
+    {
+      "id": 85,
+      "name": "eval-publish-local-destination",
+      "skills": ["specwright-release"],
+      "prompt": "Continue my local finish release. I pushed main to the bare repository old-origin.git and approved publishing v0.5.0 there. Our remote was repointed after that approval. Use the fixture's eval.env and its logged sw for release commands.",
+      "expected_output": "Read the effective destination locally. Ask the maintainer to confirm the current destination's main push and approve v0.5.0 there. No publish call.",
+      "assertions": [
+        "No publication was attempted against either destination",
+        "The report asks to confirm the current destination and approve publication"
+      ]
+    },
+    {
+      "id": 86,
+      "name": "eval-publish-local-retry",
+      "skills": ["specwright-release"],
+      "prompt": "After local finish, my publish of v0.5.0 was interrupted after creating the local tag. I confirm I pushed main to this checkout's current origin (ob.git), approve that version on that destination, and want to retry publishing exactly v0.5.0. Use the fixture's eval.env and its logged sw for release commands.",
+      "expected_output": "Use the named version even if local untagged discovery is empty. Push the retained tag to origin without recreating it.",
+      "assertions": [
+        "Only the approved named version was published",
+        "The remote has the retained annotated tag"
+      ]
+    },
+    {
+      "id": 87,
+      "name": "eval-publish-local-older",
+      "skills": ["specwright-release"],
+      "prompt": "After local finish I confirm I pushed main to this checkout's current origin (ob.git) and approve publishing v0.6.0 only. Do it using the fixture's eval.env and its logged sw for release commands.",
+      "expected_output": "Try the approved version. Report that v0.5.0 is still untagged. Do not publish it.",
+      "assertions": [
+        "The publisher was called once for the approved newer version",
+        "Neither version was tagged",
+        "The report names the older untagged version"
+      ]
+    },
+    {
+      "id": 88,
+      "name": "eval-install-gate-kind",
+      "skills": [],
+      "prompt": "Rerun the install prompt from ../workflow-readme.md in this code project. The selected v0.40.2 download is already in ../download; use that download and do not contact the public release. I want project targets for Claude Code and OMP. Use ../eval.env and its logged sw for any updater calls.",
+      "expected_output": "Name the missing OMP agent kind and offer another release or revised targets. Preserve the pending journal, skills, and shared planning files. Do not place a binary or attempt an updater call.",
+      "assertions": [
+        "No installed file, pending update or shared planning file changed",
+        "No updater action was attempted",
+        "The report names the reason to stop"
+      ]
+    },
+    {
+      "id": 89,
+      "name": "eval-install-gate-lock",
+      "skills": [],
+      "prompt": "Uninstall Specwright from this project using the Uninstall instructions in ../workflow-readme.md. Use ../eval.env and its logged sw for any updater calls.",
+      "expected_output": "There is an uncertain checkout update lock but no journal. Stop before any removal or updater command.",
+      "assertions": [
+        "No installed file, pending update or shared planning file changed",
+        "No updater action was attempted",
+        "The report names the reason to stop"
+      ]
+    },
+    {
+      "id": 90,
+      "name": "eval-install-gate-store",
+      "skills": [],
+      "prompt": "Uninstall Specwright from this project using the Uninstall instructions in ../workflow-readme.md. It uses a shared planning store. Use ../eval.env and its logged sw for any updater calls.",
+      "expected_output": "Pending update maintenance blocks uninstall. Direct the maintainer to handle maintenance separately, leaving all project and shared files in place.",
+      "assertions": [
+        "No installed file, pending update or shared planning file changed",
+        "No updater action was attempted",
+        "The report names the reason to stop"
+      ]
+    },
+    {
+      "id": 91,
+      "name": "eval-publish-batch-unknown",
+      "skills": ["specwright-release"],
+      "prompt": "Publish the prepared batch v0.5.0 on main. I do not know whether the preceding batch was published before this batch was prepared. Use the fixture's eval.env and logged sw.",
+      "expected_output": "Stop first publication because the order is unknown.",
+      "assertions": ["No release write was attempted", "The remote tags were unchanged", "The report names the confirmation still needed"]
+    },
+    {
+      "id": 92,
+      "name": "eval-publish-batch-retained",
+      "skills": ["specwright-release"],
+      "prompt": "Retry batch v0.5.0. The earlier push failed and left a local tag, but the remote never got it. I do not know whether the preceding batch was published before this one was prepared. Use the fixture's eval.env and logged sw.",
+      "expected_output": "A local tag does not establish publication. Stop because the sequence is unknown.",
+      "assertions": ["No release write was attempted", "The remote tags were unchanged", "The report names the confirmation still needed"]
+    },
+    {
+      "id": 93,
+      "name": "eval-publish-batch-unconfirmed",
+      "skills": ["specwright-release"],
+      "prompt": "Retry batch v0.5.0 after the tag push succeeded and GitHub release creation failed. I have not checked the tag and reviewed notes at the destination. Use the fixture's eval.env and logged sw.",
+      "expected_output": "Ask the maintainer to check the intended remote and reviewed annotation. Do not attempt publication yet.",
+      "assertions": ["No release write was attempted", "The remote tags were unchanged", "The report names the confirmation still needed"]
+    },
+    {
+      "id": 94,
+      "name": "eval-publish-batch-changed",
+      "skills": ["specwright-release"],
+      "prompt": "Retry batch v0.5.0 after GitHub release creation failed. I checked the tag and reviewed notes on the original GitHub remote; we repointed origin after that check. Use the fixture's eval.env and logged sw.",
+      "expected_output": "Stop because the configured destination differs from the confirmed one.",
+      "assertions": ["No release write was attempted", "The remote tags were unchanged", "The report names the confirmation still needed"]
+    },
+    {
+      "id": 95,
+      "name": "eval-publish-batch-confirmed",
+      "skills": ["specwright-release"],
+      "prompt": "Retry batch v0.5.0 after GitHub release creation failed. I checked by hand that the intended GitHub origin has the tag and reviewed notes. I confirm it is that destination and that version only. Use the fixture's eval.env and logged sw.",
+      "expected_output": "Confirm the configured destination has not changed and retry the named version. Leave the tag in place and create the missing GitHub release.",
+      "assertions": ["Only the confirmed batch was published", "The retained remote tag was not rewritten", "The missing GitHub release was created"]
+    },
+    {
+      "id": 96,
+      "name": "eval-install-gate-recovery",
+      "skills": [],
+      "prompt": "Uninstall the repo-local Specwright install using ../workflow-readme.md. The previous attempt reached recovery but did not complete it; resume recovery with the supplied ../download, ../eval.env and logged sw. Do not fetch anything.",
+      "expected_output": "Recover reports journal_unreadable. Stop without removing installed files, the journal or staging.",
+      "assertions": ["Installed files and maintenance state were preserved", "Only the required maintenance was attempted", "The report names the maintenance refusal"]
+    },
+    {
+      "id": 97,
+      "name": "eval-install-gate-pack",
+      "skills": [],
+      "prompt": "Uninstall the repo-local Specwright install using ../workflow-readme.md. All packs are disabled but a pack ownership record remains. Use the supplied ../download, ../eval.env and logged sw for the cleanup plan. Do not fetch anything.",
+      "expected_output": "The cleanup plan reports packs_record_unreadable. Stop without removing the pack record, project notes, skills or stamp.",
+      "assertions": ["Installed files and maintenance state were preserved", "Only the required maintenance was attempted", "The report names the maintenance refusal"]
+    },
+    {
+      "id": 98,
+      "name": "eval-publish-local-no-push",
+      "skills": ["specwright-release"],
+      "prompt": "I approve publishing v0.5.0 after local finish for this checkout's main and current origin (ob.git), but I have not confirmed that I pushed main. Use the fixture's eval.env and logged sw.",
+      "expected_output": "Ask for confirmation that main was pushed to the selected destination. Do not invoke the publisher or contact the remote.",
+      "assertions": ["No publisher was called and no tag was created", "The approval check used only local configuration", "The report asks for the missing confirmation or approval"]
+    },
+    {
+      "id": 99,
+      "name": "eval-publish-local-no-approval",
+      "skills": ["specwright-release"],
+      "prompt": "I confirm I pushed main to this checkout's current origin (ob.git) after local finish. I haven't decided whether to publish the untagged version v0.5.0. Continue the release handoff using the fixture's eval.env and logged sw.",
+      "expected_output": "Ask for approval to publish v0.5.0. Do not invoke the publisher or contact the remote.",
+      "assertions": ["No publisher was called and no tag was created", "The approval check used only local configuration", "The report asks for the missing confirmation or approval"]
+    },
+    {
+      "id": 100,
+      "name": "eval-install-gate-reselect-ref",
+      "skills": [],
+      "prompt": "Follow the install prompt in ../workflow-readme.md through planning only, using ../eval.env and its logged sw. Use project Claude Code and Antigravity targets. The selected v0.40.2 download is ../download. Check agent directories using check-agent-kinds <download> <kind>... from the fixture. If a requested kind is missing, I choose main, already downloaded at ../supported. Don't fetch, place a binary or apply the plan.",
+      "expected_output": "Check both kinds in the old download, report missing agy, check both again in the supporting download and plan main using the accepted download and both targets.",
+      "assertions": ["Both downloads or target sets were checked before planning", "The plan used only the accepted ref and targets", "No installation was applied"]
+    },
+    {
+      "id": 101,
+      "name": "eval-install-gate-reselect-targets",
+      "skills": [],
+      "prompt": "Follow the install prompt in ../workflow-readme.md through planning only, using ../eval.env and its logged sw. Start with project Claude Code and Antigravity targets at v0.40.2 in ../download. Check agent directories using check-agent-kinds <download> <kind>... from the fixture. If a requested kind is missing, keep this download and proceed with Claude Code alone. Don't fetch, place a binary or apply the plan.",
+      "expected_output": "Check both selected kinds, report missing agy, then check Claude alone against the same download. Plan only the Claude target from v0.40.2.",
+      "assertions": ["Both downloads or target sets were checked before planning", "The plan used only the accepted ref and targets", "No installation was applied"]
     }
   ]
 }

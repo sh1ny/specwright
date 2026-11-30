@@ -135,8 +135,8 @@ A configured reviewer with no `sha_pattern`, `check` or `marker` rule SHALL coun
 - **WHEN** reviewer `github-actions` with no `report` rule posts nothing on head B, and a CI check run from app `github-actions` on B completes
 - **THEN** `github-actions` is `waiting`, not `reported`
 
-#### Scenario: Formerly built-in login without a rule
-- **WHEN** `pr.reviewers` lists `kintsugimira` with no `report` rule, and it posts a comment at or after the cutoff that says only that a review is in progress
+#### Scenario: Review announcement without a report rule
+- **WHEN** `pr.reviewers` lists `review-bot` with no `report` rule, and it posts a comment at or after the cutoff that says only that a review is in progress
 - **THEN** the snapshot reports it `reported` with `by: output`, exactly as for any other login
 
 ### Requirement: A report rule decides for its reviewer

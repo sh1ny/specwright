@@ -428,12 +428,18 @@ class AsParity(tas.AsShCase, ParityAsserts):
         self.assertEqual(before, new["state"])
         return new, old
 
+    def assert_native_usage(self, pair, message):
+        new, old = pair
+        self.assertEqual(new["stderr"], message)
+        # Only the two argument-count diagnostics intentionally changed their prefix.
+        self.assertParity(({**new, "stderr": new["stderr"].replace(b"sw as:", b"as.sh:", 1)}, old), 2)
+
     def test_resolve(self):
         self.assertParity(self.pair("--resolve"), 0)
         self.state(tokens={})
         self.assertParity(self.pair("--resolve"), 3)
         self.state(user="sh1ny", tokens={"sh1ny": "tok-s"})
-        self.assertParity(self.pair("--resolve", "extra"), 2)
+        self.assert_native_usage(self.pair("--resolve", "extra"), b"sw as: --resolve takes no other arguments\n")
 
     def test_identity_mismatch_and_missing_credential(self):
         self.state(user="sh1ny", tokens={"sh1ny": "tok-s", "KintsugiBot": "tok-s"})
@@ -442,7 +448,7 @@ class AsParity(tas.AsShCase, ParityAsserts):
         self.assertParity(self.pair("sh1ny", "gh", "api", "user"), 3)
 
     def test_usage_exits(self):
-        self.assertParity(self.pair("sh1ny"), 2)
+        self.assert_native_usage(self.pair("sh1ny"), b"sw as: no command given\n")
 
     def test_a_configured_login_that_is_not_the_active_one(self):
         self.assertParity(self.pair("KintsugiBot", "gh", "api", "user", "--jq", ".login"), 0)

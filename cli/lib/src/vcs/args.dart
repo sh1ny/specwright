@@ -91,7 +91,7 @@ const knownCommands = {
 };
 
 const _usageLine =
-    'usage: vcs.sh <command> --repo <dir> --role code|store [--code <dir>] '
+    'usage: sw vcs <command> --repo <dir> --role code|store [--code <dir>] '
     '[options] [-- paths...]';
 
 VcsStop _usage(String message) => VcsStop('usage', message, code: 2);

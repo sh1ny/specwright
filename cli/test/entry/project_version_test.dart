@@ -2,7 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:specwright_cli/src/cli.dart';
+import 'package:specwright_cli/src/commands/version.dart';
 import 'package:specwright_cli/src/entry/project_version.dart';
+import 'package:specwright_cli/src/release/commands.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -170,6 +172,7 @@ void main() {
   group('through runCli', () {
     Future<(int, String, String)> run(List<String> args) async {
       final out = <int>[];
+      final errOut = <int>[];
       final text = StringBuffer();
       final err = StringBuffer();
       final code = await runCli(
@@ -177,9 +180,106 @@ void main() {
         out: text,
         err: err,
         outBytes: out.addAll,
+        errBytes: errOut.addAll,
       );
-      return (code, text.toString() + utf8.decode(out), err.toString());
+      return (
+        code,
+        text.toString() + utf8.decode(out),
+        '$err${utf8.decode(errOut)}',
+      );
     }
+
+    test('release usage describes options and their modes', () async {
+      writeVersion('$buildVersion\n');
+      final (code, out, err) = await run([
+        '--project',
+        project.path,
+        'release',
+      ]);
+      expect(code, 2);
+      expect(err, isEmpty);
+      final doc = jsonDecode(out) as Map<String, Object?>;
+      expect(doc['error'], 'usage');
+      final usage = doc['message']! as String;
+      for (final phrases in [
+        ['prepare', '--store-main', '--store-prefix'],
+        [
+          'ship',
+          '--binding',
+          '--login',
+          'fenced mode requires --login <handoff.run_login>',
+          'ambient mode omits --login',
+        ],
+        ['status', 'tracking ref', 'batch'],
+        ['untagged', '--proof', '--local', 'batch workflows skip discovery'],
+        ['publish', '--main', '--base', '--proof', 'per-change'],
+        ['notes', '--proposal', 'invocation directory'],
+      ]) {
+        final command = phrases.first;
+        final line = usage
+            .split('\n')
+            .singleWhere((line) => line.trimLeft().startsWith('$command '));
+        for (final phrase in phrases.skip(1)) {
+          expect(line, contains(phrase), reason: command);
+        }
+      }
+      expect(usage, contains('planning_store.main_branch'));
+      expect(usage, contains('main, then master'));
+      expect(
+        usage,
+        contains('--store-main accepts an eligible branch or its tracking ref'),
+      );
+      expect(
+        usage,
+        contains('For publish, --base must match the selected main branch'),
+      );
+    });
+
+    test(
+      'release notes reads a relative proposal from the invocation directory',
+      () async {
+        final repo = Directory('${project.path}/repo')..createSync();
+        File('${project.path}/proposal.md').writeAsStringSync(
+          '## Release Notes\n\nFix the release warning.\n\n### Fixed\n- Explain batch publication.\n',
+        );
+        final result = await releaseOutcome([
+          '--dir',
+          repo.path,
+          'notes',
+          '--proposal',
+          'proposal.md',
+        ], cwd: project.path);
+        expect(result.code, 0);
+        expect(result.document['summary'], 'Fix the release warning.');
+      },
+    );
+
+    test('fence argument diagnostics name sw as', () async {
+      writeVersion('$buildVersion\n');
+      for (final (args, status, message) in [
+        (
+          <String>[],
+          1,
+          'usage: sw as <login> <command> [args...] | sw as --resolve',
+        ),
+        (['release-user'], 2, 'sw as: no command given'),
+        (
+          ['--resolve', 'extra'],
+          2,
+          'sw as: --resolve takes no other arguments',
+        ),
+      ]) {
+        final (code, out, err) = await run([
+          '--project',
+          project.path,
+          'as',
+          ...args,
+        ]);
+        expect(code, status, reason: '$args');
+        expect(out, isEmpty);
+        expect(err.trimRight(), message);
+      }
+    });
 
     test('a project command in another version stops with exit 1', () async {
       writeVersion('9.9.9\n');

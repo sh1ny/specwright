@@ -338,15 +338,22 @@ void main() {
       );
     });
 
-    test('over 100 changes list names only, then the count', () {
-      final changes = [
-        for (var i = 0; i < 106; i++) change('c${'$i'.padLeft(3, '0')}', 9),
-      ];
-      final notes = buildNotes('v1', changes);
-      expect(notes, contains('- c000\n'));
-      expect(notes, isNot(contains('Why of')));
-      expect(notes.endsWith('\n- c099\n…and 6 more'), isTrue);
-    });
+    test(
+      'fallback detail stops above 100 changes and the list stays capped',
+      () {
+        final changes = [
+          for (var i = 0; i < 101; i++) change('c${'$i'.padLeft(3, '0')}', 9),
+        ];
+        final atLimit = buildNotes('v1', changes.take(100).toList());
+        expect(atLimit, contains('- c099 (#9):'));
+        expect(atLimit, isNot(contains('…and')));
+        final overLimit = buildNotes('v1', changes);
+        expect(overLimit, contains('- c000\n'));
+        expect(overLimit, isNot(contains('Why of')));
+        expect(overLimit, isNot(contains('c100')));
+        expect(overLimit, endsWith('\n- c099\n…and 1 more'));
+      },
+    );
 
     test('one change with a section', () {
       final fixes = [for (var i = 1; i <= 8; i++) 'Fix $i'];

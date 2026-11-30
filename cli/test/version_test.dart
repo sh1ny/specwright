@@ -42,6 +42,27 @@ void main() {
       expect(out, '{"version":"0.0.0-dev","interface":3}\n');
     });
 
+    test('top-level usage lists the release commands', () async {
+      final (code, _, err) = await run([]);
+      expect(code, 2);
+      final releaseLine = err
+          .split('\n')
+          .singleWhere((line) => line.trimLeft().startsWith('release '));
+      for (final command in [
+        'bump',
+        'check',
+        'prepare',
+        'ship',
+        'status',
+        'prove-main',
+        'untagged',
+        'publish',
+        'notes',
+      ]) {
+        expect(releaseLine, contains(command));
+      }
+    });
+
     for (final args in [
       <String>[],
       ['frobnicate'],

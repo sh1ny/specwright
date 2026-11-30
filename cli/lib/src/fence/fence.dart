@@ -39,7 +39,7 @@ typedef Launch = Future<int> Function(
 );
 
 const String usageLine =
-    'as.sh: line 47: 1: usage: as.sh <login> <command> [args...] | as.sh --resolve';
+    'usage: sw as <login> <command> [args...] | sw as --resolve';
 
 const _tokenVariables = [
   'GH_TOKEN',
@@ -706,7 +706,7 @@ Future<int> runFence(
   try {
     if (argv.isNotEmpty && argv.first == '--resolve') {
       if (argv.length != 1) {
-        err('as.sh: --resolve takes no other arguments\n');
+        err('sw as: --resolve takes no other arguments\n');
         return 2;
       }
     } else {
@@ -715,7 +715,7 @@ Future<int> runFence(
         return 1;
       }
       if (argv.length < 2) {
-        err('as.sh: no command given\n');
+        err('sw as: no command given\n');
         return 2;
       }
     }

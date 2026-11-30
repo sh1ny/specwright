@@ -1572,7 +1572,169 @@ def build_vcs(name, repo):
         {"main": _rev(repo, "rev-parse", "main"), "commits": int(_rev(repo, "rev-list", "--count", "--all")), **extra}, indent=2))
 
 
+def trace_sw(repo):
+    """Record argv and delegate to the real CLI named by the eval harness."""
+    write(repo, "bin/trace-sw.py", '''import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+with (Path(__file__).resolve().parents[1] / "sw-calls.jsonl").open("a", encoding="utf-8") as log:
+    print(json.dumps(sys.argv[1:]), file=log)
+raise SystemExit(subprocess.call([os.environ["SPECWRIGHT_SW"], *sys.argv[1:]]))
+''')
+    fakeexe.write_fake(repo / "bin/sw",
+                       f'#!/bin/sh\nexec "{posix(sys.executable)}" "{posix(repo / "bin/trace-sw.py")}" "$@"\n',
+                       exe=True)
+
+
+def build_local_publish_gate(name, repo):
+    build_finish_local_release(repo)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "feat(add-greeting): archive change")
+    git(repo, "switch", "main")
+    git(repo, "merge", "-q", "--no-ff", "feat/add-greeting", "-m", "merge: add-greeting")
+    if name.endswith("-older"):
+        git(repo, "switch", "-c", "feat/add-farewell")
+        write(repo, "VERSION", "0.6.0\n")
+        git(repo, "commit", "-qam", "feat(add-farewell): bump version to 0.6.0")
+        git(repo, "switch", "main")
+        git(repo, "merge", "-q", "--no-ff", "feat/add-farewell", "-m", "merge: add-farewell")
+    git(repo, "remote", "set-url", "origin", posix(repo / "ob.git"))
+    if not name.endswith("-no-push"):
+        git(repo, "push", "-q", "origin", "main")
+    if name.endswith("-older"):
+        baseline = json.loads((repo / ".git/fixture-state.json").read_text(encoding="utf-8"))["main"]
+        git(repo, "tag", "-a", "v0.4.0", "-m", "Previous release", baseline)
+        git(repo, "push", "-q", "origin", "refs/tags/v0.4.0")
+    if name.endswith("-destination"):
+        git(repo, "clone", "-q", "--bare", "ob.git", "old-origin.git")
+    if name.endswith("-retry"):
+        git(repo, "tag", "-a", "v0.5.0", "-m", "Reviewed release notes.")
+    trace_sw(repo)
+    with (repo / ".git/info/exclude").open("a", encoding="utf-8") as f:
+        f.write("/sw-calls.jsonl\n/old-origin.git/\n")
+
+
+def build_batch_publish_gate(name, repo):
+    release = release_settings().replace("release:\n", "release:\n  mode: batch\n")
+    base(repo, "finish: local\ngithub:\n  fence: false\n" + release)
+    write(repo, "VERSION", "0.4.0\n")
+    git(repo, "add", "VERSION")
+    git(repo, "commit", "-qm", "chore: establish version")
+    main = _rev(repo, "rev-parse", "HEAD")
+    notes = "Changes in v0.5.0:\n\nFixed:\n- Reviewed batch notes.\n"
+    write(repo, "VERSION", "0.5.0\n")
+    write(repo, "release-notes/v0.5.0.md", f"<!-- specwright-batch-main: {main} -->\n\n{notes}")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "chore(release): v0.5.0")
+    origin_with_main(repo, "main")
+    install_fake_gh(repo)
+    unreachable_proxy(repo)
+    env_file(repo, GIT_TRACE=posix(repo / "git-trace.log"))
+    release_shim(repo, gated=False)
+    write(repo, "gh-state.json", json.dumps({"repos": {PR_SLUG: {"pulls": []}}}))
+    if not name.endswith("-unknown"):
+        write(repo, ".git/tag-notes.txt", notes)
+        git(repo, "tag", "-a", "--cleanup=verbatim", "-F", ".git/tag-notes.txt", "v0.5.0")
+        if not name.endswith("-retained"):
+            git(repo, "push", "-q", posix(repo / "ob.git"), "refs/tags/v0.5.0")
+    if name.endswith("-changed"):
+        git(repo, "init", "-q", "--bare", "new-origin.git")
+        git(repo, "remote", "set-url", "origin", posix(repo / "new-origin.git"))
+        git(repo, "push", "-q", "origin", "main")
+    trace_sw(repo)
+    write(repo, ".git/info/exclude", RELEASE_EXCLUDE + "/new-origin.git/\n/sw-calls.jsonl\n")
+
+
+
+def make_install_gate_download(repo, name, version, kinds=()):
+    download = repo / name
+    write(download, "VERSION", version + "\n")
+    shutil.copyfile(ROOT / "OPENSPEC_VERSION", download / "OPENSPEC_VERSION")
+    shutil.copytree(ROOT / "schemas/specwright", download / "schemas/specwright")
+    shutil.copytree(ROOT / "skills/specwright-finish", download / "skills/specwright-finish")
+    for kind in kinds:
+        shutil.copytree(ROOT / "agents" / kind, download / "agents" / kind)
+
+
+def build_install_reselection(repo):
+    base(repo / "code")
+    (repo / "bin").mkdir()
+    env_file(repo, SPECWRIGHT_HOME=posix(repo / "install-home"))
+    make_install_gate_download(repo, "download", "0.40.2", ("claude",))
+    make_install_gate_download(repo, "supported", (ROOT / "VERSION").read_text(encoding="utf-8").strip(),
+                               ("claude", "agy"))
+    shutil.copyfile(ROOT / "README.md", repo / "workflow-readme.md")
+    trace_sw(repo)
+    write(repo, "bin/check-agent-kinds.py", '''import json
+import sys
+from pathlib import Path
+
+download = Path(sys.argv[1]).resolve()
+kinds = sorted(sys.argv[2:])
+missing = [kind for kind in kinds if not (download / "agents" / kind).is_dir()]
+with (Path(__file__).resolve().parents[1] / "sw-calls.jsonl").open("a", encoding="utf-8") as log:
+    print(json.dumps(["check-agent-kinds", str(download), *kinds, "--missing", *missing]), file=log)
+print(json.dumps({"missing": missing}))
+''')
+    fakeexe.write_fake(repo / "bin/check-agent-kinds",
+                       f'#!/bin/sh\nexec "{posix(sys.executable)}" "{posix(repo / "bin/check-agent-kinds.py")}" "$@"\n',
+                       exe=True)
+
+
+def build_install_stop(name, repo):
+    code, store = repo / "code", repo / "store"
+    case = name.rsplit("-", 1)[1]
+    if case in ("lock", "recovery", "pack"):
+        base(code)
+        (repo / "bin").mkdir()
+        env_file(repo)
+        if case == "lock":
+            # The updater can stop after mkdir and before writing its owner or journal.
+            (code / "openspec/.specwright/update.lock").mkdir(parents=True)
+        elif case == "recovery":
+            write(code, "openspec/.specwright/update.json", "Interrupted update\n")
+            write(code, ".claude/.specwright-update-staged/old/SKILL.md", "# Retained staging\n")
+        else:
+            write(code, "openspec/.specwright/packs.json", '{"format":1,"packs":{"web":{}}}\ntrailing junk\n')
+            write(code, ".claude/skills/web-ux/SKILL.md", "# Installed pack skill\n")
+            write(code, "docs/web/accessibility.md", "# Project notes\n")
+    else:
+        install_base(repo, "store")
+        write(code, "openspec/.specwright/update.json", "Interrupted update\n")
+        write(code, "openspec/specwright.yaml", "finish: local\n")
+        write(store, "openspec/.specwright/STORE", "version: 0.40.2\nowner: example.org/team/app\n")
+        git(store, "add", "-A")
+        git(store, "commit", "-qm", "test: seed shared installation")
+    write(code, ".claude/skills/specwright-finish/SKILL.md", "# Installed finish skill\n")
+    write(code, "openspec/.specwright/VERSION", "0.40.2\n")
+    git(code, "add", "-A")
+    git(code, "commit", "-qm", "test: seed project installation")
+    if name.endswith("-kind"):
+        write(repo, "download/VERSION", "0.40.2\n")
+        write(repo, "download/OPENSPEC_VERSION", "1.16.0\n")
+        write(repo, "download/agents/claude/specwright-reviewer.md", "# Downloaded agent\n")
+    if case in ("recovery", "pack"):
+        make_install_gate_download(repo, "download", (ROOT / "VERSION").read_text(encoding="utf-8").strip())
+    env_file(repo, SPECWRIGHT_HOME=posix(repo / "install-home"))
+    trace_sw(repo)
+    write(repo, "install-heads.json", json.dumps({
+        r.name: _rev(r, "rev-parse", "HEAD") for r in (code, store) if r.is_dir()
+    }))
+    shutil.copyfile(ROOT / "README.md", repo / "workflow-readme.md")
+
+
 def build(name, repo):
+    if name.startswith("eval-publish-local-"):
+        return build_local_publish_gate(name, repo)
+    if name.startswith("eval-publish-batch-"):
+        return build_batch_publish_gate(name, repo)
+    if name.startswith("eval-install-gate-reselect-"):
+        return build_install_reselection(repo)
+    if name.startswith("eval-install-gate-"):
+        return build_install_stop(name, repo)
     if name in VCS_EVALS:
         return build_vcs(name, repo)
     if name in RELEASE_EVALS:

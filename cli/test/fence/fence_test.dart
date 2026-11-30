@@ -368,7 +368,7 @@ void main() {
     test('no arguments is the usage line, exit 1', () async {
       final r = await run([]);
       expect(r.$1, 1);
-      expect(r.$3, contains('usage: as.sh <login> <command>'));
+      expect(r.$3, contains('usage: sw as <login> <command>'));
     });
 
     test('a login with no command is exit 2', () async {

@@ -119,7 +119,8 @@ Ask which agents this project uses (several may apply) and confirm the paths:
 - Antigravity CLI 1.5.19 or later: skills → `.agents/skills/`, agents →
   `.agents/agents/`. Codex and Antigravity share `.agents/skills/`; pass it
   once if the user selects both. For OpenSpec's own skills and workflows,
-  run `openspec init --tools antigravity` in the project.
+  the user can run `openspec init --tools antigravity` separately after a
+  successful Specwright install. Do not run it as part of choosing targets.
 - Other: ask for the skills directory.
 - On every backend, offer the in-repo directories above or the user-level ones:
   `~/.claude/skills/` and `~/.claude/agents/` (Claude Code; OMP skills),
@@ -178,6 +179,15 @@ Step 3 - Choose the version, download and compare versions
   (`--branch main` for `main`; any other method that gets exactly that ref
   works). Record the ref installed (`v0.37.0`, `main`, or
   `main (no release tag)`) for Step 8.
+- Before placing a binary or running any `sw update` command, check that
+  `<download>/agents/<kind>/` exists for every agent kind chosen in Step 2.
+  A release may predate Antigravity support. If any kind is missing, name
+  the kind and the ref. Ask the user to choose a supporting tag or `main`,
+  revise the targets, or stop. Do not switch refs or drop targets on your
+  own. Delete the rejected download if the ref changes and repeat Step 3
+  with the new ref. If the targets change, check them against the current
+  download again. Continue only when every selected kind is present. Until
+  then, leave the installed files and any update journal untouched.
 - Read the downloaded `VERSION` and `OPENSPEC_VERSION` (`<pin>`, the
   OpenSpec version this release is checked against) and the installed
   `openspec/.specwright/VERSION` (missing = fresh install, or an earlier
@@ -309,8 +319,8 @@ downloaded version (or built from `main`), never an `sw` found on `PATH` or one
 of another version. Every call takes the same
 options: `--code <code checkout>`, `--root <root.path>`, `--skills <dir>` for
 each distinct skills directory, and `--agents claude=<dir>`,
-`--agents omp=<dir>` or `--agents agy=<dir>` for each chosen agents directory,
-followed by `--download <download>` and `--ref <ref>`.
+`--agents omp=<dir>` or `--agents agy=<dir>` only for the selected agent targets
+checked in Step 3, followed by `--download <download>` and `--ref <ref>`.
 Pass each pack that `packs:` enables as `--pack <name>`, and each of its
 documents as `--pack-doc <pack>.<id>=<path>`, where `<path>` is the
 `packs.<name>.documents.<id>` override in `openspec/specwright.yaml`, else the
@@ -765,9 +775,11 @@ pr:
 cheap_tier:
   enabled: false                # true = apply sends every group of a TIER: LIGHT change to specwright-implementer-light (cheaper model); FULL changes, reviews, watch and the orchestrator never change
 
-release:                        # opt-in; refused with pr.merge_method: rebase
+release:
   enabled: false                # true = opt in
-  auto: false                   # true = finish / watch publish without asking (never after a local merge)
+  mode: per-change               # default; batch ignores auto
+  # Per-change bump and publish refuse pr.merge_method: rebase; batch does not.
+  auto: false                   # per-change only: finish / watch publish without asking, never after a local merge
   github_release: true          # also create the GitHub release from the tag's message
   tag: "v{version}"
   version_files:                # path or glob -> regex with one capture group; the first is the primary; every file must match once and agree
@@ -835,20 +847,26 @@ pr:
 
 **Agent merge (0.4.0).** With `pr.merge: agent` and `finish: pr`, **watch** finishes the job you used to do by hand: once the PR is ready it archives the change without asking, waits for the archive head, merges the PR through GitHub's REST merge at the head it reported ready (a push in between makes GitHub refuse), reads the PR back, then cleans up: main pulled, the local branch deleted under the usual check, the remote branch deleted with `pr.delete_branch` while it is still at the merged head and no open PR is based on it, and the roadmap **next** or **close** offered (ADR 0009). It needs at least one `required` reviewer, else it reports ready and merges nothing. A refusal (branch protection, a merge queue, a disallowed method) stops with GitHub's message; Specwright never uses admin rights, auto-merge, a merge queue, another method or a review dismissal. GitHub records the run login as the merger. The default, `user`, keeps the earlier behaviour.
 
-Since 0.13.0 the default branch decides (ADR 0020). Before it archives and before each merge request, watch reads `pr.merge`, `pr.merge_method`, `pr.delete_branch` and the reviewers (`pr.reviewers`, `planning_store.reviewers`) from GitHub, on the default branch and at the head it would merge, never from your checkout. It archives and merges without asking only when main has `pr.merge: agent`, the PR leaves those settings alone, and main's required reviewers reported on that head. A PR that changes them, including one that turns agent merge on for itself, gets the differences listed and is merged only after your yes for that head (asked only when the head has `pr.merge: agent` and its own required reviewers reported); otherwise watch reports ready and stops. When the policy cannot be read, watch merges nothing.
+The default branch decides the merge policy ([ADR 0020](docs/adr/0020-agent-merge-takes-its-policy-from-the-default-branch.md)). Watch takes the quiet window from the default branch's `pr.settle`. Before archiving and before each merge request it compares `pr.merge`, `pr.merge_method`, `pr.delete_branch`, `pr.settle` and the reviewer sets (`pr.reviewers`, `planning_store.reviewers`) on GitHub's default branch and the ready head, not the checkout. Watch archives and merges without asking only when the default branch allows agent merge, the policy matches and its required reviewers have reported. If the policies differ, watch lists the differences. It asks for approval at that head only if the head allows agent merge and its own required reviewers have reported. Otherwise it reports ready without merging. When the policy cannot be read, watch merges nothing.
 
 **Releases.** Set `release.enabled: true` to opt in. Set `release.mode` to choose when to bump and publish:
 
 | `release.mode` | Change PR | Release |
 |---|---|---|
-| `per-change` (default) | Add release notes and bump in the last task group with `sw release bump --to <version>`. | Finish, watch and roadmap close can offer publication. `release.auto` lets finish and watch publish without asking where they support it. |
-| `batch` | Add release notes to the proposal. Do not bump or offer a release. | From current main, run `sw release prepare --to <version>`. Review the version files and `release-notes/v<version>.md` on `release/v<version>`. After it reaches main, run `sw release publish --version <version>`. A rerun accepts an existing GitHub release only if it is published with the exact approved notes. `release.auto` has no effect. |
+| `per-change` (default) | Add release notes and bump in the last task group with `sw release bump --to <version>`. | Finish, watch and roadmap close can offer publication. `release.auto` lets finish and watch publish without asking after a PR merge, not after a local merge. |
+| `batch` | Add release notes to the proposal. Do not bump or offer a release. | Prepare and land one release branch on main before publishing the named version. A rerun accepts an existing GitHub release only if it is published with the exact approved notes. `release.auto` has no effect. |
 
-For a separate planning store, run `sw release prepare --to <version> --store <store checkout>`. Add `--store-prefix <path>` if the store keeps its OpenSpec files outside `openspec/`.
+**Switch to batch releases.** In `openspec/specwright.yaml`, keep `release.enabled: true` and set `release.mode: batch`. Remove any per-change version bumps from in-flight changes before shipping them, even if `sw release check` passes. That check can reject a bump that is not ahead of main; a pass does not make the bump part of the batch workflow. See the [release skill's checks](skills/specwright-release/SKILL.md#bump).
 
-A batch collects archives after the last batch's recorded main commit, or after the last release tag when no batch notes file exists, through the main commit used to prepare it. Untagged versions in between need no tags. Preparation does not push. Publish pushes only the annotated tag for the commit that brought the version to main, using committed notes for a batch and archived changes for a per-change release. Specwright never moves, deletes or force-pushes tags and tags only the code repository. Per-change releases refuse rebase merges.
+1. From a clean checkout at current main, run `sw release prepare --to <version>`. Choose an unused version higher than both the version already on main and the highest published version on main. Do not reuse a version left unpublished by the per-change workflow. Its commit has no batch notes.
+2. Review the version files and `release-notes/v<version>.md` on `release/v<version>`. Preparation stays local. If it returns a PR handoff, pass its commit, main branch, destination, binding and fenced login to `sw release ship` as shown in the [release skill](skills/specwright-release/SKILL.md#prepare). Ship opens or finds the PR; it does not merge. Merge the reviewed PR, or merge the branch locally and push main yourself when there is no PR handoff.
+3. After the reviewed version and notes reach main, run `sw release publish --version <version>`. Finish publishing one batch before preparing the next. If you cannot establish that order, stop before first publication. A local tag left by a failed push does not count. If the first tag push outcome is unknown, stop: do not retry until you establish whether the intended remote received the tag. If it did not, retry under the first-publication rules. If the tag reached the remote but GitHub release creation failed, check by hand that the intended remote has the tag with the reviewed notes. Before retrying that same version, check that the effective fetch and all push URLs still point to the destination you confirmed. If they differ or you cannot confirm the destination or notes, stop.
 
-GitHub publication fetches the selected remote's main into a private ref. `sw release prove-main --main <branch>` returns a proof to pass unchanged to `sw release publish --version <version> --proof <proof>`; direct GitHub publication can obtain its own proof. The proof binds the fetched commit to the configured host and remote. After URL rewrites, fetch and every push must still reach the same GitHub repository as the release. A manually archived planning change contributes notes only after it reaches planning-store main.
+For a separate planning store, refresh its main tracking ref from its selected remote before `sw release prepare --to <version> --store <store checkout>`. Add `--store-prefix <path>` if its planning files live outside `openspec/`. A change needs both an in-range code merge and its archive on the selected store main at preparation. A store archive that arrives late does not qualify for the next batch on its own.
+
+A batch collects archives through the main commit used to prepare it. It starts after the main commit recorded by the last batch, or after the last release tag if that release has no batch notes. Untagged versions do not set a boundary and need no tags. Publish pushes only the annotated tag for the commit that brought the version to main. Only the code repository is tagged. Specwright never moves, deletes or force-pushes tags. Per-change publication requires a merge or squash release commit; batch publication does not.
+
+GitHub publication fetches the selected remote's main into a private ref. `sw release prove-main --main <branch>` returns a proof to pass unchanged to `sw release publish --version <version> --proof <proof>`; direct GitHub publication can obtain its own proof. The proof binds the fetched commit to the configured host and remote. After URL rewrites, fetch and all pushes must still reach the same GitHub repository. Publication reports the remote tag separately from the optional GitHub release.
 - **BREAKING (0.35.0):** `release.version_files` patterns are JavaScript regexes in Unicode and multiline mode (ADR 0037), so rewrite any pattern with Python-only syntax (`(?P<name>`, `\A`, `\Z`, `(?i)`); such a pattern stops with `bad_version_files`. A line in `openspec/specwright.yaml` that the settings reader would misread (a tab indent, a key given twice) stops release with `bad_settings`, naming the line. Bump refuses a version file that is not valid UTF-8, before writing any file.
 
 **GitHub connection.** `github.host` defaults to `github.com`; set it to a hostname such as `github.example.com` for GitHub Enterprise Server. The default `github.fence: true` verifies a stored account on that host and confines the Git credential to HTTPS. Run `gh auth login --hostname github.example.com` for an Enterprise Server account. With `github.login` empty, the first GitHub action fixes the active account for the run; a later account switch does not redirect that run. Remove userinfo from on-host URLs and rewrites: the fence supplies the credential.
@@ -887,7 +905,7 @@ Specwright works with [OpenSpec stores](https://github.com/Fission-AI/OpenSpec) 
 - **Which root is used.** Every skill reads `root.path` from `openspec list --json` and never assumes `./openspec/`. OpenSpec resolves it from a `store: <id>` pointer in the code repo's `openspec/config.yaml`, the global `defaultStore` (`openspec config set defaultStore <id>`), or `--store <id>` on a command. Prefer the pointer or `defaultStore`: a `--store`-only session is not seen by a later session without the flag. A root in another git repository is a store; a root in the code repo (top level or a nested folder) is repo-local and works as before.
 - **One change in progress per store per machine.** OpenSpec registers one checkout per store, so a store on another change's branch is busy: the branch gate stops and names that branch. Finish or archive that change first. The gate itself holds a lock (`specwright-gate.lock` in the store's git dir) while it creates both branches; a lock left by an interrupted session is removed only after you confirm no other session is in its gate.
 - **The PR pair.** A store-backed change has the same branch name in both repos and, in `finish: pr`, up to two PRs: the store PR (planning) and the code PR, linked to each other. The expected PR set is the PRs the change can have: a planning-only change (no code commits, marked with `specwright-change.yaml`) expects only the store PR. Watch, feedback and cleanup act on the expected PRs only, and the roadmap counts a store-backed change done only with proof that its code is merged too, or that it is planning-only; otherwise it shows "planning merged, code pending".
-- **Store settings.** `planning_store:` in the code repo's `openspec/specwright.yaml` holds the store's `vcs` (`git` default, or `jj` for a colocated store; see **Jujutsu** above), `main_branch`, `login`, `validate` (runs in `<root.path>`; `pr.validate` never runs in the store) and `reviewers`. Each but `vcs` defaults to the code repo's value; `vcs` is never inherited. See the commented block in the template.
+- **Store settings.** `planning_store:` in the code repo's `openspec/specwright.yaml` holds `vcs`, `main_branch`, `remote`, `login`, `validate` and `reviewers`. `vcs` defaults to `git` and may be `jj` for a colocated store. `remote` names a Git remote in the store and defaults independently to `origin`, even when the code repo uses another remote. The store detects `main`, then `master`, if `main_branch` is unset. Login and reviewers can inherit the code settings. `planning_store.validate` runs in `<root.path>`; `pr.validate` never runs in the store. See the [settings template](templates/openspec/specwright.yaml).
 - **Install.** The install prompt (through `sw update`, see below) puts the schema and the `context:` lines in `<root.path>/openspec/` only for the store's owner, and leaves those files uncommitted in the store for you to commit; `specwright.yaml`, skills and agents go in the code repo. The install never commits.
 - **Owner and `STORE`.** `<root.path>/openspec/.specwright/STORE` records the store's schema `version:` and its `owner:` (the code repo's `origin` as `host/owner/repo`, else `path:<checkout>`). The first project to update a store without one claims it, and the report says so. The report gives this project's role: `none` (repo-local), `claim`, `owner` or `other`. Commit `STORE` in the store, as the install leaves it uncommitted.
 - **Only the owner updates the store's schema.** Only the owner writes the store's schema and the `context:` lines of its `config.yaml`, and only while the store is free: on its main with nothing uncommitted except this update's staging. Another project installs its code-side files only (skills, agents, `VERSION`) and is refused, before any write, when its target differs from the store's recorded version in major or minor: the report names the store's version, its owner and the highest release tag with the store's major and minor version, and says the owner updates the store first.
@@ -1013,16 +1031,9 @@ To check that delegated agents can load skills, start a new session after instal
 
 ---
 
-## 🔧 Manual Installation
+## Manual installation
 
-1. `git clone --depth 1 https://github.com/sh1ny/specwright.git /tmp/specwright`
-2. Copy `skills/specwright-*` into the skills directory from Step 2. Copy the
-   matching `agents/claude/`, `agents/omp/` or `agents/agy/` definitions into the
-   selected harness's agents directory. For Antigravity's OpenSpec workflows,
-   run `openspec init --tools antigravity`.
-3. Copy `schemas/specwright/` to `openspec/schemas/specwright/` and `VERSION` to `openspec/.specwright/VERSION`.
-4. Set `schema: specwright` and append the `context:` lines from [`templates/openspec/config.yaml`](templates/openspec/config.yaml) to your `openspec/config.yaml`; copy [`templates/openspec/specwright.yaml`](templates/openspec/specwright.yaml) to `openspec/specwright.yaml` and fill it in.
-5. `openspec schema validate specwright`, then restart your agent.
+Use the [install prompt](#-install--update). Copying skills and the schema alone does not install the matching `sw` binary. The prompt installs the binary and puts the schema and config in the right planning root for either a repo-local or store-backed project.
 
 ## 🛠️ Contributing
 
@@ -1030,10 +1041,15 @@ Specwright is developed with Specwright. See [CONTRIBUTING.md](CONTRIBUTING.md) 
 
 ## 🗑️ Uninstall
 
-1. Delete the `specwright-*` skill directories and the two `specwright-*` agent files.
-2. Delete `openspec/schemas/specwright/`, `openspec/.specwright/` and `openspec/specwright.yaml`.
-3. Remove the Specwright lines from `openspec/config.yaml` and set `schema:` back to `spec-driven`.
-4. Restart your agent.
+1. Finish active installer sessions and do not start another during removal. If `openspec/.specwright/update.lock` is active or you cannot identify its owner, stop even if there is no `update.json`.
+2. Check for `openspec/.specwright/update.json` and for packs enabled in settings or still listed in `openspec/.specwright/packs.json`.
+   - Repo-local: finish or roll back a pending update using the [install prompt](#-install--update). Disable any remaining packs in `openspec/specwright.yaml` and rerun the prompt to remove their managed skills and config entries. Keep pack documents and unrelated config. If recovery or pack removal fails, report the error and do not remove anything as part of uninstall. Leave recovery state to the updater.
+   - Store-backed: if an update or pack cleanup is pending, stop before removal. Complete maintenance separately using the existing install instructions. Do not run recovery or an update as part of store-backed uninstall.
+3. In each chosen project skills directory, remove the installed `specwright-*` directories. In each chosen project agents directory, remove `specwright-implementer.md`, `specwright-implementer-light.md` and `specwright-reviewer.md` if installed. Step 2 of the [install prompt](#-install--update) lists the project and user paths. For a user-level install, remove those same files and directories from the chosen user targets only if no other project uses them. Remove a versioned binary under `<home>/.specwright/bin/` only if no project uses that version.
+4. In the code checkout, remove `openspec/specwright.yaml` and its `openspec/.specwright/` install state.
+   - Repo-local: remove `<root>/openspec/schemas/specwright/`. In `<root>/openspec/config.yaml`, remove only the managed context lines listed in Step 5 of the install prompt. If `schema:` is `specwright`, restore your previous schema, normally `spec-driven`. Keep OpenSpec and its project files.
+   - Store-backed: leave the code checkout's `store:` pointer and the store's schema, config and `openspec/.specwright/STORE` untouched. If the installed project owns the store and is leaving, arrange [ownership transfer](#-stores) separately before removing the project install.
+5. Restart your agent.
 
 ## 💡 Credits
 

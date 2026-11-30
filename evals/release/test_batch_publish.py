@@ -245,6 +245,24 @@ class TestPublishBatch(BatchRepo, legacy.GhFlow):
         self.assertEqual(self.sha(self.TAG), oid)
         self.assertEqual(self.release_body(), self.BODY)
 
+    def test_retry_after_release_creation_fails_keeps_the_pushed_tag(self):
+        commit = self.candidate()
+        self.state['fail'] = [{'match': '^release create ', 'once': True}]
+        self.save()
+        code, doc, raw = self.publish()
+        self.assertEqual((code, doc['error']), (3, 'release_create_failed'), raw)
+        origin = self.tmp / 'origin.git'
+        pushed = fx.git(origin, 'rev-parse', self.TAG)
+        self.assertEqual(fx.git(origin, 'rev-parse', f'{self.TAG}^{{commit}}'), commit)
+        self.assertEqual(self.tag_body(pushed), self.BODY.encode('utf-8'))
+        self.assertNotIn(self.TAG, json.loads(self.gh_state.read_text(encoding='utf-8'))
+                         ['repos'][legacy.CODE_SLUG].get('releases', {}))
+
+        result = self.published(self.VERSION)
+        self.assertEqual((result['tag_remote'], result['github_release']), ('existing', 'created'))
+        self.assertEqual(fx.git(origin, 'rev-parse', self.TAG), pushed)
+        self.assertEqual(self.release_body(), self.BODY)
+
     def test_resume_accepts_matching_published_release(self):
         existing = self.release_record()
         self.existing_github_release(existing)
