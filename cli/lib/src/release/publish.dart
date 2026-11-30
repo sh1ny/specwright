@@ -458,10 +458,11 @@ Future<(String, String?)> _githubRelease(
     final out = lossy(r.stdout).trim();
     return ('created', out.isEmpty ? null : out.split('\n').last.trim());
   }
-  // gh may report either its own conflict message or GitHub's validation code.
+  // Batch publish also recognizes GitHub's duplicate-tag validation code.
   final stderr = lossy(r.stderr).toLowerCase();
   if (stderr.contains('already exists') ||
-      (stderr.contains('http 422') &&
+      (verifiedBody != null &&
+          stderr.contains('http 422') &&
           stderr.contains('release.tag_name already_exists'))) {
     final raced = await read();
     if (raced.state == 'existing') {

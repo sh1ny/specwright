@@ -43,6 +43,6 @@
 
 ## Workflow follow-up
 
-- Pass `specwright-review` pre-ship review for the completed head.
-- Ship and watch the PR with the configured fenced identities. Do not merge.
-- Archive on the PR branch, verify the archive head, and report the PR URL and head SHA.
+- Pending with the release operator: pre-ship review of the completed head.
+- Pending with the release operator: fenced PR shipment and watch, without merging.
+- Pending with the release operator: archive on the PR branch, verification of the archive head, and handoff of the PR URL and head SHA.
