@@ -4,6 +4,7 @@ import 'dart:math';
 
 import '../fence/fence.dart';
 import '../fence/urls.dart';
+import '../finish/git_guard.dart' show firstFlaggedEntry, untrackedUnder;
 import '../pr/identity.dart' show parseRepo;
 import '../pr/pair.dart' show PairStop;
 import '../pr/workflow_transport.dart' show hostGhArgs, hostGhEnvironment;
@@ -11,6 +12,7 @@ import '../settings/reviewer_config.dart' show sha256Hex;
 import 'settings.dart';
 import '../pr/gh.dart';
 import '../process/launch.dart';
+import '../vcs/stop.dart' show VcsStop;
 import 'stop.dart';
 
 /// A network command that a bound stopped: [limit] is `deadline_exceeded` or
@@ -74,6 +76,9 @@ class ReleaseTarget {
       jsonEncode([remote, host, raw, fetch, pushes, slug?.toLowerCase()]),
     ),
   );
+
+  String handoffBinding(String? login, String base, String commit) =>
+      sha256Hex(utf8.encode(jsonEncode([binding, login, base, commit])));
 
   bool sameRepo(String a, String b) {
     final sa = parseRepo(a, host: host), sb = parseRepo(b, host: host);
@@ -260,6 +265,27 @@ class ReleaseGit {
     } on FenceStop catch (e) {
       throw ReleaseStop('fence_refused', e.message, code: e.code);
     }
+  }
+
+  /// The account that prepared a fenced batch. For an inherited fence,
+  /// resolve its token rather than asking which gh account is now active.
+  Future<String?> batchHandoffLogin() async {
+    if (!_fence) return null;
+    if (_inherited) {
+      final who = await gh(['api', 'user', '--jq', '.login']);
+      if (who.exitCode == 0) _authenticatedLogin = trimmed(who.stdout);
+    } else {
+      await _credentials();
+    }
+    final login = _authenticatedLogin;
+    if (login == null || login.isEmpty) {
+      throw ReleaseStop(
+        'fence_refused',
+        'cannot verify the account for the batch release handoff',
+        code: 3,
+      );
+    }
+    return login;
   }
 
   Future<void> verifyTarget() async {
@@ -467,13 +493,120 @@ class ReleaseGit {
   Set<String>? _published;
 
   /// A local `git` call: no deadline.
-  Future<LaunchResult> run(List<String> args, {List<int>? input}) =>
-      _localGit(['git', ...args], _ambient, input: input);
+  Future<LaunchResult> run(
+    List<String> args, {
+    List<int>? input,
+    Future<void> Function(List<int>)? stdoutSink,
+  }) => _localGit(
+    ['git', ...args],
+    _ambient,
+    input: input,
+    stdoutSink: stdoutSink,
+  );
+
   Future<LaunchResult> _localGit(
     List<String> command,
     Map<String, String> env, {
     List<int>? input,
-  }) => launch(command, cwd: root, input: input, environment: env);
+    Future<void> Function(List<int>)? stdoutSink,
+  }) => launch(
+    command,
+    cwd: root,
+    input: input,
+    environment: env,
+    stdoutSink: stdoutSink,
+  );
+
+  /// Git can hide flagged index entries, and other backends can omit untracked
+  /// files even when their workspace state is clean.
+  Future<void> requireVisibleBatchCheckout({
+    required bool scanUntracked,
+  }) async {
+    final String? flagged;
+    try {
+      if (scanUntracked) {
+        final untracked = await untrackedUnder(
+          cwd: root,
+          environment: _ambient,
+          dir: '.',
+          keep: 1,
+          includeIgnored: false,
+        );
+        if (untracked.isNotEmpty) {
+          throw ReleaseStop(
+            'release_checkout_unverifiable',
+            'untracked file in the release checkout: ${untracked.single}',
+          );
+        }
+      }
+      flagged = await firstFlaggedEntry(cwd: root, environment: _ambient);
+    } on VcsStop catch (e) {
+      throw ReleaseStop(e.error, e.message, code: e.code, extra: e.extra);
+    }
+    if (flagged != null) {
+      throw ReleaseStop(
+        'release_checkout_unverifiable',
+        '$flagged is marked assume-unchanged or skip-worktree; '
+            'use a full, unflagged checkout',
+      );
+    }
+  }
+
+  /// Backend workspace state does not establish the checked-out submodule data.
+  Future<void> requireTrackedBatchCheckout(
+    String commit, {
+    required bool gitButler,
+  }) async {
+    if (gitButler) {
+      final workspaceTree = await text(['rev-parse', 'HEAD^{tree}']);
+      if (!_proofSha.hasMatch(workspaceTree) ||
+          workspaceTree != await text(['rev-parse', '$commit^{tree}'])) {
+        throw ReleaseStop(
+          'release_validation_tree_mismatch',
+          'the workspace differs from $commit; unapply other branches',
+        );
+      }
+    }
+    final diff = await run([
+      '-c',
+      'core.fsmonitor=false',
+      'diff',
+      '--quiet',
+      '--ignore-submodules=none',
+      commit,
+      '--',
+    ]);
+    if (diff.exitCode != 0 || diff.streamError != null) {
+      throw ReleaseStop(
+        'release_branch_not_ready',
+        'cannot verify the tracked checkout and submodules at $commit',
+        code: diff.exitCode == 1 ? 1 : 3,
+      );
+    }
+  }
+
+  /// A clean Git diff does not report deinitialized submodules.
+  Future<void> requireBatchSubmodules() async {
+    final status = await run(['submodule', 'status', '--recursive']);
+    if (status.exitCode != 0 || status.streamError != null) {
+      throw ReleaseStop(
+        'release_submodule_unavailable',
+        'cannot verify submodule checkouts: ${trimmed(status.stderr)}',
+        code: 3,
+      );
+    }
+    final unavailable = RegExp(
+      r'^[+U-](?:[0-9a-f]{40}|[0-9a-f]{64}) (.+)$',
+      multiLine: true,
+    ).firstMatch(lossy(status.stdout));
+    if (unavailable != null) {
+      throw ReleaseStop(
+        'release_submodule_unavailable',
+        'check out the recorded submodule revision before validation: '
+            '${unavailable[1]}',
+      );
+    }
+  }
 
   /// The trimmed stdout of a local `git` call.
   Future<String> text(List<String> args) async =>
@@ -671,8 +804,76 @@ class ReleaseGit {
   ], writes: true);
 
   /// Pushes only `refs/tags/<tag>` to origin, under the network bounds.
-  Future<GhResult> pushTag(String tag) =>
-      net(['push', remote, 'refs/tags/$tag:refs/tags/$tag'], writes: true);
+  Future<GhResult> pushTag(String tag, {String? object}) => net([
+    'push',
+    if (object != null) ...['--no-follow-tags', '--recurse-submodules=no'],
+    remote,
+    '${object ?? 'refs/tags/$tag'}:refs/tags/$tag',
+  ], writes: true);
+
+  /// Fetch and verify a remote tag under a private ref before adopting it.
+  /// update-ref's empty old value refuses to replace a concurrently made tag.
+  Future<void> adoptBatchTag(
+    String tag,
+    String object,
+    Future<void> Function(String) verify,
+  ) async {
+    final id = List.generate(
+      16,
+      (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ).join();
+    final private = 'refs/specwright/release/$id';
+    final String observed;
+    try {
+      final r = await net([
+        'fetch',
+        '--refmap=',
+        '--no-write-fetch-head',
+        '--no-tags',
+        '--no-prune',
+        '--no-prune-tags',
+        '--no-recurse-submodules',
+        remote,
+        'refs/tags/$tag:$private',
+      ]);
+      if (r.exitCode != 0) {
+        throw ReleaseStop(
+          'tag_fetch_failed',
+          'cannot fetch $tag: ${_why(r)}',
+          code: 3,
+        );
+      }
+      observed = await text(['rev-parse', '--verify', '--quiet', private]);
+      if (observed != object) {
+        throw ReleaseStop(
+          'tag_mismatch',
+          '$tag changed on $remote before it could be adopted',
+        );
+      }
+      await verify(observed);
+    } finally {
+      final tip = await text(['rev-parse', '--verify', '--quiet', private]);
+      if (_proofSha.hasMatch(tip) &&
+          !await succeeds(['update-ref', '-d', private, tip])) {
+        throw ReleaseStop(
+          'release_fetch_cleanup_failed',
+          'cannot remove the private release tag ref',
+          code: 3,
+        );
+      }
+    }
+    final installed = await guarded(
+      () => run(['update-ref', 'refs/tags/$tag', observed, '']),
+      writes: true,
+    );
+    if (installed.exitCode != 0) {
+      throw ReleaseStop(
+        'tag_adopt_failed',
+        'cannot adopt $tag: ${trimmed(installed.stderr)}',
+        code: 3,
+      );
+    }
+  }
 
   /// The `owner/name` of the GitHub release: the configured origin URL when it
   /// is a github.com URL, else the fetch URL after `insteadOf` rewriting (a

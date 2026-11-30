@@ -15,6 +15,7 @@ class VcsContext {
     this.sw,
     this.readOnlyStatus = false,
     this.strictTarget = false,
+    this.strictCheckout = false,
   });
 
   /// Set only by the undo planner's state read: with `vcs: gitbutler` a failed
@@ -28,6 +29,9 @@ class VcsContext {
   /// rewrites the index and an unrelated non-UTF-8 name never stops it.
   /// Standalone `sw vcs state` leaves it unset and is unchanged.
   final bool readOnlyStatus;
+
+  /// Honor neither Git's untracked-file display nor its submodule ignore settings.
+  final bool strictCheckout;
 
   /// The `sw` that `plan` prints; null is the running binary. Tests only.
   final String? sw;

@@ -138,7 +138,7 @@ When **close** promotes a Next milestone with a `Split agreed:` line, it SHALL k
 - **THEN** close asks nothing, Now is M2 with those four changes in the same order, and the decision summary holds an agent row recording that choice
 
 ### Requirement: Close offers untagged releases
-With `release.enabled` true, roadmap **close** SHALL list the versions `sw release untagged` lists (run fenced with the run login; a version is published when its tag is on origin, or with no origin remote a local tag), and offer to publish them oldest first. It SHALL NOT publish without the user's yes, and a refused or failed publish SHALL NOT block the close.
+With releases enabled in per-change mode, roadmap **close** SHALL list the versions `sw release untagged` lists (run fenced with the run login; a version is published when its tag is on origin, or with no origin remote a local tag), and offer to publish them oldest first. It SHALL NOT publish without the user's yes, and a refused or failed publish SHALL NOT block the close. In batch mode close SHALL do no release lookup and add no pending release decision.
 
 #### Scenario: Versions left untagged
 - **WHEN** close runs, `v0.5.0` is the latest tag on origin and main's version history reads 0.5.0, 0.5.1, 0.6.0 with no tag on origin for the last two
@@ -159,6 +159,10 @@ With `release.enabled` true, roadmap **close** SHALL list the versions `sw relea
 #### Scenario: Releases disabled
 - **WHEN** `release.enabled` is false
 - **THEN** close lists no versions and offers no release
+
+#### Scenario: Batch mode in interactive or autonomous close
+- **WHEN** releases are enabled in batch mode, main carries an untagged version and close runs in any decision mode
+- **THEN** close lists no versions, makes no release offer and writes no pending release decision
 
 ### Requirement: A parked change is never resumed
 Roadmap **next** SHALL NOT offer to resume an active change whose `review.md` holds `VERDICT: DEFERRED`: it is a parked change, never applied. **next** SHALL go on to pick the milestone's next change as if the parked change were not active, and **status** SHALL list it as `parked` with its `Deferred to:` targets. Every other active change SHALL still be offered for resume.
@@ -359,14 +363,7 @@ The strategy SHALL hold a `## Decision summary` section in place of the free-for
 - **THEN** the Assumptions list is unchanged and close adds a `## Decision summary` section for its own rows
 
 ### Requirement: Autonomy never passes a gate meant for the owner
-In any mode the agent SHALL NOT supply the owner's agreement itself. Without the owner's explicit agreement it SHALL NOT:
-- mark a user-verified exit criterion passed;
-- write a `Split agreed` line;
-- apply an amendment to an agreed split;
-- enable a pack;
-- publish a release.
-
-In `autonomous` mode each such item SHALL be a row awaiting the owner, and the run SHALL go on where the step allows. A step that stops before its branch exists SHALL write nothing and report the item.
+The agent SHALL NOT pass a user-verified exit criterion, agree to or amend a split, enable a pack or publish a release without the owner's approval. In `autonomous` mode, record an item needing approval in a row awaiting the owner and continue where possible. If the step stops before its branch exists, report the item without writing a file. Batch mode has no release step and creates no pending release row.
 
 #### Scenario: Autonomous close with an agreed split and an amendment
 - **WHEN** autonomous close promotes a Next with a `Split agreed` line and the milestone suggests dropping one of its changes
@@ -385,8 +382,12 @@ In `autonomous` mode each such item SHALL be a row awaiting the owner, and the r
 - **THEN** `gamedev` is added under `packs:` in `openspec/specwright.yaml`, as the owner agreed it
 
 #### Scenario: Autonomous close with untagged versions
-- **WHEN** autonomous close finds versions with no tag on origin and `release.enabled` is true
+- **WHEN** autonomous close in per-change mode finds versions with no tag on origin and `release.enabled` is true
 - **THEN** nothing is published, and the versions are listed as a row awaiting the owner
+
+#### Scenario: Autonomous batch close with untagged versions
+- **WHEN** autonomous close runs with batch releases enabled and main has untagged versions
+- **THEN** nothing is published and close writes no pending release row
 
 ### Requirement: An autonomous baseline escalation stops the run
 In `autonomous` mode, 2 consecutive `VERDICT: REVISE` baseline rounds SHALL stop the run instead of asking: no roadmap is written, every reviewed ADR stays `Status: proposed`, no `VERDICT: USER_OVERRIDE` is written, and the escalation is recorded as a row awaiting the owner. Before a round replaces `openspec/architecture-review.md`, an autonomous run SHALL copy the earlier round's findings into its summary rows.

@@ -460,9 +460,8 @@ Future<String?> firstFlaggedEntry({
   return found.isEmpty ? null : found.first;
 }
 
-/// The files under [dir] that Git does not track, ignored ones included (no
-/// exclude option is passed), at most [keep] of them: empty when every file
-/// there is tracked.
+/// At most [keep] files under [dir] that Git does not track. Ignored files
+/// count unless [includeIgnored] is false.
 ///
 /// `git ls-files -z --others` is read as it arrives and the read ends, with
 /// the child, once [keep] records were kept, so a tree of untracked files
@@ -472,11 +471,19 @@ Future<List<String>> untrackedUnder({
   required Map<String, String> environment,
   required String dir,
   int keep = 20,
+  bool includeIgnored = true,
 }) => _scanListing(
   cwd: cwd,
   environment: environment,
   label: 'git ls-files --others',
-  args: ['ls-files', '-z', '--others', '--', dir],
+  args: [
+    'ls-files',
+    '-z',
+    '--others',
+    if (!includeIgnored) '--exclude-standard',
+    '--',
+    dir,
+  ],
   keep: keep,
   pick: (bytes) =>
       bytes.isEmpty ? null : decodeReplacing(Uint8List.sublistView(bytes)),

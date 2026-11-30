@@ -1,10 +1,13 @@
+import 'dart:convert';
+
 import 'package:path/path.dart' as p;
 
 import '../pr/identity.dart' show matchesPull;
 import '../vcs/document.dart' show decodeJson;
+import 'batch_notes.dart' show gitOid;
 import 'git.dart';
 import 'history.dart';
-import 'notes.dart' show changeName;
+import 'notes.dart' show archiveMarkerMatches, changeName;
 import 'settings.dart';
 import 'stop.dart';
 import 'versions.dart' show catBlobs;
@@ -68,6 +71,65 @@ Future<List<RangeCommit>> rangeCommits(
   ];
 }
 
+/// Intersect the verified code range with the reported PR merge commits,
+/// without reading objects referenced only by an off-main PR.
+Future<Set<String>> _reachablePulls(
+  ReleaseGit git,
+  String? prev,
+  String rel,
+  Set<String> candidates,
+) async {
+  if (candidates.isEmpty) return const {};
+  // A shallow cut in either side of the range can change its membership,
+  // even when the main branch's first-parent history is complete.
+  final shallow = await git.run(['rev-parse', '--is-shallow-repository']);
+  if (shallow.exitCode != 0 || trimmed(shallow.stdout) != 'false') {
+    throw ReleaseStop(
+      'incomplete_batch_history',
+      'cannot verify store PR merges in shallow or unreadable code history; '
+          'fetch full history before preparing',
+      code: 3,
+    );
+  }
+  final intersection = _PullIntersection(candidates);
+  final lines = ascii.decoder.startChunkedConversion(
+    const LineSplitter().startChunkedConversion(intersection),
+  );
+  final result = await git.run([
+    'rev-list',
+    prev == null ? rel : '$prev..$rel',
+  ], stdoutSink: (chunk) async => lines.add(chunk));
+  lines.close();
+  if (result.exitCode != 0 ||
+      result.streamError != null ||
+      intersection.invalidLine) {
+    final error = trimmed(result.stderr);
+    throw ReleaseStop(
+      'incomplete_batch_history',
+      'cannot read the batch code range${error.isEmpty ? '' : ': $error'}',
+      code: 3,
+    );
+  }
+  return intersection.reachable;
+}
+
+class _PullIntersection implements Sink<String> {
+  _PullIntersection(this.candidates);
+
+  final Set<String> candidates;
+  final reachable = <String>{};
+  var invalidLine = false;
+
+  @override
+  void add(String sha) {
+    if (!gitOid.hasMatch(sha)) invalidLine = true;
+    if (candidates.remove(sha)) reachable.add(sha);
+  }
+
+  @override
+  void close() {}
+}
+
 /// The names of the archive directories under `<prefix>/changes/archive/` at
 /// [commit].
 Future<Set<String>> archiveDirs(
@@ -77,15 +139,17 @@ Future<Set<String>> archiveDirs(
 ) async {
   final base = '$prefix/changes/archive/';
   final r = await git.run([
-    '-c',
-    'core.quotepath=off',
     'ls-tree',
     '-d',
     '--name-only',
+    '-z',
     commit,
+    '--',
     base,
   ]);
-  if (r.exitCode != 0) {
+  if (r.exitCode != 0 ||
+      r.streamError != null ||
+      (r.stdout.isNotEmpty && r.stdout.last != 0)) {
     throw ReleaseStop(
       'git_failed',
       'git ls-tree failed at $commit: ${trimmed(r.stderr)}',
@@ -93,8 +157,8 @@ Future<Set<String>> archiveDirs(
     );
   }
   return {
-    for (final line in trimmed(r.stdout).split('\n'))
-      if (line.startsWith(base)) line.substring(base.length),
+    for (final path in lossy(r.stdout).split('\x00'))
+      if (path.startsWith(base)) path.substring(base.length),
   };
 }
 
@@ -109,20 +173,24 @@ Future<Map<String, RangeCommit>> archiveAdders(
   final spec = prev != null ? '$prev..$rel' : rel;
   final r = await git.run([
     '-c',
-    'core.quotepath=off',
+    'log.diffMerges=first-parent',
     'log',
+    '--no-show-signature',
     '--first-parent',
     '-m',
     '--no-renames',
     '--name-only',
     '--diff-filter=A',
     '--reverse',
-    '--format=%x01%H%x02%s',
+    '-z',
+    '--format=%x00%H%x00%s',
     spec,
     '--',
     ':(literal)$prefix/changes/archive',
   ]);
-  if (r.exitCode != 0) {
+  if (r.exitCode != 0 ||
+      r.streamError != null ||
+      (r.stdout.isNotEmpty && r.stdout.last != 0)) {
     throw ReleaseStop(
       'git_failed',
       'git log failed: ${trimmed(r.stderr)}',
@@ -131,20 +199,32 @@ Future<Map<String, RangeCommit>> archiveAdders(
   }
   final out = <String, RangeCommit>{};
   final base = '$prefix/changes/archive/';
-  for (final chunk in lossy(r.stdout).split('\x01').skip(1)) {
-    final lines = chunk.split('\n');
-    final head = lines.first;
-    final cut = head.indexOf('\x02');
-    final commit = (
-      sha: head.substring(0, cut),
-      subject: head.substring(cut + 1),
-    );
-    for (final f in lines.skip(1)) {
-      if (f.startsWith(base) && f.substring(base.length).contains('/')) {
-        out.putIfAbsent(
-          f.substring(base.length).split('/').first,
-          () => commit,
+  final fields = lossy(r.stdout).split('\x00');
+  RangeCommit? commit;
+  var firstPath = false;
+  for (var i = 0; i < fields.length - 1; i++) {
+    final field = fields[i];
+    // Empty field marks a header. Git inserts a newline before its first path.
+    if (field.isEmpty) {
+      if (i + 2 >= fields.length || !gitOid.hasMatch(fields[i + 1])) {
+        throw ReleaseStop(
+          'git_failed',
+          'invalid archive history from git log',
+          code: 3,
         );
+      }
+      final sha = fields[++i];
+      commit = (sha: sha, subject: fields[++i]);
+      firstPath = true;
+      continue;
+    }
+    final f = firstPath && field.startsWith('\n') ? field.substring(1) : field;
+    firstPath = false;
+    final adder = commit;
+    if (adder != null && f.startsWith(base)) {
+      final end = f.indexOf('/', base.length);
+      if (end != -1) {
+        out.putIfAbsent(f.substring(base.length, end), () => adder);
       }
     }
   }
@@ -158,9 +238,9 @@ Future<ChangeSet> localChanges(
   ReleaseGit git,
   String? prev,
   String rel,
-  List<RangeCommit> range,
-) async {
-  const prefix = 'openspec';
+  List<RangeCommit> range, {
+  String prefix = 'openspec',
+}) async {
   final fresh = (await archiveDirs(git, rel, prefix))
     ..removeAll(prev != null ? await archiveDirs(git, prev, prefix) : {});
   final adders = await archiveAdders(git, prev, rel, prefix);
@@ -279,6 +359,7 @@ Future<ChangeSet> storeChanges(
   String? prev,
   required String rel,
   required List<RangeCommit> range,
+  bool batch = false,
 }) async {
   final probe = ReleaseGit(store);
   final topText = await probe.run(['rev-parse', '--show-toplevel']);
@@ -291,10 +372,22 @@ Future<ChangeSet> storeChanges(
   final top = p.normalize(trimmed(topText.stdout));
   final sg = ReleaseGit(top);
   final prefix = storePrefix ?? 'openspec';
+  final names = [
+    settings.storeMainBranch ?? 'main',
+    if (settings.storeMainBranch == null) 'master',
+  ];
   var ref = storeMain;
+  if (batch && ref != null && ref.isNotEmpty) {
+    for (final name in names) {
+      if (ref != name && ref != 'refs/heads/$name') continue;
+      final tracking = '${settings.storeRemote.name}/$name';
+      ref = await sg.refExists('refs/remotes/$tracking')
+          ? tracking
+          : 'refs/heads/$name';
+      break;
+    }
+  }
   if (ref == null || ref.isEmpty) {
-    final configured = settings.storeMainBranch;
-    final names = [configured ?? 'main', if (configured == null) 'master'];
     for (final n in names) {
       final tracking = 'refs/remotes/${settings.storeRemote.name}/$n';
       if (await sg.refExists(tracking)) {
@@ -313,17 +406,45 @@ Future<ChangeSet> storeChanges(
       "the store's main ref '${ref == null || ref.isEmpty ? 'main' : ref}' does not exist in $top",
     );
   }
-  final dirs = (await archiveDirs(sg, ref, prefix)).toList()..sort();
-  final marks = await catBlobs(top, [
-    for (final d in dirs)
-      '$ref:$prefix/changes/archive/$d/specwright-change.yaml',
-  ]);
+  var commit = ref;
+  if (batch) {
+    String? fullRef;
+    for (final name in names) {
+      final tracking = '${settings.storeRemote.name}/$name';
+      if (ref == name || ref == 'refs/heads/$name') {
+        fullRef = 'refs/heads/$name';
+      }
+      if (ref == tracking || ref == 'refs/remotes/$tracking') {
+        fullRef = 'refs/remotes/$tracking';
+      }
+    }
+    if (fullRef == null) {
+      throw ReleaseStop(
+        'no_store_main',
+        '$ref is not the selected store main branch',
+      );
+    }
+    commit = await sg.text(['rev-parse', '--verify', '$fullRef^{commit}']);
+    if (commit.isEmpty) {
+      throw ReleaseStop('no_store_main', 'cannot resolve $fullRef in $top');
+    }
+  }
+  final dirs = (await archiveDirs(sg, commit, prefix)).toList()..sort();
+  String markerSpec(String dir) =>
+      '$commit:$prefix/changes/archive/$dir/specwright-change.yaml';
+  final planningOnly = batch
+      ? const <bool>[]
+      : (await catBlobs(top, [
+          for (final dir in dirs) markerSpec(dir),
+        ])).map((b) => b != null && _planningOnly.hasMatch(lossy(b))).toList();
   final candidates = <String, String>{
     for (var i = 0; i < dirs.length; i++)
-      if (!(marks[i] != null && _planningOnly.hasMatch(lossy(marks[i]!))))
-        changeName(dirs[i]): dirs[i],
+      if (batch || !planningOnly[i]) changeName(dirs[i]): dirs[i],
   };
-  final mode = settings.finish == 'local' ? 'local' : 'pr';
+  final localEvidence =
+      settings.finish == 'local' ||
+      (batch && (await git.bindTarget())?.slug == null);
+  final mode = localEvidence ? 'local' : 'pr';
   final found = <(int, String, int?)>[];
   if (mode == 'local') {
     for (var i = 0; i < range.length; i++) {
@@ -352,6 +473,7 @@ Future<ChangeSet> storeChanges(
         (a, b) =>
             ((a['number'] as int?) ?? 0).compareTo((b['number'] as int?) ?? 0),
       );
+    final eligible = <(String sha, String dir, int? pr)>[];
     for (final pull in pulls) {
       final head = _map(pull['head']);
       final sha = pull['merge_commit_sha'];
@@ -371,32 +493,49 @@ Future<ChangeSet> storeChanges(
         continue;
       }
       final name = headRef.substring(headRef.lastIndexOf('/') + 1);
-      if (!candidates.containsKey(name) ||
-          headRef != '${branchPrefix(name)}/$name' ||
-          found.any((f) => f.$2 == candidates[name])) {
-        continue;
+      final dir = candidates[name];
+      if (dir != null && headRef == '${branchPrefix(name)}/$name') {
+        eligible.add((sha, dir, pull['number'] as int?));
       }
-      if (await git.isAncestor(sha, rel) &&
-          !(prev != null && await git.isAncestor(sha, prev))) {
-        found.add((
-          position[sha] ?? position.length,
-          candidates[name]!,
-          pull['number'] as int?,
-        ));
+    }
+    final reachable = batch
+        ? await _reachablePulls(git, prev, rel, {
+            for (final row in eligible) row.$1,
+          })
+        : null;
+    final matched = <String>{};
+    for (final (sha, dir, pr) in eligible) {
+      if (matched.contains(dir)) continue;
+      final inRange = reachable != null
+          ? reachable.contains(sha)
+          : await git.isAncestor(sha, rel) &&
+                !(prev != null && await git.isAncestor(sha, prev));
+      if (inRange) {
+        matched.add(dir);
+        found.add((position[sha] ?? position.length, dir, pr));
       }
     }
   }
   found.sort(
     (a, b) => a.$1 != b.$1 ? a.$1.compareTo(b.$1) : a.$2.compareTo(b.$2),
   );
+  final excluded = batch
+      ? await archiveMarkerMatches(sg, commit, [
+          for (final row in found) markerSpec(row.$2),
+        ], _planningOnly)
+      : const <bool>[];
   return ChangeSet(
-    [for (final f in found) (dir: f.$2, pr: f.$3)],
-    ref,
+    [
+      for (var i = 0; i < found.length; i++)
+        if (!batch || !excluded[i]) (dir: found[i].$2, pr: found[i].$3),
+    ],
+    commit,
     prefix,
     sg,
     {
       'dir': top,
       'main': ref,
+      if (batch) 'commit': commit,
       'prefix': prefix,
       'mode': mode,
       'candidates': candidates.length,

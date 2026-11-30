@@ -124,6 +124,7 @@ class TestFinishText(unittest.TestCase):
         self.assertLess(self.text.index(self.step), roadmap.start(), "the release step comes after the roadmap offer")
         self.assertRegex(self.step, r"release\.enabled")
         self.assertRegex(self.step, r"(?i)once the change is on main")
+        self.assertIn("With `release.mode: batch`, skip this entire step", self.step)
 
     def test_offers_untagged_oldest_first(self):
         s = self.step
@@ -215,6 +216,7 @@ class TestWatchText(unittest.TestCase):
         self.assertRegex(s, r"(?is)cleanup (finished|is done|completed)")
         self.assertRegex(s, r"(?is)(stopped|stops)[^.]*\bpull\b|\bpull\b[^.]*(stopped|fail)")
         self.assertRegex(s, r"(?is)(no|neither|not)[^.]*(release|offer)")
+        self.assertIn("With `release.mode: batch`, skip this entire step", s)
 
     def test_offer_without_auto(self):
         s = self.step
@@ -308,6 +310,9 @@ class TestCloseText(unittest.TestCase):
         s = self.step
         self.assertRegex(s, r"(?i)only with `release\.enabled` true|`release\.enabled` (is )?(true|set)")
         self.assertRegex(s, r"(?is)(otherwise|disabled|false|off)[^.]*(no|not)[^.]*(version|release)|lists? no versions")
+        self.assertIn(
+            "With `release.mode: batch`, skip this entire step in every decision mode, "
+            "including any offer or pending row.", s)
 
 
 class TestSchemaText(unittest.TestCase):
@@ -323,6 +328,7 @@ class TestSchemaText(unittest.TestCase):
         self.assertRegex(rule, r"(?i)last task group")
         self.assertRegex(rule, r"<sw> release check")
         self.assertRegex(rule, r"(?is)(false|off|not enabled|disabled)[^.]*(no|not|without)[^.]*(bump )?task|no bump task")
+        self.assertRegex(rule, r"release\.mode.*batch.*no bump task")
 
     def _instruction(self, artifact):
         text = read(ROOT / "schemas" / "specwright" / "schema.yaml")
@@ -401,6 +407,15 @@ class TestBriefText(unittest.TestCase):
 
     def test_check_scoped_to_release_enabled(self):
         self.assertRegex(self.check, r"(?is)(releases? (are )?off|`release\.enabled` (is )?(false|not true)|otherwise)[^.]*(no finding|ignore)")
+
+
+class TestBatchSkill(unittest.TestCase):
+    def test_explicit_release_stops_without_prepare(self):
+        prepare = sections(read(SKILLS / "specwright-release" / "SKILL.md"))["prepare"]
+        stop = line_with(prepare, r"^\s+If .*does not recognize `release prepare`", "unsupported prepare")
+        self.assertRegex(stop, r"stop.*Never substitute `bump`")
+        self.assertRegex(stop, r"source.*same tree.*version stamp")
+        self.assertLess(prepare.index(stop), prepare.index("<sw> release ship"))
 
 
 if __name__ == "__main__":

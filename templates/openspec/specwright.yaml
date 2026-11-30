@@ -215,15 +215,15 @@ cheap_tier:
 #   reviewers: {}
 
 # Releases (specwright-release). Opt-in: nothing is tagged unless enabled.
-# Refused with pr.merge_method: rebase (a rebase merge replays the bump as
-# its own commit, so the tag would miss the rest of the change).
+# Per-change releases are refused with pr.merge_method: rebase.
 # Tags are never moved, deleted or forced.
 release:
-  # true = a change's last task bumps the version files, and publish tags the
-  # merged main commit with an annotated tag after the change is on main.
+  # true = enable releases.
   enabled: false
-  # true = finish and watch publish without asking (never after a local merge).
-  # false = they ask first.
+  # per-change = bump in each change; batch = prepare and publish separately.
+  mode: per-change
+  # Per-change only. true = finish and watch publish without asking, never
+  # after a local merge. false = they ask first.
   auto: false
   # true = also create the GitHub release from the tag's message.
   github_release: true

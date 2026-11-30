@@ -206,6 +206,7 @@ class TestPinnedJjWorkflow(unittest.TestCase):
 BUT_BUILD = "0.23.1-3317"
 BUT_URL = "https://releases.gitbutler.com/releases/release/%s/linux/x86_64/but" % BUT_BUILD
 BUT_SHA256 = "57e442543839c912f164fb91a20ea934826fc0023ddf552a70f2ed63ba514a73"
+BUT_JOB = r"\(matrix\.suite == 'vcs' \|\| matrix\.suite == 'release'\) && runner\.os == 'Linux'"
 
 
 def step_text(step):
@@ -305,10 +306,9 @@ class TestPinnedButWorkflow(unittest.TestCase):
             cwd=ROOT, env=env, capture_output=True, text=True,
         )
 
-    def test_workflow_installs_pinned_but_for_vcs_on_linux_only(self):
+    def test_workflow_installs_pinned_but_for_vcs_and_release_on_linux(self):
         step = step_text("Install pinned but")
-        self.assertRegex(step, r"if:\s*matrix\.suite == 'vcs' && runner\.os == 'Linux'\s*(\n|$)",
-                         "only the Linux vcs job installs but")
+        self.assertRegex(step, rf"(?m)^\s+if: {BUT_JOB}$")
         self.assertIn("#154", step, "the comment names the macOS/Windows gap issue")
         result = self.run_install(self.digest)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -318,13 +318,13 @@ class TestPinnedButWorkflow(unittest.TestCase):
         result = self.run_install(self.digest, {"BUT_VERSION": "0.24.0-1"})
         self.assertNotEqual(result.returncode, 0, "setup must fail when but --version names another version")
 
-    def test_but_requirement_is_set_on_linux_only(self):
+    def test_but_requirement_is_set_for_the_jobs_that_install_it(self):
         self.assertNotIn("SPECWRIGHT_REQUIRE_BUT", suite_job_header(), "no job-level SPECWRIGHT_REQUIRE_BUT")
         text = WORKFLOW.read_text(encoding="utf-8")
         steps = re.split(r"(?m)^(?=      - )", text.split("\n    steps:\n", 1)[1])
         setters = [s for s in steps if "SPECWRIGHT_REQUIRE_BUT=1" in s]
         self.assertEqual(len(setters), 1)
-        self.assertRegex(setters[0], r"(?m)^\s+if: runner\.os == 'Linux'$")
+        self.assertRegex(setters[0], rf"(?m)^\s+if: {BUT_JOB}$")
         self.assertRegex(setters[0], r"SPECWRIGHT_REQUIRE_BUT=1\"? >> \"\$GITHUB_ENV\"")
 
     def test_install_steps_check_digests_without_sha256sum(self):

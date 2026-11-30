@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'batch_notes.dart' show batchTreeEntries;
 import 'git.dart';
 import 'stop.dart';
 import 'versions.dart' show catBlobs;
@@ -286,11 +287,12 @@ class ReleaseChange {
 /// proposal, and whether its `tasks.md` has a ticked bump task for the
 /// version.
 class ArchiveSection {
-  ArchiveSection(this.dir, this.section, this.warning, this.bump);
+  ArchiveSection(this.dir, this.section, this.warning, this.bump, {this.why});
 
   final String dir;
   final ParsedNotes? section;
   final String? warning;
+  final String? why;
   final bool bump;
 }
 
@@ -310,14 +312,56 @@ ArchiveSection? summaryChoice(List<ArchiveSection> rows) {
   return valid.isEmpty ? null : valid.last;
 }
 
+/// git's line-based batch protocol cannot receive a path containing LF. Use
+/// its pinned tree entry's object ID instead; an empty request means absent.
+Future<List<String>> _archiveRequests(
+  ReleaseGit git,
+  String commit,
+  List<String> specs,
+) async {
+  if (!specs.any((spec) => spec.contains('\n'))) return specs;
+  final requests = [...specs];
+  final paths = <String>[];
+  final positions = <int>[];
+  var pathUnits = 0;
+  Future<void> resolve() async {
+    final entries = await batchTreeEntries(git, commit, paths);
+    for (var j = 0; j < paths.length; j++) {
+      requests[positions[j]] = entries[paths[j]]?.object ?? '';
+    }
+    paths.clear();
+    positions.clear();
+    pathUnits = 0;
+  }
+
+  for (var i = 0; i < specs.length; i++) {
+    if (!specs[i].contains('\n')) continue;
+    final path = specs[i].substring(commit.length + 1);
+    if (paths.isNotEmpty && pathUnits + path.length + 16 > 4000) {
+      await resolve();
+    }
+    paths.add(path);
+    positions.add(i);
+    pathUnits += path.length + 16;
+  }
+  if (paths.isNotEmpty) await resolve();
+  return requests;
+}
+
 /// The byte size of each `<commit>:<path>` spec through one `git cat-file
-/// --batch-check`, null for a missing object.
-Future<List<int?>> _blobSizes(ReleaseGit git, List<String> specs) async {
+/// --batch-check`. With [pinned], only a successful tree read can establish
+/// that a path without a readable blob is absent.
+Future<List<int?>> _blobSizes(
+  ReleaseGit git,
+  List<String> specs, {
+  String? pinned,
+  List<String>? requests,
+}) async {
   if (specs.isEmpty) return [];
   final r = await git.run([
     'cat-file',
     '--batch-check',
-  ], input: utf8.encode('${specs.join('\n')}\n'));
+  ], input: utf8.encode('${(requests ?? specs).join('\n')}\n'));
   if (r.exitCode != 0) {
     throw ReleaseStop(
       'git_failed',
@@ -329,10 +373,92 @@ Future<List<int?>> _blobSizes(ReleaseGit git, List<String> specs) async {
   for (final line in lossy(r.stdout).split('\n').take(specs.length)) {
     final head = line.split(' ');
     out.add(
-      head.last == 'missing' || head.length < 3 ? null : int.parse(head[2]),
+      head.last == 'missing' ||
+              head.length < 3 ||
+              (pinned != null && head[1] != 'blob')
+          ? null
+          : int.parse(head[2]),
     );
   }
+  if (pinned != null) {
+    if (out.length != specs.length) {
+      throw ReleaseStop(
+        'git_failed',
+        'incomplete archive object inventory at $pinned',
+        code: 3,
+      );
+    }
+    final paths = <String>[];
+    var pathUnits = 0;
+    Future<void> confirmAbsent() async {
+      final entries = await batchTreeEntries(git, pinned, paths);
+      if (entries.isNotEmpty) {
+        _unreadableArchive('$pinned:${entries.keys.first}');
+      }
+      paths.clear();
+      pathUnits = 0;
+    }
+
+    for (var i = 0; i < specs.length; i++) {
+      if (out[i] != null || requests?[i] == '') continue;
+      final path = specs[i].substring(pinned.length + 1);
+      // Bound argv on Windows even with many absent optional store markers.
+      if (paths.isNotEmpty && pathUnits + path.length + 16 > 4000) {
+        await confirmAbsent();
+      }
+      paths.add(path);
+      pathUnits += path.length + 16;
+    }
+    if (paths.isNotEmpty) await confirmAbsent();
+  }
   return out;
+}
+
+Never _unreadableArchive(String spec) => throw ReleaseStop(
+  'incomplete_archive',
+  'cannot read archive object $spec',
+  code: 3,
+);
+
+/// Store metadata is optional, but an oversized marker cannot prove whether
+/// a change included code. Read bounded chunks without retaining the blobs.
+Future<List<bool>> archiveMarkerMatches(
+  ReleaseGit git,
+  String commit,
+  List<String> specs,
+  RegExp marker,
+) async {
+  final matches = <bool>[];
+  for (var i = 0; i < specs.length; i += 128) {
+    final chunk = specs.sublist(i, min(i + 128, specs.length));
+    final requests = await _archiveRequests(git, commit, chunk);
+    final sizes = await _blobSizes(
+      git,
+      chunk,
+      pinned: commit,
+      requests: requests,
+    );
+    for (var j = 0; j < chunk.length; j++) {
+      if ((sizes[j] ?? 0) > maxProposal) {
+        throw ReleaseStop(
+          'invalid_archive_marker',
+          '${chunk[j]} exceeds 64 KiB',
+        );
+      }
+    }
+    final blobs = await catBlobs(git.root, [
+      for (var j = 0; j < chunk.length; j++)
+        if (sizes[j] != null) requests[j],
+    ]);
+    var next = 0;
+    for (var j = 0; j < chunk.length; j++) {
+      final size = sizes[j];
+      final blob = size == null ? null : blobs[next++];
+      if (size != null && blob?.length != size) _unreadableArchive(chunk[j]);
+      matches.add(blob != null && marker.hasMatch(lossy(blob)));
+    }
+  }
+  return matches;
 }
 
 /// The sections of the last 1000 archive directories of [rows] at [commit].
@@ -341,59 +467,81 @@ Future<List<int?>> _blobSizes(ReleaseGit git, List<String> specs) async {
 /// (a warning); a `tasks.md` over it counts as having no bump task. The bump
 /// task is a ticked `release.sh bump --to VERSION` or `sw release bump --to
 /// VERSION` item (the skills' placeholder for `sw`).
+/// With [version] null, read only proposals and keep Why lines from already
+/// bounded reads for batch fallback. Do not read an oversized proposal twice.
 Future<Map<String, ArchiveSection>> readSections(
   ReleaseGit git,
   String commit,
   String prefix,
   List<({String dir, int? pr})> rows,
-  String version,
+  String? version,
 ) async {
   final dirs = [
     for (final r in rows.skip(max(0, rows.length - _maxParsed))) r.dir,
   ];
   final base = '$commit:$prefix/changes/archive/';
+  final stride = version == null ? 1 : 2;
   final specs = [
     for (final d in dirs)
-      for (final f in ['proposal.md', 'tasks.md']) '$base$d/$f',
+      for (final f in ['proposal.md', if (version != null) 'tasks.md'])
+        '$base$d/$f',
   ];
-  final sizes = await _blobSizes(git, specs);
+  final requests = version == null
+      ? await _archiveRequests(git, commit, specs)
+      : specs;
+  final sizes = await _blobSizes(
+    git,
+    specs,
+    pinned: version == null ? commit : null,
+    requests: requests,
+  );
   final want = [
     for (var i = 0; i < specs.length; i++)
-      if (sizes[i] != null && sizes[i]! <= maxProposal) specs[i],
+      if (sizes[i] != null && sizes[i]! <= maxProposal) i,
   ];
-  final got = await catBlobs(git.root, want);
-  final blobs = {for (var i = 0; i < want.length; i++) want[i]: got[i]};
-  final bump = RegExp(
-    r'^[ \t]*[-*+][ \t]+\[[ \t]*x[ \t]*\][ \t]+.*(?:release\.sh|(?:<sw>|\bsw)[ \t]+release)[ \t]+bump[ \t]+--to[ \t]+'
-    '${RegExp.escape(version)}(?!\\.?\\d)',
-    caseSensitive: false,
-    multiLine: true,
-  );
+  final got = await catBlobs(git.root, [for (final i in want) requests[i]]);
+  if (version == null) {
+    for (var i = 0; i < want.length; i++) {
+      if (got[i]?.length != sizes[want[i]]) _unreadableArchive(specs[want[i]]);
+    }
+  }
+  final blobs = {for (var i = 0; i < want.length; i++) specs[want[i]]: got[i]};
+  final bump = version == null
+      ? null
+      : RegExp(
+          r'^[ \t]*[-*+][ \t]+\[[ \t]*x[ \t]*\][ \t]+.*(?:release\.sh|(?:<sw>|\bsw)[ \t]+release)[ \t]+bump[ \t]+--to[ \t]+'
+          '${RegExp.escape(version)}(?!\\.?\\d)',
+          caseSensitive: false,
+          multiLine: true,
+        );
   final out = <String, ArchiveSection>{};
   for (var i = 0; i < dirs.length; i++) {
-    final proposal = specs[2 * i], tasks = specs[2 * i + 1];
-    final psz = sizes[2 * i], tsz = sizes[2 * i + 1];
+    final proposal = specs[stride * i];
+    final psz = sizes[stride * i];
     ParsedNotes? section;
     String? warning;
+    String? why;
     if (psz != null && psz > maxProposal) {
       warning =
           'the proposal is $psz bytes, over the ${maxProposal ~/ 1024} KB limit';
     } else if (psz != null && blobs[proposal] != null) {
-      final parsed = parseReleaseNotes(lossy(blobs[proposal]!));
-      if (parsed != null && parsed.errors.isNotEmpty) {
-        final first = parsed.errors.first;
-        warning = 'line ${first.line}: ${first.message}';
+      final text = lossy(blobs[proposal]!);
+      if (version == null && text.contains('\x00')) {
+        warning = 'the proposal contains a NUL';
       } else {
-        section = parsed;
+        final parsed = parseReleaseNotes(text);
+        if (parsed != null && parsed.errors.isNotEmpty) {
+          final first = parsed.errors.first;
+          warning = 'line ${first.line}: ${first.message}';
+        } else {
+          section = parsed;
+        }
+        if (version == null && section == null) why = firstSentence(text);
       }
     }
-    final tasksBlob = blobs[tasks];
-    final ticked =
-        tsz != null &&
-        tsz <= maxProposal &&
-        tasksBlob != null &&
-        bump.hasMatch(lossy(tasksBlob));
-    out[dirs[i]] = ArchiveSection(dirs[i], section, warning, ticked);
+    final tasksBlob = version == null ? null : blobs[specs[stride * i + 1]];
+    final ticked = tasksBlob != null && bump!.hasMatch(lossy(tasksBlob));
+    out[dirs[i]] = ArchiveSection(dirs[i], section, warning, ticked, why: why);
   }
   return out;
 }
@@ -442,20 +590,26 @@ List<String> changeLines(List<ReleaseChange> changes) {
 
 /// The text for the tag annotation and the release body. [sections] is
 /// parallel to [changes]: a change's valid section or null. With no valid
-/// section the text is `Changes in <tag>:` and one line per change; else the
-/// [summary], the Added/Changed/Fixed/Removed groups (at most 150 items, then
-/// `…and <n> more items`) and `Changes:` for the changes without a section,
-/// one blank line between blocks.
+/// section, per-change notes keep the legacy list; batch notes still group
+/// fallbacks under `Changes:`. Otherwise write the [summary], the
+/// Added/Changed/Fixed/Removed groups (at most 150 items, then
+/// `…and <n> more items`) and `Changes:` for the changes without a section.
 String buildNotes(
   String tag,
   List<ReleaseChange> changes, {
   List<ParsedNotes?>? sections,
   String? summary,
+  bool groupFallbacks = false,
 }) {
   if (changes.isEmpty) return 'No change was archived in this release ($tag).';
   final secs = sections ?? List<ParsedNotes?>.filled(changes.length, null);
   if (secs.every((s) => s == null)) {
-    return ['Changes in $tag:', '', ...changeLines(changes)].join('\n');
+    return [
+      'Changes in $tag:',
+      '',
+      if (groupFallbacks) 'Changes:',
+      ...changeLines(changes),
+    ].join('\n');
   }
   final flat = [
     for (final h in noteHeadings)

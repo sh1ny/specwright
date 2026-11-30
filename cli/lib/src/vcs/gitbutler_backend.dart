@@ -5,7 +5,7 @@ import '../commands/vcs.dart';
 import '../fence/fence.dart' show originalGitEnvironment;
 import 'codec.dart';
 import 'document.dart';
-import 'git_backend.dart' show requireBranch;
+import 'git_backend.dart' show checkPushTip, requireBranch;
 import 'git_common.dart';
 import 'scripts.dart';
 import 'stop.dart';
@@ -822,12 +822,23 @@ class GitButler {
     await requireSettingsPinned(branch);
     // the single comparison lives in the settings module; its stop passes through
     await requirePinnedSettings(scripts, s.request.code, branch);
-    final refspec = 'refs/heads/$branch:refs/heads/$branch';
+    final expected = s.request.expectedCommit;
+    await checkPushTip(s, branch, expected);
+    final refspec = '${expected ?? 'refs/heads/$branch'}:refs/heads/$branch';
     try {
       await networkGit(
         scripts,
         root,
-        ['push', '--no-follow-tags', s.info.remote.name, refspec],
+        [
+          'push',
+          '--no-follow-tags',
+          if (expected != null) ...[
+            '--recurse-submodules=no',
+            '--force-with-lease=refs/heads/$branch:',
+          ],
+          s.info.remote.name,
+          refspec,
+        ],
         login,
         remote: s.info.remote.name,
         connection: s.info.connection,

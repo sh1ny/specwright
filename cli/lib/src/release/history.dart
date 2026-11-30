@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'batch_notes.dart' show batchTreeEntries, gitOid;
 import 'git.dart';
 import 'glob.dart';
 import 'settings.dart';
@@ -23,20 +24,45 @@ Iterable<String> _captures(VersionEntry entry, Uint8List raw) => [
   for (final m in entry.regex.allMatches(lossy(raw))) m.group(1)!,
 ];
 
+String? _strictPrimary(VersionEntry entry, List<Uint8List> blobs) {
+  String? version;
+  for (final blob in blobs) {
+    final matches = entry.regex.allMatches(lossy(blob)).iterator;
+    if (!matches.moveNext()) return null;
+    final value = matches.current.group(1)!;
+    if (matches.moveNext() || (version != null && value != version)) {
+      return null;
+    }
+    version = value;
+  }
+  return version;
+}
+
 /// The commits on [ref]'s first-parent history that touch the primary file,
 /// oldest first, each with the one version the file reads there (every match
 /// of every file the entry names); null when it reads none or several. One
 /// `git log` and one `cat-file --batch`; for a glob the log's first-parent
 /// name-status tracks which matching files exist at each commit.
+/// Strict reads require a single matching capture per file, agreement across
+/// the files, and complete first-parent history. A known unreadable blob
+/// stops the read; a deleted file still supplies no version.
 Future<List<(String, String?)>> primaryHistory(
   ReleaseGit git,
   List<VersionEntry> entries,
-  String ref,
-) async {
+  String ref, {
+  bool strict = false,
+}) async {
+  if (strict) await _requireCompleteHistory(git, ref);
   final entry = entries.first;
   final spec = _pathspec(entry.path);
+  Never unreadable(String sha, String path) => throw ReleaseStop(
+    'incomplete_batch_history',
+    'cannot read primary version file $path at $sha',
+    code: 3,
+  );
   var r = await git.run([
     'log',
+    if (strict) '--no-show-signature',
     '--first-parent',
     '--format=%H',
     '--reverse',
@@ -58,6 +84,7 @@ Future<List<(String, String?)>> primaryHistory(
       '-c',
       'log.diffMerges=first-parent',
       'log',
+      if (strict) '--no-show-signature',
       '-z',
       '--first-parent',
       '-m',
@@ -88,29 +115,72 @@ Future<List<(String, String?)>> primaryHistory(
       }
     }
     if (sha != null) perSha[sha] = present.toList()..sort();
-    final files = [for (final s in shas) perSha[s] ?? <String>[]];
+    final files = [
+      for (final sha in shas)
+        perSha[sha] ?? (strict ? unreadable(sha, entry.path) : <String>[]),
+    ];
     final got = (await catBlobs(git.root, [
       for (var i = 0; i < shas.length; i++)
         for (final f in files[i]) '${shas[i]}:$f',
     ])).iterator;
-    for (final fs in files) {
-      blobs.add([
-        for (final _ in fs)
-          if (got.moveNext() && got.current != null) got.current!,
-      ]);
+    for (var i = 0; i < shas.length; i++) {
+      final row = <Uint8List>[];
+      for (final path in files[i]) {
+        final blob = got.moveNext() ? got.current : null;
+        if (blob != null) {
+          row.add(blob);
+        } else if (strict) {
+          unreadable(shas[i], path);
+        }
+      }
+      blobs.add(row);
     }
   } else {
     final got = await catBlobs(git.root, [
       for (final s in shas) '$s:${entry.path}',
     ]);
-    for (final b in got) {
-      blobs.add([?b]);
+    for (var i = 0; i < shas.length; i++) {
+      final blob = got[i];
+      if (strict &&
+          blob == null &&
+          (await batchTreeEntries(git, shas[i], [entry.path])).isNotEmpty) {
+        unreadable(shas[i], entry.path);
+      }
+      blobs.add([?blob]);
     }
   }
   return [
     for (var i = 0; i < shas.length; i++)
-      (shas[i], _single({for (final b in blobs[i]) ..._captures(entry, b)})),
+      (
+        shas[i],
+        strict
+            ? _strictPrimary(entry, blobs[i])
+            : _single({for (final b in blobs[i]) ..._captures(entry, b)}),
+      ),
   ];
+}
+
+Future<void> _requireCompleteHistory(ReleaseGit git, String ref) async {
+  final shallow = await git.text(['rev-parse', '--is-shallow-repository']);
+  if (shallow == 'false') return;
+  final root = await git.text([
+    'rev-list',
+    '--first-parent',
+    '--max-parents=0',
+    ref,
+  ]);
+  final record = gitOid.hasMatch(root)
+      ? await git.run(['cat-file', 'commit', root])
+      : null;
+  if (shallow != 'true' ||
+      record == null ||
+      record.exitCode != 0 ||
+      lossy(record.stdout).split('\n\n').first.contains('\nparent ')) {
+    throw ReleaseStop(
+      'incomplete_batch_history',
+      'cannot prove the first-parent history of $ref; fetch complete main history',
+    );
+  }
 }
 
 String? _single(Set<String> values) => values.length == 1 ? values.first : null;
@@ -502,6 +572,7 @@ Future<void> checkAheadOf(
   String ref,
   String version, {
   String tip = 'HEAD',
+  bool batch = false,
 }) async {
   if (!await git.refExists(ref)) {
     throw ReleaseStop('no_main', "main ref '$ref' does not exist");
@@ -546,11 +617,13 @@ Future<void> checkAheadOf(
   final main = theirs as String;
   if (bumped &&
       !(_sv(version) != null && _sv(main) != null && _greater(version, main))) {
+    final advice = batch
+        ? 'Remove the bump from this change; use sw release prepare for a batch'
+        : 'Rerun bump --to with a version greater than $main';
     throw ReleaseStop(
       'version_not_ahead_of_main',
       "this branch bumped to $version, which is not greater than $ref's $main: "
-          'another change reached $ref first. Rerun bump --to with a version '
-          'greater than $main',
+          'another change reached $ref first. $advice',
       extra: {'version': version, 'main_version': main, 'main': ref},
     );
   }

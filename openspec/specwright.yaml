@@ -130,7 +130,7 @@ cheap_tier:
 # Releases (specwright-release): see templates/openspec/specwright.yaml.
 release:
   enabled: true
-  auto: true
+  mode: batch
   github_release: true
   tag: "v{version}"
   version_files:

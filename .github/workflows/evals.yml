@@ -118,7 +118,7 @@ jobs:
           "$RUNNER_TEMP/jj-bin/$name" --version
       - name: Install pinned but
         # GitButler publishes a standalone `but` for Linux only; the macOS and Windows gap is issue #154.
-        if: matrix.suite == 'vcs' && runner.os == 'Linux'
+        if: (matrix.suite == 'vcs' || matrix.suite == 'release') && runner.os == 'Linux'
         run: |
           build="${BUT_VERSION:-$(cat BUT_VERSION)}"
           version="${build%%-*}"
@@ -136,7 +136,7 @@ jobs:
             *) echo "but --version does not name $version" >&2; exit 1 ;;
           esac
       - name: Require but where it is installed (Linux)
-        if: runner.os == 'Linux'
+        if: (matrix.suite == 'vcs' || matrix.suite == 'release') && runner.os == 'Linux'
         run: echo "SPECWRIGHT_REQUIRE_BUT=1" >> "$GITHUB_ENV"
       - uses: jdx/mise-action@v5
         # every suite job builds a sw from this tree: the cli, runner and update suites directly, and the vcs suite's

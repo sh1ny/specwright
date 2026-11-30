@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import '../pr/gh.dart' show GhResult;
+import 'batch_notes.dart';
 import 'git.dart';
 import 'history.dart';
 import 'settings.dart';
@@ -29,16 +32,23 @@ Future<Map<String, Object?>> publishDocument(
   final historyRef = main.proof == null && args.main != null
       ? await _localHistoryRef(git, main, args.main!)
       : main.commit;
-  final loaded = await loadMain(git, settings, historyRef);
-  await releaseCommitOf(git, loaded, v);
-  refuseOlderUntagged(
-    settings.tag,
-    loaded.rel,
-    await git.publishedTags(),
-    await git.localTags(),
-    v,
-    remote: remoteName,
+  final loaded = await loadMain(
+    git,
+    settings,
+    historyRef,
+    strict: settings.batch,
   );
+  if (!settings.batch) {
+    await releaseCommitOf(git, loaded, v);
+    refuseOlderUntagged(
+      settings.tag,
+      loaded.rel,
+      await git.publishedTags(),
+      await git.localTags(),
+      v,
+      remote: remoteName,
+    );
+  }
   final doc = await statusDocument(
     git,
     settings,
@@ -88,23 +98,40 @@ Future<Map<String, Object?>> publishDocument(
     );
   }
 
+  final path = doc['notes_path'] as String?;
+  Future<void> verifyBatchTag(String object) =>
+      _verifyBatchTag(git, object, tag, sha, notes, path!);
+  String? verifiedObject;
   final String tagLocal;
   if (local != null) {
+    if (settings.batch) {
+      verifiedObject = localObject!;
+      await verifyBatchTag(verifiedObject);
+    }
     tagLocal = 'existing';
   } else if (remote != null) {
-    final r = await _net(() => git.fetchTag(tag));
-    if (r.exitCode != 0) {
-      throw ReleaseStop(
-        'tag_fetch_failed',
-        'git fetch $remoteName refs/tags/$tag:refs/tags/$tag failed: '
-            '${failureText(r)}; a re-run retries',
-        code: 3,
-        extra: {'call': 'git fetch $remoteName refs/tags/$tag'},
-      );
+    if (settings.batch) {
+      verifiedObject = remoteObject!;
+      await _net(() => git.adoptBatchTag(tag, verifiedObject!, verifyBatchTag));
+    } else {
+      final r = await _net(() => git.fetchTag(tag));
+      if (r.exitCode != 0) {
+        throw ReleaseStop(
+          'tag_fetch_failed',
+          'git fetch $remoteName refs/tags/$tag:refs/tags/$tag failed: '
+              '${failureText(r)}; a re-run retries',
+          code: 3,
+          extra: {'call': 'git fetch $remoteName refs/tags/$tag'},
+        );
+      }
     }
     tagLocal = 'fetched';
   } else {
-    final r = await git.createTag(tag, sha, '$notes\n');
+    final r = await git.createTag(
+      tag,
+      sha,
+      settings.batch ? notes : '$notes\n',
+    );
     if (r.exitCode != 0) {
       throw ReleaseStop(
         'tag_create_failed',
@@ -113,6 +140,14 @@ Future<Map<String, Object?>> publishDocument(
         code: 3,
         extra: {'call': 'git tag -a $tag'},
       );
+    }
+    if (settings.batch) {
+      verifiedObject = await git.text([
+        'rev-parse',
+        '--verify',
+        'refs/tags/$tag',
+      ]);
+      await verifyBatchTag(verifiedObject);
     }
     tagLocal = 'created';
   }
@@ -123,7 +158,7 @@ Future<Map<String, Object?>> publishDocument(
   } else {
     final call = 'git push $remoteName refs/tags/$tag';
     try {
-      final r = await git.pushTag(tag);
+      final r = await git.pushTag(tag, object: verifiedObject);
       if (r.exitCode != 0) {
         throw ReleaseStop(
           'tag_push_failed',
@@ -137,12 +172,24 @@ Future<Map<String, Object?>> publishDocument(
       }
     } on ReleaseCut catch (cut) {
       // returns only when the tag landed
-      await _pushReadBack(git, tag, v, sha, ReleaseCut(cut.limit, call));
+      await _pushReadBack(
+        git,
+        tag,
+        v,
+        sha,
+        ReleaseCut(cut.limit, call),
+        verifiedObject: verifiedObject,
+      );
     }
     tagRemote = 'pushed';
   }
 
-  final (state, url) = await _githubRelease(git, settings, tag);
+  final (state, url) = await _githubRelease(
+    git,
+    settings,
+    tag,
+    verifiedBody: settings.batch ? notes : null,
+  );
   return {
     'ok': true,
     'version': v,
@@ -151,14 +198,62 @@ Future<Map<String, Object?>> publishDocument(
     'tag_local': tagLocal,
     'tag_remote': tagRemote,
     'github_release': state,
-    'notes': (await git.tagMessage(tag)).replaceFirst(RegExp(r'\n+$'), ''),
+    'notes': settings.batch
+        ? notes
+        : (await git.tagMessage(tag)).replaceFirst(RegExp(r'\n+$'), ''),
+    'notes_path': ?path,
     'repo': git.root,
     'tag_repo': git.root,
     // they describe notes derived now, not the tag's
-    'warnings': tagLocal == 'created' ? doc['warnings'] : [],
+    if (!settings.batch)
+      'warnings': tagLocal == 'created' ? doc['warnings'] : [],
     'release_url': ?url,
     'store': ?doc['store'],
   };
+}
+
+Future<void> _verifyBatchTag(
+  ReleaseGit git,
+  String oid,
+  String tag,
+  String sha,
+  String notes,
+  String path,
+) async {
+  Never mismatch() => throw ReleaseStop(
+    'tag_notes_mismatch',
+    'annotation of $tag does not match $path at $sha',
+  );
+  if (!gitOid.hasMatch(oid)) mismatch();
+  final size = await git.run(['cat-file', '-s', oid]);
+  final bytes = int.tryParse(trimmed(size.stdout));
+  if (size.exitCode != 0 || bytes == null || bytes > 2 * 1024 * 1024) {
+    mismatch();
+  }
+  final r = await git.run(['cat-file', 'tag', oid]);
+  if (r.exitCode != 0 || r.stdout.length != bytes) mismatch();
+  final String raw;
+  try {
+    raw = utf8.decode(r.stdout);
+  } on FormatException {
+    mismatch();
+  }
+  final separator = raw.indexOf('\n\n');
+  if (separator < 0 ||
+      !raw.startsWith('object $sha\ntype commit\ntag $tag\n')) {
+    mismatch();
+  }
+  final start = separator + 2;
+  if (!raw.startsWith(notes, start)) mismatch();
+  if (raw.length == start + notes.length) return;
+  // Git's signed tag formats append ASCII armor after the verbatim message.
+  // Do not accept an unframed suffix as part of the reviewed body.
+  final tail = raw.substring(start + notes.length);
+  final signature = RegExp(
+    r'^-----BEGIN (PGP SIGNATURE|PGP MESSAGE|SIGNED MESSAGE|SSH SIGNATURE)-----\r?\n'
+    r'(?:[^\r\n]+\r?\n|\r?\n)+-----END \1-----\r?\n$',
+  );
+  if (!signature.hasMatch(tail)) mismatch();
 }
 
 Future<String> _localHistoryRef(
@@ -257,8 +352,9 @@ Future<void> _pushReadBack(
   String tag,
   String v,
   String sha,
-  ReleaseCut cut,
-) async {
+  ReleaseCut cut, {
+  String? verifiedObject,
+}) async {
   final ({String? commit, bool? annotated, String? object}) remote;
   try {
     remote = await git.remoteTag(tag);
@@ -289,7 +385,8 @@ Future<void> _pushReadBack(
           'GitHub release was created',
     );
   }
-  final localObject = await git.text(['rev-parse', 'refs/tags/$tag']);
+  final localObject =
+      verifiedObject ?? await git.text(['rev-parse', 'refs/tags/$tag']);
   if (remote.object != localObject) {
     throw _mismatch(
       tag,
@@ -314,15 +411,16 @@ ReleaseStop _unknown(ReleaseCut cut, String rest) => ReleaseStop(
 Future<(String, String?)> _githubRelease(
   ReleaseGit git,
   ReleaseSettings settings,
-  String tag,
-) async {
+  String tag, {
+  String? verifiedBody,
+}) async {
   final (:state, :slug) = await git.releaseState(
     tag,
     githubRelease: settings.githubRelease,
   );
   if (state != 'absent') return (state, null);
   final shown = 'gh release create $tag --repo $slug --verify-tag';
-  final message = await git.tagMessage(tag);
+  final message = verifiedBody ?? await git.tagMessage(tag);
   final GhResult r;
   try {
     r = await withTempFile(

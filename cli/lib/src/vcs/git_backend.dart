@@ -310,9 +310,14 @@ Future<Map<String, Object?>> gitState(VcsSession s) async {
     parsed = (paths: <String>[], entries: <Map<String, Object?>>[]);
   } else {
     final status = await git(s.scripts, s.repo, [
+      if (s.ctx.strictCheckout) ...['-c', 'core.fsmonitor=false'],
       'status',
       '--porcelain',
       '-z',
+      if (s.ctx.strictCheckout) ...[
+        '--untracked-files=normal',
+        '--ignore-submodules=none',
+      ],
     ]);
     if (status.code != 0) {
       final said = status.stderr.trim();
@@ -374,6 +379,24 @@ Future<String> checkBranch(VcsSession s, String expected) async {
     );
   }
   return current;
+}
+
+/// Release PR pushes keep the checked object even if the branch moves after
+/// this check. Other pushes retain their normal backend semantics.
+Future<void> checkPushTip(VcsSession s, String branch, String? expected) async {
+  if (expected == null) return;
+  final tip = await git(s.scripts, s.repo, [
+    'rev-parse',
+    '--verify',
+    '--quiet',
+    'refs/heads/$branch^{commit}',
+  ]);
+  if (tip.code != 0 || tip.stdout.trim() != expected) {
+    throw VcsStop(
+      'release_branch_moved',
+      '$branch does not point to $expected',
+    );
+  }
 }
 
 Future<String> _head(VcsSession s) async =>
@@ -551,10 +574,21 @@ Future<Map<String, Object?>> runGitOperation(
     case 'push':
       final branch = requireBranch(s);
       await checkBranch(s, branch);
+      final expected = request.expectedCommit;
+      await checkPushTip(s, branch, expected);
       await networkGit(
         scripts,
         repo,
-        ['push', '-u', remote.name, 'HEAD'],
+        expected == null
+            ? ['push', '-u', remote.name, 'HEAD']
+            : [
+                'push',
+                '--no-follow-tags',
+                '--recurse-submodules=no',
+                '--force-with-lease=refs/heads/$branch:',
+                remote.name,
+                '$expected:refs/heads/$branch',
+              ],
         _loginFor(s),
         remote: remote.name,
         connection: connection,

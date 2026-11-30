@@ -9,15 +9,19 @@ import '../settings/rules.dart' show SettingsStop;
 import 'git.dart';
 import 'history.dart';
 import 'notes.dart';
+import 'prepare.dart';
 import 'publish.dart';
 import 'settings.dart';
+import 'ship.dart';
 import 'status.dart';
 import 'stop.dart';
 import 'versions.dart';
 
 const String _usageText =
     'usage: sw release [--dir <repo>] check [--main ref] [--branch name] | '
-    'bump --to V | status --version V [--main ref] [--store dir] | '
+    'bump --to V | prepare --to V [--prefix path] [--store dir] | '
+    'ship --version V --commit sha --main branch --destination host/owner/repo --binding token | '
+    'status --version V [--main ref] [--store dir] | '
     'untagged [--main ref] [--local] | prove-main [--main branch] | '
     'publish --version V [--proof proof] | '
     'notes --proposal <file>';
@@ -105,6 +109,20 @@ const _storeOptions = {
 const _commands = {
   'check': {'--main': 'main', '--branch': 'branch'},
   'bump': {'--to': 'to'},
+  'prepare': {
+    '--to': 'to',
+    '--prefix': 'prefix',
+    '--login': 'login',
+    ..._storeOptions,
+  },
+  'ship': {
+    '--version': 'version',
+    '--commit': 'commit',
+    '--main': 'main',
+    '--destination': 'destination',
+    '--binding': 'binding',
+    '--login': 'login',
+  },
   'status': {
     '--version': 'version',
     '--main': 'main',
@@ -177,6 +195,18 @@ Future<Map<String, Object?>> _run(List<String> argv, String cwd) async {
   return switch (command) {
     'check' => checkDocument(git, settings, a),
     'bump' => bumpDocument(git, settings, a),
+    'prepare' => prepareBatch(
+      git,
+      settings,
+      version:
+          _value(a, 'to') ??
+          (throw _usage('prepare needs --to MAJOR.MINOR.PATCH')),
+      prefix: _value(a, 'prefix') ?? 'openspec',
+      store: _value(a, 'store'),
+      storeMain: _value(a, 'store-main'),
+      storePrefix: _value(a, 'store-prefix'),
+    ),
+    'ship' => shipBatch(git, settings, a),
     'status' => statusDocument(git, settings, statusArgs(a)),
     'prove-main' => (await git.proveMain(
       await releaseMainBranch(git, settings, _value(a, 'main')),
@@ -262,7 +292,14 @@ Future<Map<String, Object?>> checkDocument(
     entries,
   );
   if (main != null) {
-    await checkAheadOf(git, entries, main, read.version, tip: tip);
+    await checkAheadOf(
+      git,
+      entries,
+      main,
+      read.version,
+      tip: tip,
+      batch: settings.batch,
+    );
   }
   return {'ok': true, 'version': read.version, 'files': read.files};
 }
@@ -275,6 +312,12 @@ Future<Map<String, Object?>> bumpDocument(
   Map<String, String> a,
 ) async {
   settings.gate(rebase: true);
+  if (settings.batch) {
+    throw ReleaseStop(
+      'batch_requires_prepare',
+      'batch releases do not bump on change branches: use sw release prepare --to V',
+    );
+  }
   final target = _value(a, 'to');
   if (target == null) throw _usage('bump needs --to MAJOR.MINOR.PATCH');
   return (await bump(git.root, settings.entries(), target)).toJson();

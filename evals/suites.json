@@ -2,6 +2,9 @@
   "rules": [
     {"paths": ["skills/**"], "suites": ["git-workflow", "update"]},
     {"paths": ["skills/*/SKILL.md", "skills/specwright-release/**"], "suites": ["release"]},
+    {"paths": ["evals/release/test_batch_release.py"], "suites": ["release/test_batch_release.py", "release/test_batch_publish.py", "release/test_batch_handoff.py"]},
+    {"paths": ["evals/release/test_batch_publish.py"], "suites": ["release/test_batch_publish.py"]},
+    {"paths": ["evals/release/test_batch_handoff.py"], "suites": ["release/test_batch_handoff.py"]},
     {"paths": ["skills/specwright-finish/**"], "suites": ["finish"]},
     {"paths": ["skills/specwright-pr/**", "skills/specwright-finish/SKILL.md"], "suites": ["pr-pair"]},
     {"paths": ["skills/specwright-review/**", "skills/specwright-commit/**", "skills/specwright-pr/**", "skills/specwright-finish/**", "skills/specwright-roadmap/**"], "suites": ["review-routes"]},

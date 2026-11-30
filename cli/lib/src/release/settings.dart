@@ -36,6 +36,8 @@ class ReleaseSettings {
   ReleaseSettings._(Map<String, Object?> doc) {
     final release = settingSection(doc, 'release', 'release');
     final pr = settingSection(doc, 'pr', 'pr');
+    final command = pr['validate'];
+    validate = command is String ? command.trim() : '';
     final github = settingSection(doc, 'github', 'github');
     final store = settingSection(doc, 'planning_store', 'planning_store');
     connection = githubConnection(doc);
@@ -48,11 +50,20 @@ class ReleaseSettings {
         ? storeMain
         : null;
     enabled = release['enabled'] == true;
+    batch = switch (release['mode']) {
+      null when !release.containsKey('mode') => false,
+      'per-change' => false,
+      'batch' => true,
+      final value => throw ReleaseStop(
+        'bad_settings',
+        'release.mode is $value: use per-change or batch',
+      ),
+    };
     versionFiles = release['version_files'];
     final template = release['tag'];
     tag = template is String && template.isNotEmpty ? template : 'v{version}';
     githubRelease = release['github_release'] != false;
-    auto = release['auto'] == true;
+    auto = !batch && release['auto'] == true;
     final method = pr['merge_method'];
     mergeMethod = method == null || method == false || method == ''
         ? ''
@@ -65,6 +76,12 @@ class ReleaseSettings {
 
   /// `release.enabled`, true only when the file says `true`.
   late final bool enabled;
+
+  /// True when preparation and publication are explicit batch operations.
+  late final bool batch;
+
+  /// The configured pre-push command for the code repository.
+  late final String validate;
 
   /// The raw `release.version_files` value; [entries] checks it.
   late final Object? versionFiles;
@@ -111,7 +128,7 @@ class ReleaseSettings {
             'template such as v{version}',
       );
     }
-    if (rebase && mergeMethod == 'rebase') {
+    if (rebase && !batch && mergeMethod == 'rebase') {
       throw ReleaseStop(
         'rebase_merge',
         'release.enabled cannot be used with pr.merge_method: rebase: a rebase '

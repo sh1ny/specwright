@@ -447,8 +447,9 @@ Map<String, Uint8List> planBump(VersionRead read, String target) {
 List<String> writePlan(
   String root,
   Map<String, Uint8List> plan,
-  String target,
-) {
+  String target, {
+  bool batch = false,
+}) {
   final changed = <String>[];
   final pending = plan.keys.toList()..sort();
   for (final name in List.of(pending)) {
@@ -470,7 +471,8 @@ List<String> writePlan(
         'write_failed',
         'writing $name failed: ${e.message}; written: '
             "${changed.isEmpty ? 'none' : changed.join(', ')}; not written: "
-            '${pending.join(', ')}. Rerun bump --to $target to complete it',
+            '${pending.join(', ')}. '
+            '${batch ? 'Inspect the retained release branch and partial edits before continuing' : 'Rerun bump --to $target to complete it'}',
         extra: {'written': changed, 'pending': pending},
       );
     } finally {
