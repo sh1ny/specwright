@@ -4,6 +4,7 @@ import 'dart:math';
 
 import '../fence/fence.dart';
 import '../fence/urls.dart';
+import '../finish/git_guard.dart' show firstFlaggedEntry;
 import '../pr/identity.dart' show parseRepo;
 import '../pr/pair.dart' show PairStop;
 import '../pr/workflow_transport.dart' show hostGhArgs, hostGhEnvironment;
@@ -11,6 +12,7 @@ import '../settings/reviewer_config.dart' show sha256Hex;
 import 'settings.dart';
 import '../pr/gh.dart';
 import '../process/launch.dart';
+import '../vcs/stop.dart' show VcsStop;
 import 'stop.dart';
 
 /// A network command that a bound stopped: [limit] is `deadline_exceeded` or
@@ -514,6 +516,23 @@ class ReleaseGit {
     environment: env,
     stdoutSink: stdoutSink,
   );
+
+  /// Git status and diff may skip paths with either index flag.
+  Future<void> requireUnflaggedCheckout() async {
+    final String? flagged;
+    try {
+      flagged = await firstFlaggedEntry(cwd: root, environment: _ambient);
+    } on VcsStop catch (e) {
+      throw ReleaseStop(e.error, e.message, code: e.code, extra: e.extra);
+    }
+    if (flagged != null) {
+      throw ReleaseStop(
+        'release_checkout_unverifiable',
+        '$flagged is marked assume-unchanged or skip-worktree; '
+            'use a full, unflagged checkout',
+      );
+    }
+  }
 
   /// The trimmed stdout of a local `git` call.
   Future<String> text(List<String> args) async =>

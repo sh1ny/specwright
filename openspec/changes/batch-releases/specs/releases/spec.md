@@ -525,7 +525,7 @@ Before tag or release writes, publish SHALL check local tags and the selected re
 - **THEN** publish stops before creating any tag and names the failed read
 
 ### Requirement: A bumped version is greater than main's before it merges
-`sw release check --main <ref>` SHALL refuse a branch that bumped to a version not greater than `<ref>`'s, naming both. A bump differs from the merge base or raises the primary version in the newest non-merge version change. No readable version at `<ref>` SHALL pass. In per-change mode say to bump again; in batch mode say to remove the change branch's bump.
+`sw release check --main <ref>` SHALL refuse a branch that bumped to a version not greater than `<ref>`'s, naming both. A bump differs from the merge base or raises the primary version in the newest non-merge version change. The check SHALL pass if `<ref>` has no readable version. In per-change mode say to bump again; in batch mode say to remove the change branch's bump.
 
 #### Scenario: Two changes bump to the same version
 - **WHEN** per-change branches `feat/a` and `feat/b` both start at 0.4.2 and bump to 0.5.0, `feat/a` has merged, and ship runs for `feat/b` with `origin/main` at 0.5.0

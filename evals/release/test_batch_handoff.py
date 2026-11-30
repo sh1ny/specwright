@@ -131,12 +131,12 @@ sys.exit(subprocess.call([{real_git!r}, '-c', rule, *args]))
         self.assert_no_other_refs()
 
     def test_jj_handoff_creates_pr_for_exact_bookmark(self):
-        self.setup_batch(backend='jj')
+        self.setup_batch(backend='jj', validate='git ls-files --error-unmatch VERSION')
         fx.git(self.work, 'config', 'push.recurseSubmodules', 'only')
         self.assert_created()
 
     def test_gitbutler_handoff_creates_pr_for_exact_branch(self):
-        self.setup_batch(backend='gitbutler')
+        self.setup_batch(backend='gitbutler', validate='git ls-files --error-unmatch VERSION')
         fx.git(self.work, 'config', 'push.recurseSubmodules', 'only')
         self.assert_created()
 
@@ -208,6 +208,12 @@ sys.exit(subprocess.call([real, *args], timeout=30))
         self.assertFalse(any(call['argv'][:2] == ['pr', 'create'] for call in self.gh_calls()))
 
     def test_submodule_ignore_cannot_hide_validator_input(self):
+        self.assert_submodule_ignore_cannot_hide_validator_input('git')
+
+    def test_jj_ignoring_submodule_cannot_hide_validator_input(self):
+        self.assert_submodule_ignore_cannot_hide_validator_input('jj')
+
+    def assert_submodule_ignore_cannot_hide_validator_input(self, backend):
         module = self.tmp / 'module'
         module.mkdir()
         fx.git(module, 'init', '-b', 'main')
@@ -218,7 +224,7 @@ sys.exit(subprocess.call([real, *args], timeout=30))
         fx.commit(module, 'Fails in prepared commit', {'result.txt': 'FAIL\n'})
         validator = (f'"{sys.executable}" -c "from pathlib import Path; import sys; '
                      "sys.exit(Path('validator/result.txt').read_text().strip() != 'OK')\"")
-        self.setup_batch(validate=validator, submodule=module)
+        self.setup_batch(validate=validator, submodule=module, backend=backend)
         fx.git(self.work / 'validator', 'switch', '--detach', passing)
         fx.git(self.work, 'config', 'submodule.validator.ignore', 'all')
         self.assertEqual(fx.git(self.work, 'status', '--porcelain'), '')

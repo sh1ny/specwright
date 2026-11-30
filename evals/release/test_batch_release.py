@@ -207,6 +207,15 @@ class TestPrepare(BatchRepo):
         self.assertStops(self.prepare(), 'release-notes/v0.6.0.md')
         self.no_branch()
 
+    def test_hidden_tracked_edit_refuses_before_release_branch(self):
+        self.batch_repo()
+        fx.commit(self.work, 'Track validator input', {'validator.txt': 'committed\n'})
+        fx.git(self.work, 'update-index', '--assume-unchanged', '--', 'validator.txt')
+        fx.write(self.work, 'validator.txt', 'local edit\n')
+        self.assertEqual(fx.git(self.work, 'status', '--porcelain'), '')
+        self.assertStops(self.prepare(), 'validator.txt', 'assume-unchanged')
+        self.no_branch()
+
     def test_existing_notes_omitted_by_sparse_checkout_refuses(self):
         self.batch_repo()
         path = 'release-notes/v0.6.0.md'

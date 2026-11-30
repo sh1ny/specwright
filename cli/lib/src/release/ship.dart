@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../commands/vcs.dart';
-import '../finish/git_guard.dart' show firstFlaggedEntry;
 import '../pr/context.dart';
 import '../pr/identity.dart' show matchesPull;
 import '../pr/pair.dart' show PairStop;
@@ -141,20 +140,9 @@ Future<Map<String, Object?>> shipBatch(
           'check out a clean $branch at $commit before shipping',
         );
       }
-      if (forValidation) {
-        final flagged = await firstFlaggedEntry(
-          cwd: git.root,
-          environment: Platform.environment,
-        );
-        if (flagged != null) {
-          throw ReleaseStop(
-            'release_validation_tree_mismatch',
-            '$flagged is marked assume-unchanged or skip-worktree; '
-                'use a full, unflagged checkout for release validation',
-          );
-        }
-      }
-      if (forValidation && state['backend'] == 'gitbutler') {
+      if (!forValidation) return;
+      await git.requireUnflaggedCheckout();
+      if (state['backend'] == 'gitbutler') {
         final workspaceTree = await git.text(['rev-parse', 'HEAD^{tree}']);
         if (!gitOid.hasMatch(workspaceTree) ||
             workspaceTree != await git.text(['rev-parse', '$commit^{tree}'])) {
@@ -162,6 +150,25 @@ Future<Map<String, Object?>> shipBatch(
             'release_validation_tree_mismatch',
             'the workspace differs from $branch; unapply other branches '
                 'before running release validation',
+          );
+        }
+      }
+      if (state['backend'] != 'git') {
+        // A backend's clean tree does not prove submodule working-copy state.
+        final diff = await git.run([
+          '-c',
+          'core.fsmonitor=false',
+          'diff',
+          '--quiet',
+          '--ignore-submodules=none',
+          commit,
+          '--',
+        ]);
+        if (diff.exitCode != 0) {
+          throw ReleaseStop(
+            'release_branch_not_ready',
+            'cannot verify the tracked checkout and submodules at $commit',
+            code: diff.exitCode == 1 ? 1 : 3,
           );
         }
       }
