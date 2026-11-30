@@ -86,6 +86,10 @@ The release skill SHALL check the prepared version against freshly fetched main 
 - **WHEN** the release branch push succeeds but opening the PR fails
 - **THEN** the skill reports the pushed branch, commit, repository, base and failure. On retry it verifies that commit and reuses any matching already-created PR without editing its body
 
+#### Scenario: A release push cannot be confirmed
+- **WHEN** ship attempts a push and cannot verify the resulting release ref
+- **THEN** it reports `branch_pushed: null` and does not create a PR; retry reads the remote ref before deciding whether to push
+
 #### Scenario: PR lookup returns a different head or base
 - **WHEN** the release branch was verified remotely but PR creation or lookup returns a PR with a different observed head or base
 - **THEN** report the mismatch and do not report a successful handoff or change the PR

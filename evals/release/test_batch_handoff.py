@@ -287,6 +287,35 @@ sys.exit(subprocess.call([real, *args], timeout=30))
         self.assertEqual(doc['action'], 'found')
         self.assertEqual(doc['pr']['number'], 20)
 
+    def test_push_readback_failure_reports_unknown_until_retry(self):
+        self.setup_batch()
+        self.pull()
+        remote = self.tmp / 'origin.git'
+        failed = self.tmp / 'readback-failed'
+        env = git_filter(self.tmp, f"args[:1] == ['push'] or "
+                         f"(args[:1] == ['ls-remote'] and args[-1] == {self.ref!r})", f"""
+    from pathlib import Path
+    failed = Path({str(failed)!r})
+    if args[0] == 'push' and failed.exists():
+        sys.exit('unexpected second push')
+    if args[0] == 'ls-remote' and not failed.exists():
+        tip = subprocess.run([real, '-C', {str(remote)!r}, 'rev-parse', '--verify', {self.ref!r}],
+                             capture_output=True, timeout=10)
+        if tip.returncode == 0:
+            failed.touch()
+            sys.exit('lost connection after push')
+    sys.exit(subprocess.call([real, *args], timeout=15))""", self.env(), fx.transport_git(self.tmp))
+        code, doc, raw = self.ship(env=env)
+        self.assertNotEqual(code, 0, raw)
+        self.assertEqual(doc['error'], 'remote_branch_unreadable', raw)
+        self.assertIsNone(doc['branch_pushed'], raw)
+        self.assertEqual(self.remote_tip(), self.candidate['commit'])
+        self.assertFalse(any(call['argv'][:2] == ['pr', 'create'] for call in self.gh_calls()))
+        code, doc, raw = self.ship(env=env)
+        self.assertEqual(code, 0, raw)
+        self.assertEqual(doc['action'], 'found')
+        self.assert_no_other_refs()
+
     def test_handoff_token_cannot_be_reused_with_a_new_commit(self):
         self.setup_batch()
         path = self.candidate['notes_path']

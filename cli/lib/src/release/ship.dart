@@ -70,7 +70,7 @@ Future<Map<String, Object?>> shipBatch(
       'run_login': login,
     },
   };
-  var pushed = false;
+  bool? pushed = false;
   try {
     final target = await git.bindTarget();
     final slug = target?.slug;
@@ -187,6 +187,7 @@ Future<Map<String, Object?>> shipBatch(
       );
     }
     if (remote == null) {
+      pushed = null;
       await git.guarded(() => vcs('push'), writes: true);
     }
     final confirmed = await _remoteBranch(git, ref);
