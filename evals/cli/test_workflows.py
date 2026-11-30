@@ -196,6 +196,29 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(matching.returncode, 0, matching.stdout + matching.stderr)
             self.assertEqual(output.read_text().splitlines(), [f"sha={commit}"])
 
+    def test_manual_dispatch_resolves_requested_tag_not_branch(self):
+        resolver = job(read("release.yml"), "resolve")
+        checkout = re.search(r"(?m)^\s+ref: (.+)$", resolver)
+        self.assertIsNotNone(checkout, "resolver checkout must select a ref")
+        self.assertRegex(resolver, r"(?m)^      TAG: \$\{\{ github\.event\.release\.tag_name \|\| inputs\.tag \}\}$")
+        script = release_step(resolver, "Resolve the source commit")
+        self.assertIsNotNone(script)
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            tag = "v0.24.0"
+            origin, tag_sha = release_checkout(root, tag)
+            release_git(origin, "commit", "--allow-empty", "-qm", "dispatch branch advanced")
+            branch_sha = release_git(origin, "rev-parse", "HEAD")
+            ref = checkout.group(1).replace("${{ env.TAG }}", tag)
+            self.assertEqual(ref, f"refs/tags/{tag}")
+            release_git(origin, "checkout", "--detach", ref)
+            output = root / "output"
+            result = run_release_step(script, origin, TAG=tag, GITHUB_EVENT_NAME="workflow_dispatch",
+                                      GITHUB_SHA=branch_sha, GITHUB_OUTPUT=str(output))
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertNotEqual(tag_sha, branch_sha)
+            self.assertEqual(output.read_text().splitlines(), [f"sha={tag_sha}"])
+
     def test_attach_rejects_moved_or_deleted_tag(self):
         script = release_step(job(read("release.yml"), "attach"), "Attach the binaries and seal the release")
         self.assertIsNotNone(script)
