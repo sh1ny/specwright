@@ -38,7 +38,7 @@ Two changes can bump to the same version. `<sw> release check --main <ref> --bra
 
 ## prepare
 
-Batch mode only; run when the maintainer chooses a version. Run batches one at a time.
+Batch mode only; run when the maintainer chooses a version. Run batches one at a time. On GitButler, unapply other branches that change the workspace before preparing or shipping.
 
 1. Start in a clean, full checkout at current main, with no assume-unchanged or skip-worktree flags. Resolve the OpenSpec root as `specwright-branch` does. For repo-local planning outside `openspec/`, pass `--prefix <repo-relative OpenSpec path>`. For separate planning pass `--store <store toplevel>` and `--store-prefix <path>` if its OpenSpec directory is not `openspec/`. Refresh the selected store remote's main tracking ref before preparing. `prepare` reads that local snapshot, not the remote, a local advance or a change branch. If needed, name the store's main branch with `--store-main <ref>`.
 2. Run `<sw> release prepare --to <version>` with those options. Pass the bound `--login <login>` in fenced mode when supplied; omit it in ambient mode. It commits the version files and `release-notes/v<version>.md` together on `release/v<version>`. It does not push, tag or publish. Report the branch, commit, notes path and `warnings`. If it stops after creating a branch, show that branch and the failure; do not reset or delete it.
@@ -51,7 +51,7 @@ Batch mode only; run when the maintainer chooses a version. Run batches one at a
      --destination <handoff.destination> --binding <handoff.binding>
    ```
 
-   Add `--login <handoff.run_login>` in fenced mode. Ship checks the version against freshly fetched main, runs `pr.validate`, pushes only the prepared commit to `release/v<version>`, and verifies the PR's head and base. For configured validation, use a full checkout without assume-unchanged or skip-worktree flags. If a GitButler workspace includes changes outside the prepared commit, unapply the other branches. Report the PR URL only on success. On failure, keep the original evidence and login. `branch_pushed: null` means ship could not confirm the push. Retry with the same evidence; if the push landed, ship finds or creates the PR without pushing again. Do not run change **ship** or **watch**, merge, or publish as part of preparation.
+   Add `--login <handoff.run_login>` in fenced mode. Ship checks the version against freshly fetched main, verifies the clean prepared checkout, runs `pr.validate` if set, pushes only the prepared commit to `release/v<version>`, and verifies the PR's head and base. Report the PR URL only on success. On failure, keep the original evidence and login. `branch_pushed: null` means ship could not confirm the push. Retry with the same evidence; if the push landed, ship finds or creates the PR without pushing again. Do not run change **ship** or **watch**, merge, or publish as part of preparation.
 
 ## Release notes
 

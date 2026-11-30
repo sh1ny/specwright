@@ -553,7 +553,20 @@ class ReleaseGit {
   }
 
   /// Backend workspace state does not establish the checked-out submodule data.
-  Future<void> requireTrackedBatchCheckout(String commit) async {
+  Future<void> requireTrackedBatchCheckout(
+    String commit, {
+    required bool gitButler,
+  }) async {
+    if (gitButler) {
+      final workspaceTree = await text(['rev-parse', 'HEAD^{tree}']);
+      if (!_proofSha.hasMatch(workspaceTree) ||
+          workspaceTree != await text(['rev-parse', '$commit^{tree}'])) {
+        throw ReleaseStop(
+          'release_validation_tree_mismatch',
+          'the workspace differs from $commit; unapply other branches',
+        );
+      }
+    }
     final diff = await run([
       '-c',
       'core.fsmonitor=false',

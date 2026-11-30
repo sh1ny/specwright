@@ -186,7 +186,12 @@ Future<Map<String, Object?>> prepareBatch(
   final hasPr = settings.finish != 'local' && slug != null;
   final handoffLogin = hasPr ? await git.batchHandoffLogin() : null;
   await git.requireVisibleBatchCheckout(scanUntracked: backend != 'git');
-  if (backend == 'jj') await git.requireTrackedBatchCheckout(main.commit);
+  if (backend != 'git') {
+    await git.requireTrackedBatchCheckout(
+      main.commit,
+      gitButler: backend == 'gitbutler',
+    );
+  }
   var stage = 'creating the branch';
   try {
     await vcs('branch-create', requested: branch);
@@ -202,7 +207,12 @@ Future<Map<String, Object?>> prepareBatch(
       );
     }
     await git.requireVisibleBatchCheckout(scanUntracked: backend != 'git');
-    if (backend == 'jj') await git.requireTrackedBatchCheckout(main.commit);
+    if (backend != 'git') {
+      await git.requireTrackedBatchCheckout(
+        main.commit,
+        gitButler: backend == 'gitbutler',
+      );
+    }
     await _checkNotesPath(git, path);
     stage = 'writing the version files and notes';
     writePlan(git.root, plan, version, batch: true);

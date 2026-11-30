@@ -16,7 +16,8 @@ class TestHandoff(BatchRepo, legacy.GhFlow):
     ref = 'refs/heads/' + branch
 
     def setup_batch(self, *, validate=None, github=True, finish='pr',
-                    backend='git', fenced=False, files=None, signed=False, submodule=None):
+                    backend='git', fenced=False, files=None, signed=False, submodule=None,
+                    prepare=True):
         self.batch_repo(remote=True, finish=finish)
         if github:
             self.connect()
@@ -72,6 +73,8 @@ sys.exit(subprocess.call([{real_git!r}, '-c', rule, *args]))
             self.backend_env['E2E_TEST_APP_DATA_DIR'] = str(self.tmp / 'appdata')
             self.run_backend(but, 'config', 'metrics', 'disable')
             self.run_backend(but, 'status', '--json')
+        if not prepare:
+            return
         self.candidate = self.prepared(env=self.backend_env)
         return self.candidate
 
@@ -139,6 +142,18 @@ sys.exit(subprocess.call([{real_git!r}, '-c', rule, *args]))
         self.setup_batch(backend='gitbutler', validate='git ls-files --error-unmatch VERSION')
         fx.git(self.work, 'config', 'push.recurseSubmodules', 'only')
         self.assert_created()
+
+    def test_gitbutler_applied_nonrelease_commit_blocks_prepare(self):
+        import butenv
+
+        self.setup_batch(backend='gitbutler', prepare=False)
+        but = butenv.require_but()
+        self.run_backend(but, 'branch', 'new', 'feat/other')
+        fx.write(self.work, 'unrelated.txt', 'Committed only on the applied branch.\n')
+        self.run_backend(but, 'commit', '-b', 'feat/other', '-m', 'Add unrelated file',
+                         '--json', 'unrelated.txt')
+        self.assertStops(self.prepare(env=self.backend_env), 'workspace', 'unapply')
+        self.no_branch()
 
     def test_other_applied_gitbutler_branch_cannot_make_validation_pass(self):
         import butenv
@@ -213,7 +228,10 @@ sys.exit(subprocess.call([real, *args], timeout=30))
     def test_jj_ignoring_submodule_cannot_hide_validator_input(self):
         self.assert_submodule_ignore_cannot_hide_validator_input('jj')
 
-    def assert_submodule_ignore_cannot_hide_validator_input(self, backend):
+    def test_jj_ignoring_submodule_blocks_handoff_without_validation(self):
+        self.assert_submodule_ignore_cannot_hide_validator_input('jj', validate=False)
+
+    def assert_submodule_ignore_cannot_hide_validator_input(self, backend, *, validate=True):
         module = self.tmp / 'module'
         module.mkdir()
         fx.git(module, 'init', '-b', 'main')
@@ -224,7 +242,7 @@ sys.exit(subprocess.call([real, *args], timeout=30))
         fx.commit(module, 'Fails in prepared commit', {'result.txt': 'FAIL\n'})
         validator = (f'"{sys.executable}" -c "from pathlib import Path; import sys; '
                      "sys.exit(Path('validator/result.txt').read_text().strip() != 'OK')\"")
-        self.setup_batch(validate=validator, submodule=module, backend=backend)
+        self.setup_batch(validate=validator if validate else None, submodule=module, backend=backend)
         fx.git(self.work / 'validator', 'switch', '--detach', passing)
         fx.git(self.work, 'config', 'submodule.validator.ignore', 'all')
         self.assertEqual(fx.git(self.work, 'status', '--porcelain'), '')

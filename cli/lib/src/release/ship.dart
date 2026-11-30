@@ -129,7 +129,7 @@ Future<Map<String, Object?>> shipBatch(
         strictCheckout: true,
       ),
     );
-    Future<void> requirePreparedCheckout({bool forValidation = false}) async {
+    Future<void> requirePreparedCheckout() async {
       final state = await vcs('state');
       if (state['branch'] != branch ||
           state['head'] != commit ||
@@ -143,20 +143,11 @@ Future<Map<String, Object?>> shipBatch(
       await git.requireVisibleBatchCheckout(
         scanUntracked: state['backend'] != 'git',
       );
-      if (!forValidation) return;
-      if (state['backend'] == 'gitbutler') {
-        final workspaceTree = await git.text(['rev-parse', 'HEAD^{tree}']);
-        if (!gitOid.hasMatch(workspaceTree) ||
-            workspaceTree != await git.text(['rev-parse', '$commit^{tree}'])) {
-          throw ReleaseStop(
-            'release_validation_tree_mismatch',
-            'the workspace differs from $branch; unapply other branches '
-                'before running release validation',
-          );
-        }
-      }
       if (state['backend'] != 'git') {
-        await git.requireTrackedBatchCheckout(commit);
+        await git.requireTrackedBatchCheckout(
+          commit,
+          gitButler: state['backend'] == 'gitbutler',
+        );
       }
     }
 
@@ -179,12 +170,12 @@ Future<Map<String, Object?>> shipBatch(
         extra: {'main_version': current.version},
       );
     }
-    await requirePreparedCheckout(forValidation: settings.validate.isNotEmpty);
+    await requirePreparedCheckout();
     if (settings.validate.isNotEmpty) {
       await _validateRelease(git.root, settings.validate);
       // Keep the project's installed validator tooling available, but discard
       // its result if the checkout stopped representing the prepared commit.
-      await requirePreparedCheckout(forValidation: true);
+      await requirePreparedCheckout();
     }
     await git.verifyTarget();
     final remote = await _remoteBranch(git, ref);
