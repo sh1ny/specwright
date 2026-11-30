@@ -1,4 +1,8 @@
 """Batch release workflow against scratch repositories and their remotes."""
+import json
+import os
+import shutil
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -38,6 +42,394 @@ class TestMode(legacy.Flow):
         out = self.release('check', '--main', 'main', '--branch', 'feat/duplicate')
         self.assertStops(out, '0.5.0', 'Remove the bump', 'release prepare')
         self.assertEqual(out[1]['error'], 'version_not_ahead_of_main')
+
+
+def wrap_command(root, name, source, env=None):
+    bin_dir = root / 'bin'
+    bin_dir.mkdir(exist_ok=True)
+    script = root / (name + '-logic.py')
+    script.write_text(source, encoding='utf-8')
+    legacy.fakeexe.write_fake(bin_dir / name, legacy.GH_SCRIPT.format(
+        Path(sys.executable).resolve().as_posix(), script.as_posix()), exe=True)
+    run_env = dict(os.environ if env is None else env)
+    run_env['PATH'] = os.pathsep.join((str(bin_dir), run_env.get('PATH', '')))
+    return run_env
+
+
+def git_filter(root, condition, action, env=None, git=None):
+    real = str(git or shutil.which('git'))
+    return wrap_command(root, 'git', f"""
+import subprocess, sys
+real = {real!r}
+args = sys.argv[1:]
+if {condition}:
+{action}
+sys.exit(subprocess.call([real, *args]))
+""", env)
+
+class BatchRepo(legacy.Flow):
+    def batch_repo(self, *, remote=False, extra_release='', **options):
+        self.repo(extra_release='  mode: batch\n' + extra_release, **options)
+        if not remote:
+            fx.git(self.work, 'remote', 'remove', 'origin')
+        return self.work
+
+    def archive(self, name, notes=None, **extra):
+        return fx.commit(self.work, f'archive {name}', legacy.change_files(name, notes, **extra))
+
+    def prepare(self, version='0.6.0', *args, env=None):
+        return self.release('prepare', '--to', version, *args, env=env)
+
+    def prepared(self, version='0.6.0', *args, env=None):
+        code, doc, raw = self.prepare(version, *args, env=env)
+        self.assertEqual(code, 0, raw)
+        return doc
+
+    def no_branch(self, version='0.6.0'):
+        self.assertEqual(fx.git(self.work, 'branch', '--list', f'release/v{version}'), '')
+
+    def hook(self, name, script):
+        path = self.work / '.git/hooks' / name
+        path.write_bytes(('#!/bin/sh\n' + script + '\n').encode('utf-8'))
+        path.chmod(0o755)
+
+
+class TestPrepare(BatchRepo):
+    def test_exact_commit_without_a_remote(self):
+        self.assert_candidate(remote=False)
+
+    def test_exact_commit(self):
+        self.assert_candidate(remote=True)
+
+    def assert_candidate(self, *, remote):
+        self.batch_repo(remote=remote)
+        base = self.archive('first', legacy.section('First.', added=['A new option.']))
+        origin = fx.git(self.tmp / 'origin.git', 'rev-parse', 'main')
+        doc = self.prepared()
+        branch, commit = doc['branch'], doc['commit']
+        self.assertEqual((branch, self.sha(branch), self.sha('main')), ('release/v0.6.0', commit, base))
+        self.assertEqual(fx.git(self.work, 'rev-list', '--parents', '-1', commit), f'{commit} {base}')
+        self.assertEqual(fx.git(self.work, 'show', '-s', '--format=%s', commit), 'chore(release): v0.6.0')
+        self.assertEqual(set(fx.git(self.work, 'diff', '--name-only', base, commit).splitlines()),
+                         {*legacy.VERSION_FILES, 'release-notes/v0.6.0.md'})
+        self.assertEqual(fx.git(self.work, 'show', f'{commit}:VERSION'), '0.6.0')
+        self.assertEqual(doc['notes_path'], 'release-notes/v0.6.0.md')
+        self.assertEqual((self.work / doc['notes_path']).read_bytes(),
+                         f'<!-- specwright-batch-main: {base} -->\n\nChanges in v0.6.0:\n\nAdded:\n- A new option.\n'.encode())
+        bare = self.tmp / 'origin.git'
+        self.assertEqual(fx.git(bare, 'for-each-ref', '--format=%(refname) %(objectname)'),
+                         f'refs/heads/main {origin}')
+        self.assertEqual(fx.git(self.work, 'tag', '-l'), '')
+
+    def test_invalid_checkout_and_target(self):
+        self.batch_repo()
+        base = self.sha()
+        fx.write(self.work, 'untracked', 'dirty')
+        self.assertStops(self.prepare(), 'clean')
+        (self.work / 'untracked').unlink()
+        fx.git(self.work, 'switch', '--detach', base)
+        self.assertStops(self.prepare(), 'main')
+        fx.git(self.work, 'switch', 'main')
+        self.assertStops(self.prepare('0.4.2'), 'greater')
+        fx.git(self.work, 'branch', 'release/v0.6.0')
+        self.assertStops(self.prepare(), 'release/v0.6.0')
+        fx.git(self.work, 'branch', '-d', 'release/v0.6.0')
+        fx.commit(self.work, 'existing notes', {'release-notes/v0.6.0.md': 'Do not overwrite.\n'})
+        self.assertStops(self.prepare(), 'release-notes/v0.6.0.md')
+        self.no_branch()
+
+    def test_version_must_exceed_published(self):
+        self.batch_repo()
+        fx.squash_merge(self.work, 'higher', '0.7.0', 10)
+        self.tag('v0.7.0')
+        fx.squash_merge(self.work, 'lower', '0.5.0', 11)
+        self.assertStops(self.prepare(), '0.7.0')
+        self.no_branch()
+
+    def test_version_preflight(self):
+        self.batch_repo()
+        fx.commit(self.work, 'bad manifest', {'README.md': fx.readme_text('0.4.1')})
+        self.assertStops(self.prepare(), 'README.md')
+        self.no_branch()
+
+    def test_failed_commit_leaves_branch(self):
+        self.batch_repo()
+        base = self.sha()
+        self.hook('pre-commit', 'echo "Cannot record the candidate" >&2; exit 1')
+        self.assertStops(self.prepare(), 'release/v0.6.0', 'Cannot record the candidate')
+        self.assertEqual(self.sha('release/v0.6.0'), base)
+
+    def test_wrong_parent_refused(self):
+        self.batch_repo()
+        base = self.sha()
+        self.hook('post-checkout', 'git -c core.hooksPath=/dev/null commit --allow-empty -m "unexpected parent"')
+        self.assertStops(self.prepare(), 'release/v0.6.0')
+        self.assertEqual(self.sha('main'), base)
+
+    def test_hook_edits_candidate_refused(self):
+        self.batch_repo()
+        self.hook('pre-commit', "printf '\\nExtra text\\n' >>README.md; git add -- README.md")
+        self.assertStops(self.prepare(), 'release/v0.6.0', 'README.md')
+        self.assertIn('Extra text', fx.git(self.work, 'show', 'release/v0.6.0:README.md'))
+
+    def test_hook_modes_and_symlink_refused(self):
+        self.batch_repo()
+        self.hook('pre-commit', 'git update-index --chmod=+x README.md')
+        self.assertStops(self.prepare(), 'release/v0.6.0', 'README.md')
+        self.assertTrue(fx.git(self.work, 'ls-tree', 'release/v0.6.0', 'README.md').startswith('100755 '))
+
+    def test_checkout_hook_failure(self):
+        self.batch_repo()
+        base, before = self.sha(), fx.snapshot(self.work)
+        self.hook('post-checkout', 'echo "checkout hook refused" >&2; exit 1')
+        self.assertStops(self.prepare(), 'release/v0.6.0', 'checkout hook refused')
+        self.assertEqual(self.sha('release/v0.6.0'), base)
+        self.assertEqual(fx.snapshot(self.work), before)
+
+
+class TestRange(BatchRepo):
+    def test_crosses_untagged_versions(self):
+        self.batch_repo()
+        self.archive('old')
+        fx.squash_merge(self.work, 'tagged', '0.4.3', 10)
+        self.tag('v0.4.3')
+        fx.squash_merge(self.work, 'never-tagged', '0.5.0', 11)
+        fx.squash_merge(self.work, 'also-untagged', '0.5.1', 12)
+        self.archive('last-in-batch')
+        doc = self.prepared()
+        notes = doc['notes']
+        rows = ['- never-tagged', '- also-untagged', '- last-in-batch']
+        offsets = [notes.index(row) for row in rows]
+        self.assertEqual(offsets, sorted(offsets))
+        self.assertNotIn('- tagged', notes)
+        self.assertEqual(fx.git(self.work, 'tag', '-l'), 'v0.4.3')
+
+    def test_first_batch(self):
+        self.batch_repo()
+        self.archive('before-bump')
+        fx.squash_merge(self.work, 'after-bump', '0.5.0', 11)
+        self.assertIn('- before-bump', self.prepared()['notes'])
+
+    def test_lightweight_boundary(self):
+        for with_notes in (True, False):
+            with self.subTest(with_notes=with_notes):
+                self.work = fx.make_repo(self.tmp / str(with_notes), extra_release='  mode: batch\n')
+                fx.git(self.work, 'remote', 'remove', 'origin')
+                base = self.archive('already-mentioned')
+                self.archive('between-prepare-and-merge')
+                files = {'release-notes/v0.5.0.md': f'<!-- specwright-batch-main: {base} -->\n\nPrevious body.\n'} if with_notes else None
+                fx.squash_merge(self.work, 'version-commit', '0.5.0', 10, extra_files=files)
+                self.tag('v0.5.0')
+                self.archive('next-archive')
+                notes = self.prepared()['notes']
+                self.assertIn('- next-archive', notes)
+                self.assertNotIn('- already-mentioned', notes)
+                self.assertEqual('- between-prepare-and-merge' in notes, with_notes)
+
+    def test_invalid_boundary(self):
+        self.batch_repo()
+        fx.squash_merge(self.work, 'bad-notes', '0.5.0', 10, extra_files={
+            'release-notes/v0.5.0.md': '<!-- specwright-batch-main: missing -->\n\nBody.\n'})
+        self.tag('v0.5.0')
+        self.assertStops(self.prepare(), 'release-notes/v0.5.0.md')
+        self.no_branch()
+
+    def test_unreadable_boundary(self):
+        self.batch_repo()
+        base = self.sha()
+        fx.squash_merge(self.work, 'prior-batch', '0.5.0', 10, extra_files={
+            'release-notes/v0.5.0.md': f'<!-- specwright-batch-main: {base} -->\n\nBody.\n'})
+        self.tag('v0.5.0')
+        blob = self.sha('HEAD:release-notes/v0.5.0.md')
+        loose = self.work / '.git/objects' / blob[:2] / blob[2:]
+        loose.chmod(0o600)
+        loose.unlink()
+        code, doc, raw = self.prepare()
+        self.assertNotEqual(code, 0, raw)
+        self.assertIn('release-notes/v0.5.0.md', doc['message'])
+        self.no_branch()
+
+    def test_local_tag_failure(self):
+        self.batch_repo()
+        env = git_filter(self.tmp, "args == ['tag', '-l']", """
+    print('cannot read tag inventory', file=sys.stderr)
+    sys.exit(1)""")
+        code, doc, raw = self.prepare(env=env)
+        self.assertEqual(code, 3, raw)
+        self.assertIn('cannot read tag inventory', doc['message'])
+        self.no_branch()
+
+    def test_shallow_history_refused(self):
+        self.batch_repo(remote=True)
+        self.archive('old')
+        self.archive('new')
+        fx.push(self.work)
+        clone = self.tmp / 'shallow'
+        fx.git(self.tmp, 'clone', '--depth=1', (self.tmp / 'origin.git').as_uri(), str(clone))
+        fx.git(clone, 'remote', 'remove', 'origin')
+        fx.stamp_version(clone)
+        self.work = clone
+        self.assertStops(self.prepare(), 'history')
+        self.no_branch()
+
+    def test_unusable_remote_anchor(self):
+        self.batch_repo(remote=True)
+        fx.squash_merge(self.work, 'landed', '0.5.0', 11)
+        self.tag('v0.5.0', 'HEAD^')
+        fx.push(self.work, 'refs/tags/v0.5.0')
+        self.assertStops(self.prepare(), 'v0.5.0')
+        self.no_branch()
+
+    def test_remote_only_tags_set_boundary(self):
+        self.batch_repo(remote=True)
+        self.archive('old')
+        fx.squash_merge(self.work, 'tagged', '0.4.3', 10)
+        self.tag('v0.4.3')
+        fx.push(self.work, 'refs/tags/v0.4.3')
+        fx.git(self.work, 'tag', '-d', 'v0.4.3')
+        fx.squash_merge(self.work, 'local-tag-only', '0.5.0', 11)
+        self.tag('v0.5.0')
+        notes = self.prepared()['notes']
+        self.assertIn('- local-tag-only', notes)
+        self.assertNotIn('- old', notes)
+
+    def test_off_main_tag(self):
+        self.batch_repo()
+        self.archive('old')
+        self.tag('v0.4.2', 'HEAD^')
+        fx.git(self.work, 'switch', '-c', 'feat/not-main')
+        fx.squash_merge(self.work, 'off-main', '7.0.0', 10)
+        self.tag('v7.0.0')
+        fx.git(self.work, 'switch', 'main')
+        notes = self.prepared()['notes']
+        self.assertIn('- old', notes)
+        self.assertNotIn('- off-main', notes)
+
+    def test_highest_main_semver(self):
+        self.batch_repo()
+        fx.squash_merge(self.work, 'higher', '0.5.0', 10)
+        self.tag('v0.5.0')
+        fx.squash_merge(self.work, 'lower', '0.4.3', 11)
+        self.tag('v0.4.3')
+        self.assertIn('- lower', self.prepared()['notes'])
+
+    def test_branch_only_archive(self):
+        self.batch_repo()
+        fx.git(self.work, 'switch', '-c', 'feat/not-merged')
+        self.archive('not-merged')
+        fx.git(self.work, 'switch', 'main')
+        self.archive('merged')
+        notes = self.prepared()['notes']
+        self.assertIn('- merged', notes)
+        self.assertNotIn('- not-merged', notes)
+
+    def test_batch_layout(self):
+        self.batch_repo()
+        self.archive('fallback')
+        self.archive('add', legacy.section('Do not use as batch summary.', added=['New option.']))
+        self.archive('fix', legacy.section('Another summary.', fixed=['Fix crash.']))
+        self.archive('oversized', legacy.section('Ignored.', changed=['Ignored.']), pad=6500)
+        doc = self.prepared()
+        self.assertEqual(doc['notes'], 'Changes in v0.6.0:\n\nAdded:\n- New option.\n\nFixed:\n- Fix crash.'
+                         '\n\nChanges:\n- fallback: Why of fallback.\n- oversized\n')
+        self.assertEqual([w['change'] for w in doc['warnings']], ['oversized'])
+
+    def test_store_range(self):
+        self.batch_repo(finish='local')
+        store = fx.make_store(self.tmp, [('add-x', 'Merged code.', False),
+                                         ('plans', 'Planning only.', True),
+                                         ('pending', 'Not on main.', False)])
+        fx.commit(self.work, 'merge: add-x', allow_empty=True)
+        fx.commit(self.work, 'merge: plans', allow_empty=True)
+        store_before = fx.snapshot(store)
+        doc = self.prepared('0.6.0', '--store', str(store))
+        self.assertIn('Merged code.', doc['notes'])
+        self.assertNotIn('Planning only.', doc['notes'])
+        self.assertNotIn('Not on main.', doc['notes'])
+        self.assertEqual(fx.snapshot(store), store_before)
+
+    def test_late_store_archive_excluded(self):
+        self.batch_repo(finish='local')
+        store = fx.make_store(self.tmp)
+        fx.commit(self.work, 'merge: late', allow_empty=True)
+        first = self.prepared('0.5.0', '--store', str(store))
+        self.assertNotIn('Late archive.', first['notes'])
+        fx.git(self.work, 'switch', 'main')
+        fx.git(self.work, 'merge', '--ff-only', first['branch'])
+        self.tag('v0.5.0')
+        fx.archive_in_store(store, 'late', 'Late archive.')
+        doc = self.prepared('0.6.0', '--store', str(store))
+        self.assertNotIn('Late archive.', doc['notes'])
+
+
+class TestStoreDiscovery(BatchRepo, legacy.GhFlow):
+    def test_store_discovery_failure(self):
+        self.batch_repo(remote=True)
+        self.connect()
+        fx.commit(self.work, 'select GitHub')
+        fx.push(self.work)
+        store = fx.make_store(self.tmp, [('add-x', 'X reason.', False)])
+        self.state['fail'] = [{'match': 'api .*pulls', 'stderr': 'gh: connection reset'}]
+        self.save()
+        code, doc, raw = self.prepare('0.6.0', '--store', str(store), env=self.env())
+        self.assertEqual(code, 3, raw)
+        self.assertEqual(doc['error'], 'pr_discovery_failed', raw)
+        self.no_branch()
+
+
+class TestBackends(BatchRepo):
+    def test_jj_advance_failure(self):
+        import jjenv
+
+        jj = jjenv.require_jj()
+        self.batch_repo()
+        settings = self.work / 'openspec/specwright.yaml'
+        fx.commit(self.work, 'select jj', {'openspec/specwright.yaml':
+                  settings.read_text(encoding='utf-8') + 'vcs: jj\n'})
+        base = self.sha()
+        config = self.tmp / 'jj.toml'
+        config.write_text('', encoding='utf-8')
+        env = {**os.environ, 'JJ_CONFIG': str(config), 'JJ_USER': fx.NAME, 'JJ_EMAIL': fx.EMAIL}
+        subprocess.run([jj, 'git', 'init', '--colocate'], cwd=self.work, env=env, check=True,
+                       capture_output=True, text=True)
+        child_path = env.get('PATH', '')
+        env = wrap_command(self.tmp, 'jj', f"""
+import os, subprocess, sys
+args = sys.argv[1:]
+if args[:3] == ['bookmark', 'set', 'release/v0.6.0']:
+    print('cannot advance release bookmark', file=sys.stderr)
+    sys.exit(1)
+sys.exit(subprocess.call([{jj!r}, *args], env={{**os.environ, 'PATH': {child_path!r}}}))
+""", env)
+        self.assertStops(self.prepare(env=env), 'release/v0.6.0', 'cannot advance release bookmark')
+        self.assertEqual(self.sha('release/v0.6.0'), base)
+
+    def test_gitbutler_checks_target_and_assignment(self):
+        self.batch_repo()
+        settings = self.work / 'openspec/specwright.yaml'
+        fx.commit(self.work, 'select GitButler', {'openspec/specwright.yaml':
+                  settings.read_text(encoding='utf-8') + 'vcs: gitbutler\n'})
+        (self.work / '.git/gitbutler').mkdir()
+        fx.git(self.work, 'config', 'gitbutler.project.targetRef', 'refs/heads/main')
+        current, prior = self.sha('main'), self.sha('main^')
+        for target, assignments in ((prior, []), (current, [{'filePath': 'VERSION'}])):
+            with self.subTest(target=target):
+                state = {'mergeBase': {'commitId': target}, 'stacks': [{
+                    'branches': [{'name': 'feat/foreign'}], 'assignedChanges': assignments}]}
+                env = wrap_command(self.tmp, 'but', f"""
+import sys
+match = sys.argv[1:]
+if match == ['--version']:
+    print('but 0.23.1')
+elif match == ['status', '--json']:
+    print({json.dumps(state)!r})
+else:
+    print('unexpected GitButler write', file=sys.stderr)
+    sys.exit(1)
+""")
+                self.assertStops(self.prepare(env=env), 'clean checkout at current main')
+                self.no_branch()
+
 
 
 if __name__ == '__main__':

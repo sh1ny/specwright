@@ -286,11 +286,12 @@ class ReleaseChange {
 /// proposal, and whether its `tasks.md` has a ticked bump task for the
 /// version.
 class ArchiveSection {
-  ArchiveSection(this.dir, this.section, this.warning, this.bump);
+  ArchiveSection(this.dir, this.section, this.warning, this.bump, {this.why});
 
   final String dir;
   final ParsedNotes? section;
   final String? warning;
+  final String? why;
   final bool bump;
 }
 
@@ -335,26 +336,59 @@ Future<List<int?>> _blobSizes(ReleaseGit git, List<String> specs) async {
   return out;
 }
 
+/// Store metadata is optional, but an oversized marker cannot prove whether
+/// a change included code. Read bounded chunks without retaining the blobs.
+Future<List<bool>> archiveMarkerMatches(
+  ReleaseGit git,
+  List<String> specs,
+  RegExp marker,
+) async {
+  final matches = <bool>[];
+  for (var i = 0; i < specs.length; i += 128) {
+    final chunk = specs.sublist(i, min(i + 128, specs.length));
+    final sizes = await _blobSizes(git, chunk);
+    for (var j = 0; j < chunk.length; j++) {
+      if ((sizes[j] ?? 0) > maxProposal) {
+        throw ReleaseStop(
+          'invalid_archive_marker',
+          '${chunk[j]} exceeds 64 KiB',
+        );
+      }
+    }
+    matches.addAll(
+      (await catBlobs(
+        git.root,
+        chunk,
+      )).map((b) => b != null && marker.hasMatch(lossy(b))),
+    );
+  }
+  return matches;
+}
+
 /// The sections of the last 1000 archive directories of [rows] at [commit].
 /// One size pass over every `proposal.md` and `tasks.md`, then one read of the
 /// blobs within 64 KB. A proposal over the bound is never read for its section
 /// (a warning); a `tasks.md` over it counts as having no bump task. The bump
 /// task is a ticked `release.sh bump --to VERSION` or `sw release bump --to
 /// VERSION` item (the skills' placeholder for `sw`).
+/// With [version] null, read only proposals and keep Why lines from already
+/// bounded reads for batch fallback. Do not read an oversized proposal twice.
 Future<Map<String, ArchiveSection>> readSections(
   ReleaseGit git,
   String commit,
   String prefix,
   List<({String dir, int? pr})> rows,
-  String version,
+  String? version,
 ) async {
   final dirs = [
     for (final r in rows.skip(max(0, rows.length - _maxParsed))) r.dir,
   ];
   final base = '$commit:$prefix/changes/archive/';
+  final stride = version == null ? 1 : 2;
   final specs = [
     for (final d in dirs)
-      for (final f in ['proposal.md', 'tasks.md']) '$base$d/$f',
+      for (final f in ['proposal.md', if (version != null) 'tasks.md'])
+        '$base$d/$f',
   ];
   final sizes = await _blobSizes(git, specs);
   final want = [
@@ -363,37 +397,42 @@ Future<Map<String, ArchiveSection>> readSections(
   ];
   final got = await catBlobs(git.root, want);
   final blobs = {for (var i = 0; i < want.length; i++) want[i]: got[i]};
-  final bump = RegExp(
-    r'^[ \t]*[-*+][ \t]+\[[ \t]*x[ \t]*\][ \t]+.*(?:release\.sh|(?:<sw>|\bsw)[ \t]+release)[ \t]+bump[ \t]+--to[ \t]+'
-    '${RegExp.escape(version)}(?!\\.?\\d)',
-    caseSensitive: false,
-    multiLine: true,
-  );
+  final bump = version == null
+      ? null
+      : RegExp(
+          r'^[ \t]*[-*+][ \t]+\[[ \t]*x[ \t]*\][ \t]+.*(?:release\.sh|(?:<sw>|\bsw)[ \t]+release)[ \t]+bump[ \t]+--to[ \t]+'
+          '${RegExp.escape(version)}(?!\\.?\\d)',
+          caseSensitive: false,
+          multiLine: true,
+        );
   final out = <String, ArchiveSection>{};
   for (var i = 0; i < dirs.length; i++) {
-    final proposal = specs[2 * i], tasks = specs[2 * i + 1];
-    final psz = sizes[2 * i], tsz = sizes[2 * i + 1];
+    final proposal = specs[stride * i];
+    final psz = sizes[stride * i];
     ParsedNotes? section;
     String? warning;
+    String? why;
     if (psz != null && psz > maxProposal) {
       warning =
           'the proposal is $psz bytes, over the ${maxProposal ~/ 1024} KB limit';
     } else if (psz != null && blobs[proposal] != null) {
-      final parsed = parseReleaseNotes(lossy(blobs[proposal]!));
-      if (parsed != null && parsed.errors.isNotEmpty) {
-        final first = parsed.errors.first;
-        warning = 'line ${first.line}: ${first.message}';
+      final text = lossy(blobs[proposal]!);
+      if (version == null && text.contains('\x00')) {
+        warning = 'the proposal contains a NUL';
       } else {
-        section = parsed;
+        final parsed = parseReleaseNotes(text);
+        if (parsed != null && parsed.errors.isNotEmpty) {
+          final first = parsed.errors.first;
+          warning = 'line ${first.line}: ${first.message}';
+        } else {
+          section = parsed;
+        }
+        if (version == null && section == null) why = firstSentence(text);
       }
     }
-    final tasksBlob = blobs[tasks];
-    final ticked =
-        tsz != null &&
-        tsz <= maxProposal &&
-        tasksBlob != null &&
-        bump.hasMatch(lossy(tasksBlob));
-    out[dirs[i]] = ArchiveSection(dirs[i], section, warning, ticked);
+    final tasksBlob = version == null ? null : blobs[specs[stride * i + 1]];
+    final ticked = tasksBlob != null && bump!.hasMatch(lossy(tasksBlob));
+    out[dirs[i]] = ArchiveSection(dirs[i], section, warning, ticked, why: why);
   }
   return out;
 }

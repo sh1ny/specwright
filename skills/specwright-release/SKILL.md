@@ -1,6 +1,6 @@
 ---
 name: specwright-release
-description: "Opt-in release tagging for Specwright projects (release.enabled): bumps the version files as a tracked task in a change, and after the change is on main publishes the annotated tag and the GitHub release through the project's `sw` binary. Backfills an older untagged version on request. Triggers: 'release', 'tag', 'publish v0.5.0', 'backfill a tag', or specwright-finish, specwright-pr watch and specwright-roadmap close offering a release."
+description: "Prepare and publish Specwright releases through the project's `sw` binary. Batch mode collects archived notes and bumps the version on a dedicated release branch. Per-change mode bumps in each change and supports backfills. Triggers: 'prepare a release', 'publish v0.5.0', 'backfill a tag', or finish, PR watch or roadmap close offering a per-change release."
 metadata:
   version: 0.42.0
 ---
@@ -13,25 +13,36 @@ Run it from the code checkout as `<sw> release [--dir <repo>] <sub>`; it prints 
 
 Acts only with `release.enabled: true` in `openspec/specwright.yaml`; otherwise do nothing and mention no release.
 
+Read `release.mode`: omitted means `per-change`; `batch` separates preparation and publication from changes. An unknown mode stops the release. In batch mode ignore `release.auto`. Never prepare or publish merely because a change or milestone finished.
+
 ```yaml
 release:
   enabled: false                      # opt in
+  mode: per-change                     # batch = prepare a release explicitly
   version_files:                      # path or glob -> regex; the first is the primary
     VERSION: '^(\d+\.\d+\.\d+)$'
   tag: "v{version}"
   github_release: true                # also create the GitHub release from the tag's message
-  auto: false                         # true = callers publish without asking
+  auto: false                         # per-change: true = publish without asking when offered
 ```
 
-`release.enabled` with `pr.merge_method: rebase` is refused: a rebase rewrites the release commit.
+Per-change bump and publish refuse `pr.merge_method: rebase`.
 
 `release.version_files` patterns are JavaScript regular expressions, read in Unicode and multiline mode (ADR 0037): `^` and `$` match at each line, also before a CRLF. Python-only syntax (`(?P<name>`, `\A`, `\Z`, `(?i)`) is refused with `bad_version_files`, naming the entry, before anything is read or written. Each pattern has exactly one capture group, the version.
 
 ## bump
 
-A tracked task in the change's last task group, committed by the orchestrator through `specwright-commit`: `<sw> release bump --to <version>` rewrites every version file and commits nothing. Verify with `<sw> release check`, which reports the target version when all files agree.
+Per-change mode only. A tracked task in the change's last task group, committed by the orchestrator through `specwright-commit`: `<sw> release bump --to <version>` rewrites every version file and commits nothing. Verify with `<sw> release check`, which reports the target version when all files agree. Batch changes only update their proposal notes; do not run `bump`.
 
 Two changes can bump to the same version. `<sw> release check --main <ref> --branch <branch>` compares the change branch's version with `<ref>` and refuses `version_not_ahead_of_main` if a bump is not greater. On GitButler always pass `--branch`; HEAD is the workspace. A branch that did not bump, or a `<ref>` without a readable version, passes. With `release.enabled: true`, ship and watch check against freshly fetched main from the selected code remote; local finish checks against local main.
+
+## prepare
+
+Batch mode only; run when the maintainer chooses a version. Run batches one at a time.
+
+1. Start in a clean checkout at current main. Resolve the OpenSpec root as `specwright-branch` does. For repo-local planning outside `openspec/`, pass `--prefix <repo-relative OpenSpec path>`. For separate planning pass `--store <store toplevel>`, and `--store-prefix <path>` if its OpenSpec directory is not `openspec/`. If needed, pass the selected store main as `--store-main <ref>`, not a change branch.
+2. Run `<sw> release prepare --to <version>` with those options. Pass the bound `--login <login>` in fenced mode when supplied; omit it in ambient mode. It commits the version files and `release-notes/v<version>.md` together on `release/v<version>`. It does not push, tag or publish. Report the branch, commit, notes path and `warnings`. If it stops after creating a branch, show that branch and the failure; do not reset or delete it.
+3. Inspect the collected notes. The range starts after the main commit recorded by the previous batch, or after the previous release tag if it has no batch notes. It ends at the captured main. Untagged older versions need no backfill.
 
 ## Release notes
 

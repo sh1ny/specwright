@@ -4,7 +4,7 @@ import '../pr/identity.dart' show matchesPull;
 import '../vcs/document.dart' show decodeJson;
 import 'git.dart';
 import 'history.dart';
-import 'notes.dart' show changeName;
+import 'notes.dart' show archiveMarkerMatches, changeName;
 import 'settings.dart';
 import 'stop.dart';
 import 'versions.dart' show catBlobs;
@@ -158,9 +158,9 @@ Future<ChangeSet> localChanges(
   ReleaseGit git,
   String? prev,
   String rel,
-  List<RangeCommit> range,
-) async {
-  const prefix = 'openspec';
+  List<RangeCommit> range, {
+  String prefix = 'openspec',
+}) async {
   final fresh = (await archiveDirs(git, rel, prefix))
     ..removeAll(prev != null ? await archiveDirs(git, prev, prefix) : {});
   final adders = await archiveAdders(git, prev, rel, prefix);
@@ -279,6 +279,7 @@ Future<ChangeSet> storeChanges(
   String? prev,
   required String rel,
   required List<RangeCommit> range,
+  bool batch = false,
 }) async {
   final probe = ReleaseGit(store);
   final topText = await probe.run(['rev-parse', '--show-toplevel']);
@@ -291,10 +292,12 @@ Future<ChangeSet> storeChanges(
   final top = p.normalize(trimmed(topText.stdout));
   final sg = ReleaseGit(top);
   final prefix = storePrefix ?? 'openspec';
+  final names = [
+    settings.storeMainBranch ?? 'main',
+    if (settings.storeMainBranch == null) 'master',
+  ];
   var ref = storeMain;
   if (ref == null || ref.isEmpty) {
-    final configured = settings.storeMainBranch;
-    final names = [configured ?? 'main', if (configured == null) 'master'];
     for (final n in names) {
       final tracking = 'refs/remotes/${settings.storeRemote.name}/$n';
       if (await sg.refExists(tracking)) {
@@ -313,15 +316,40 @@ Future<ChangeSet> storeChanges(
       "the store's main ref '${ref == null || ref.isEmpty ? 'main' : ref}' does not exist in $top",
     );
   }
-  final dirs = (await archiveDirs(sg, ref, prefix)).toList()..sort();
-  final marks = await catBlobs(top, [
+  var commit = ref;
+  if (batch) {
+    String? fullRef;
+    for (final name in names) {
+      final tracking = '${settings.storeRemote.name}/$name';
+      if (ref == name || ref == 'refs/heads/$name')
+        fullRef = 'refs/heads/$name';
+      if (ref == tracking || ref == 'refs/remotes/$tracking')
+        fullRef = 'refs/remotes/$tracking';
+    }
+    if (fullRef == null) {
+      throw ReleaseStop(
+        'no_store_main',
+        '$ref is not the selected store main branch',
+      );
+    }
+    commit = await sg.text(['rev-parse', '--verify', '$fullRef^{commit}']);
+    if (commit.isEmpty)
+      throw ReleaseStop('no_store_main', 'cannot resolve $fullRef in $top');
+  }
+  final dirs = (await archiveDirs(sg, commit, prefix)).toList()..sort();
+  final markerSpecs = [
     for (final d in dirs)
-      '$ref:$prefix/changes/archive/$d/specwright-change.yaml',
-  ]);
+      '$commit:$prefix/changes/archive/$d/specwright-change.yaml',
+  ];
+  final planningOnly = batch
+      ? await archiveMarkerMatches(sg, markerSpecs, _planningOnly)
+      : (await catBlobs(
+          top,
+          markerSpecs,
+        )).map((b) => b != null && _planningOnly.hasMatch(lossy(b))).toList();
   final candidates = <String, String>{
     for (var i = 0; i < dirs.length; i++)
-      if (!(marks[i] != null && _planningOnly.hasMatch(lossy(marks[i]!))))
-        changeName(dirs[i]): dirs[i],
+      if (!planningOnly[i]) changeName(dirs[i]): dirs[i],
   };
   final mode = settings.finish == 'local' ? 'local' : 'pr';
   final found = <(int, String, int?)>[];
@@ -391,12 +419,13 @@ Future<ChangeSet> storeChanges(
   );
   return ChangeSet(
     [for (final f in found) (dir: f.$2, pr: f.$3)],
-    ref,
+    commit,
     prefix,
     sg,
     {
       'dir': top,
       'main': ref,
+      if (batch) 'commit': commit,
       'prefix': prefix,
       'mode': mode,
       'candidates': candidates.length,
