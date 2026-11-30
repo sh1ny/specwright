@@ -146,6 +146,16 @@ class TestPublishBatch(BatchRepo, legacy.GhFlow):
                 self.assertEqual(out[1]['error'], 'invalid_batch_notes')
         self.assertEqual(fx.git(self.work, 'tag', '-l'), '')
 
+    def test_bom_before_notes_header_is_rejected(self):
+        base = self.project(github=False)
+        fx.set_version(self.work, self.VERSION)
+        fx.commit(self.work, 'chore(release): v0.5.0', {
+            self.NOTES_PATH: f'\ufeff<!-- specwright-batch-main: {base} -->\n\n{self.BODY}',
+        })
+        self.assertStops(self.publish(), self.NOTES_PATH)
+        self.assertEqual(fx.git(self.work, 'tag', '-l'), '')
+        self.assertEqual(fx.git(self.tmp / 'origin.git', 'tag', '-l'), '')
+
     def test_annotation_conflict(self):
         self.candidate(github=False)
         oid = self.seed_tag('Unreviewed annotation.\n')

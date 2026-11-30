@@ -84,6 +84,9 @@ Future<BatchNotes?> readBatchNotes(
   if (read.exitCode != 0 || read.stdout.length != bytes) {
     bad('cannot read the notes blob');
   }
+  if (read.stdout.first != 0x3c) {
+    bad('expected the preparation comment at the start of the file');
+  }
   final String text;
   try {
     text = utf8.decode(read.stdout);

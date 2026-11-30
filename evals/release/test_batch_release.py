@@ -345,13 +345,26 @@ class TestRange(BatchRepo):
 
     def test_local_tag_failure(self):
         self.batch_repo()
-        env = git_filter(self.tmp, "args == ['tag', '-l']", """
+        env = git_filter(self.tmp, "args[:2] == ['tag', '-l']", """
     print('cannot read tag inventory', file=sys.stderr)
     sys.exit(1)""")
         code, doc, raw = self.prepare(env=env)
         self.assertEqual(code, 3, raw)
         self.assertIn('cannot read tag inventory', doc['message'])
         self.no_branch()
+
+    def test_local_tag_columns_cannot_hide_release_boundary(self):
+        self.batch_repo()
+        self.tag('v0.4.2')
+        self.archive('already-released')
+        fx.squash_merge(self.work, 'second-release', '0.5.0', 12)
+        self.tag('v0.5.0')
+        self.archive('new-archive')
+        fx.git(self.work, 'config', 'column.tag', 'always')
+        doc = self.prepared()
+        self.assertEqual(doc['previous']['tag'], 'v0.5.0')
+        self.assertIn('- new-archive', doc['notes'])
+        self.assertNotIn('- already-released', doc['notes'])
 
     def test_shallow_history_refused(self):
         self.batch_repo(remote=True)

@@ -384,7 +384,7 @@ _previousBatch(
   if (remote) {
     published = await git.publishedTags();
   } else {
-    final r = await git.run(['tag', '-l']);
+    final r = await git.run(['tag', '-l', '--no-column']);
     if (r.exitCode != 0) {
       throw ReleaseStop(
         'git_failed',

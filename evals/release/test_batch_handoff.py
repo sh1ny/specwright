@@ -1,4 +1,8 @@
 """The explicit release handoff pushes only the prepared commit and verifies its PR."""
+import json
+import os
+import shutil
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -11,26 +15,60 @@ class TestHandoff(BatchRepo, legacy.GhFlow):
     branch = 'release/v0.6.0'
     ref = 'refs/heads/' + branch
 
-    def setup_batch(self, *, validate=None, github=True, finish='pr'):
+    def setup_batch(self, *, validate=None, github=True, finish='pr', backend='git'):
         self.batch_repo(remote=True, finish=finish)
         if github:
             self.connect()
-        if validate is not None:
+        extra = '' if validate is None else 'pr:\n  validate: ' + fx.yaml_quote(validate) + '\n'
+        if backend != 'git':
+            extra += f'vcs: {backend}\n'
+        if extra:
             settings = self.work / 'openspec/specwright.yaml'
-            fx.write(self.work, 'openspec/specwright.yaml', settings.read_text(encoding='utf-8') +
-                     'pr:\n  validate: ' + fx.yaml_quote(validate) + '\n')
+            fx.write(self.work, 'openspec/specwright.yaml', settings.read_text(encoding='utf-8') + extra)
         fx.commit(self.work, 'batch settings', allow_empty=True)
         fx.push(self.work)
         self.save()
         self.preflight_main = self.sha()
-        self.candidate = self.prepared(env=self.env())
+        self.backend_env = self.env()
+        if backend == 'jj':
+            import jjenv
+
+            self.jj = jjenv.require_jj()
+            config = self.tmp / 'jj.toml'
+            real_git = shutil.which('git')
+            origin = (self.tmp / 'origin.git').as_posix()
+            url = f'https://github.com/{legacy.CODE_SLUG}.git'
+            transport = self.tmp / 'bin' / ('jj-git.exe' if os.name == 'nt' else 'jj-git')
+            # jj passes Git global flags before `push` and uses the URL, not the remote name.
+            legacy.fakeexe.write_python_fake(transport.with_name('jj-git'), f"""
+import subprocess, sys
+args = sys.argv[1:]
+rule = {f'url.{origin}.insteadOf={url}'!r}
+sys.exit(subprocess.call([{real_git!r}, '-c', rule, *args]))
+""")
+            config.write_text(f'git.executable-path = {json.dumps(transport.as_posix())}\n', encoding='utf-8')
+            self.backend_env.update(JJ_CONFIG=str(config), JJ_USER=fx.NAME, JJ_EMAIL=fx.EMAIL)
+            self.run_backend(self.jj, 'git', 'init', '--colocate')
+        elif backend == 'gitbutler':
+            import butenv
+
+            but = butenv.require_but()
+            self.backend_env['E2E_TEST_APP_DATA_DIR'] = str(self.tmp / 'appdata')
+            self.run_backend(but, 'config', 'metrics', 'disable')
+            self.run_backend(but, 'status', '--json')
+        self.candidate = self.prepared(env=self.backend_env)
         return self.candidate
+
+    def run_backend(self, *args):
+        result = subprocess.run(args, cwd=self.work, env=self.backend_env, capture_output=True,
+                                encoding='utf-8', timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def ship(self, *, env=None):
         handoff = self.candidate['handoff']
         return self.release('ship', '--version', '0.6.0', '--commit', self.candidate['commit'],
                             '--main', self.candidate['main'], '--destination', handoff['destination'],
-                            '--binding', handoff['binding'], env=env or self.env())
+                            '--binding', handoff['binding'], env=env or self.backend_env)
 
     def remote_tip(self):
         return fx.git(self.tmp / 'origin.git', 'show-ref', '--verify', '--hash', self.ref, check=False)
@@ -51,12 +89,46 @@ class TestHandoff(BatchRepo, legacy.GhFlow):
 
     def test_release_pr_has_pinned_head(self):
         self.setup_batch()
+        self.assert_created()
+
+    def assert_created(self):
         self.state['repos'][legacy.CODE_SLUG]['head_commits'] = {self.branch: self.candidate['commit']}
         self.save()
         code, doc, raw = self.ship()
         self.assertEqual(code, 0, raw)
         self.assertEqual((doc['action'], self.remote_tip()), ('created', self.candidate['commit']))
         self.assertEqual(doc['pr']['head_sha'], self.candidate['commit'])
+        self.assert_no_other_refs()
+
+    def test_jj_handoff_creates_pr_for_exact_bookmark(self):
+        self.setup_batch(backend='jj')
+        self.assert_created()
+
+    def test_gitbutler_handoff_creates_pr_for_exact_branch(self):
+        self.setup_batch(backend='gitbutler')
+        self.assert_created()
+
+    def test_jj_move_after_observing_bookmark_does_not_push_replacement(self):
+        self.setup_batch(backend='jj')
+        self.pull()
+        legacy.fakeexe.write_python_fake(self.tmp / 'bin' / 'jj', f"""
+import os, subprocess, sys
+from pathlib import Path
+real, branch = {self.jj!r}, {self.branch!r}
+args = sys.argv[1:]
+env = dict(os.environ)
+env['PATH'] = os.pathsep.join(p for p in env['PATH'].split(os.pathsep) if p != {str(self.tmp / 'bin')!r})
+if 'git' in args and args[args.index('git') + 1:args.index('git') + 2] == ['push']:
+    subprocess.run([real, 'new', branch, '-m', 'Replacement release tip'], check=True, env=env)
+    subprocess.run([real, 'bookmark', 'set', branch, '-r', '@'], check=True, env=env)
+    Path({str(self.tmp / 'bookmark-moved')!r}).touch()
+sys.exit(subprocess.call([real, *args], env=env))
+""")
+        code, doc, raw = self.ship()
+        self.assertTrue((self.tmp / 'bookmark-moved').exists(), raw)
+        self.assertEqual(code, 0, raw)
+        self.assertEqual(doc['pr']['head_sha'], self.candidate['commit'])
+        self.assertEqual(self.remote_tip(), self.candidate['commit'])
         self.assert_no_other_refs()
 
     def test_invalid_handoff_stops_before_push(self):
