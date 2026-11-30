@@ -172,7 +172,7 @@
 
 ## 1. Record batch release policy
 
-- [ ] 1.1 Record ADR 0047 and index it (C6, C7, C10). Compare it with ADRs 0010 and 0015; verify the docs link and policy against the reviewed design.
+- [x] 1.1 Record ADR 0047 and index it (C6, C7, C10). Compare it with ADRs 0010 and 0015; verify the docs link and policy against the reviewed design.
 
 ## 2. Configure batch mode and suppress per-change releases
 
