@@ -139,15 +139,17 @@ Future<Set<String>> archiveDirs(
 ) async {
   final base = '$prefix/changes/archive/';
   final r = await git.run([
-    '-c',
-    'core.quotepath=off',
     'ls-tree',
     '-d',
     '--name-only',
+    '-z',
     commit,
+    '--',
     base,
   ]);
-  if (r.exitCode != 0) {
+  if (r.exitCode != 0 ||
+      r.streamError != null ||
+      (r.stdout.isNotEmpty && r.stdout.last != 0)) {
     throw ReleaseStop(
       'git_failed',
       'git ls-tree failed at $commit: ${trimmed(r.stderr)}',
@@ -155,8 +157,8 @@ Future<Set<String>> archiveDirs(
     );
   }
   return {
-    for (final line in trimmed(r.stdout).split('\n'))
-      if (line.startsWith(base)) line.substring(base.length),
+    for (final path in lossy(r.stdout).split('\x00'))
+      if (path.startsWith(base)) path.substring(base.length),
   };
 }
 
@@ -170,21 +172,23 @@ Future<Map<String, RangeCommit>> archiveAdders(
 ) async {
   final spec = prev != null ? '$prev..$rel' : rel;
   final r = await git.run([
-    '-c',
-    'core.quotepath=off',
     'log',
+    '--no-show-signature',
     '--first-parent',
     '-m',
     '--no-renames',
     '--name-only',
     '--diff-filter=A',
     '--reverse',
-    '--format=%x01%H%x02%s',
+    '-z',
+    '--format=%x00%H%x00%s',
     spec,
     '--',
     ':(literal)$prefix/changes/archive',
   ]);
-  if (r.exitCode != 0) {
+  if (r.exitCode != 0 ||
+      r.streamError != null ||
+      (r.stdout.isNotEmpty && r.stdout.last != 0)) {
     throw ReleaseStop(
       'git_failed',
       'git log failed: ${trimmed(r.stderr)}',
@@ -193,20 +197,32 @@ Future<Map<String, RangeCommit>> archiveAdders(
   }
   final out = <String, RangeCommit>{};
   final base = '$prefix/changes/archive/';
-  for (final chunk in lossy(r.stdout).split('\x01').skip(1)) {
-    final lines = chunk.split('\n');
-    final head = lines.first;
-    final cut = head.indexOf('\x02');
-    final commit = (
-      sha: head.substring(0, cut),
-      subject: head.substring(cut + 1),
-    );
-    for (final f in lines.skip(1)) {
-      if (f.startsWith(base) && f.substring(base.length).contains('/')) {
-        out.putIfAbsent(
-          f.substring(base.length).split('/').first,
-          () => commit,
+  final fields = lossy(r.stdout).split('\x00');
+  RangeCommit? commit;
+  var firstPath = false;
+  for (var i = 0; i < fields.length - 1; i++) {
+    final field = fields[i];
+    // Empty field marks a header. Git inserts a newline before its first path.
+    if (field.isEmpty) {
+      if (i + 2 >= fields.length || !gitOid.hasMatch(fields[i + 1])) {
+        throw ReleaseStop(
+          'git_failed',
+          'invalid archive history from git log',
+          code: 3,
         );
+      }
+      final sha = fields[++i];
+      commit = (sha: sha, subject: fields[++i]);
+      firstPath = true;
+      continue;
+    }
+    final f = firstPath && field.startsWith('\n') ? field.substring(1) : field;
+    firstPath = false;
+    final adder = commit;
+    if (adder != null && f.startsWith(base)) {
+      final end = f.indexOf('/', base.length);
+      if (end != -1) {
+        out.putIfAbsent(f.substring(base.length, end), () => adder);
       }
     }
   }

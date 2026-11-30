@@ -232,6 +232,11 @@ sys.exit(subprocess.call([real, *args], timeout=30))
         self.assertNotEqual(code, 0, raw)
         self.assertEqual(doc['error'], 'release_branch_not_ready', raw)
         self.assertEqual(self.remote_tip(), '')
+        if backend == 'jj':
+            self.run_backend(self.jj, 'new', 'main')
+            self.assertStops(self.prepare('0.7.0', env=self.backend_env), 'submodule')
+            self.assertEqual(fx.git(self.work, 'show-ref', '--verify',
+                                    'refs/heads/release/v0.7.0', check=False), '')
 
     def test_jj_snapshot_limit_cannot_hide_untracked_validator_input(self):
         validator = (f'"{sys.executable}" -c "from pathlib import Path; import sys; '

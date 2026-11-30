@@ -186,6 +186,7 @@ Future<Map<String, Object?>> prepareBatch(
   final hasPr = settings.finish != 'local' && slug != null;
   final handoffLogin = hasPr ? await git.batchHandoffLogin() : null;
   await git.requireVisibleBatchCheckout(scanUntracked: backend != 'git');
+  if (backend == 'jj') await git.requireTrackedBatchCheckout(main.commit);
   var stage = 'creating the branch';
   try {
     await vcs('branch-create', requested: branch);
@@ -201,6 +202,7 @@ Future<Map<String, Object?>> prepareBatch(
       );
     }
     await git.requireVisibleBatchCheckout(scanUntracked: backend != 'git');
+    if (backend == 'jj') await git.requireTrackedBatchCheckout(main.commit);
     await _checkNotesPath(git, path);
     stage = 'writing the version files and notes';
     writePlan(git.root, plan, version, batch: true);
@@ -247,12 +249,22 @@ Future<Map<String, Object?>> prepareBatch(
       main.commit,
       commit,
     ]);
-    final paths = utf8
-        .decode(changed.stdout)
-        .split('\x00')
-        .where((s) => s.isNotEmpty)
-        .toSet();
+    final Set<String> paths;
+    try {
+      paths = utf8
+          .decode(changed.stdout)
+          .split('\x00')
+          .where((s) => s.isNotEmpty)
+          .toSet();
+    } on FormatException {
+      throw ReleaseStop(
+        'candidate_mismatch',
+        '$branch changed a path that is not valid UTF-8',
+      );
+    }
     if (changed.exitCode != 0 ||
+        changed.streamError != null ||
+        (changed.stdout.isNotEmpty && changed.stdout.last != 0) ||
         paths.length != expected.length ||
         !paths.containsAll(expected.keys)) {
       throw ReleaseStop(

@@ -309,6 +309,19 @@ git update-ref HEAD "$new" "$old"
         self.assertTrue(fx.git(self.work, 'ls-tree', 'release/v0.6.0', 'vendor').startswith('160000 '))
         self.assertEqual(self.sha('main'), base)
 
+    def test_unreadable_committed_path_names_retained_branch(self):
+        self.batch_repo()
+        base = self.sha()
+        env = git_filter(self.tmp, "args[:2] == ['diff', '--name-only'] and '-z' in args", r"""
+    sys.stdout.buffer.write(b'vendor-\xff\0')
+    sys.exit(0)""")
+        code, doc, raw = self.prepare(env=env)
+        self.assertEqual(code, 1, raw)
+        self.assertEqual((doc['error'], doc['branch'], doc['operation']),
+                         ('candidate_mismatch', 'release/v0.6.0', 'verifying the release commit'), raw)
+        self.assertNotEqual(self.sha('refs/heads/release/v0.6.0'), base)
+        self.assertEqual(self.sha('main'), base)
+
     def test_hook_commits_notes_as_symlink_refused(self):
         self.batch_repo()
         path = 'release-notes/v0.6.0.md'
@@ -412,6 +425,20 @@ class TestRange(BatchRepo):
         self.assertEqual(offsets, sorted(offsets))
         self.assertNotIn('- tagged', notes)
         self.assertEqual(fx.git(self.work, 'tag', '-l'), 'v0.4.3')
+
+    @unittest.skipIf(os.name == 'nt', 'platform: Windows filenames cannot contain quotes')
+    def test_nested_prefix_preserves_git_quoted_paths_and_order(self):
+        self.batch_repo()
+        prefix = 'physical roots/plan"quoted/openspec'
+        for name, number in [('z-first', 41), ('a-second', 42)]:
+            fx.commit(self.work, f'Archive {name} (#{number})', {
+                path.replace('openspec/', prefix + '/', 1): body
+                for path, body in fx.archive_files(name).items()
+            })
+        notes = self.prepared('0.6.0', '--prefix', prefix)['notes']
+        self.assertLess(notes.index('- z-first'), notes.index('- a-second'), notes)
+        self.assertIn('#41', notes)
+        self.assertIn('#42', notes)
 
     def test_first_batch(self):
         self.batch_repo()

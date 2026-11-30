@@ -156,23 +156,7 @@ Future<Map<String, Object?>> shipBatch(
         }
       }
       if (state['backend'] != 'git') {
-        // A backend's clean tree does not prove submodule working-copy state.
-        final diff = await git.run([
-          '-c',
-          'core.fsmonitor=false',
-          'diff',
-          '--quiet',
-          '--ignore-submodules=none',
-          commit,
-          '--',
-        ]);
-        if (diff.exitCode != 0) {
-          throw ReleaseStop(
-            'release_branch_not_ready',
-            'cannot verify the tracked checkout and submodules at $commit',
-            code: diff.exitCode == 1 ? 1 : 3,
-          );
-        }
+        await git.requireTrackedBatchCheckout(commit);
       }
     }
 

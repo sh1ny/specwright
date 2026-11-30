@@ -552,6 +552,26 @@ class ReleaseGit {
     }
   }
 
+  /// Backend workspace state does not establish the checked-out submodule data.
+  Future<void> requireTrackedBatchCheckout(String commit) async {
+    final diff = await run([
+      '-c',
+      'core.fsmonitor=false',
+      'diff',
+      '--quiet',
+      '--ignore-submodules=none',
+      commit,
+      '--',
+    ]);
+    if (diff.exitCode != 0 || diff.streamError != null) {
+      throw ReleaseStop(
+        'release_branch_not_ready',
+        'cannot verify the tracked checkout and submodules at $commit',
+        code: diff.exitCode == 1 ? 1 : 3,
+      );
+    }
+  }
+
   /// The trimmed stdout of a local `git` call.
   Future<String> text(List<String> args) async =>
       trimmed((await run(args)).stdout);
