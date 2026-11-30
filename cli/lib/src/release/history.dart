@@ -47,6 +47,7 @@ Future<List<(String, String?)>> primaryHistory(
   );
   var r = await git.run([
     'log',
+    if (strict) '--no-show-signature',
     '--first-parent',
     '--format=%H',
     '--reverse',
@@ -68,6 +69,7 @@ Future<List<(String, String?)>> primaryHistory(
       '-c',
       'log.diffMerges=first-parent',
       'log',
+      if (strict) '--no-show-signature',
       '-z',
       '--first-parent',
       '-m',

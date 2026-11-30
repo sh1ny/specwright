@@ -16,7 +16,7 @@ class TestHandoff(BatchRepo, legacy.GhFlow):
     ref = 'refs/heads/' + branch
 
     def setup_batch(self, *, validate=None, github=True, finish='pr',
-                    backend='git', fenced=False, files=None):
+                    backend='git', fenced=False, files=None, signed=False):
         self.batch_repo(remote=True, finish=finish)
         if github:
             self.connect()
@@ -31,6 +31,13 @@ class TestHandoff(BatchRepo, legacy.GhFlow):
         if extra:
             settings = self.work / 'openspec/specwright.yaml'
             fx.write(self.work, 'openspec/specwright.yaml', settings.read_text(encoding='utf-8') + extra)
+        if signed:
+            key = self.tmp / 'signing-key'
+            self.run_backend_keygen(key)
+            for name, value in (('gpg.format', 'ssh'), ('user.signingkey', str(key)),
+                                ('commit.gpgsign', 'true'), ('log.showSignature', 'true')):
+                fx.git(self.work, 'config', name, value)
+            fx.set_version(self.work, '0.4.3')
         fx.commit(self.work, 'batch settings', files=files, allow_empty=True)
         fx.push(self.work)
         self.save()
@@ -65,6 +72,11 @@ sys.exit(subprocess.call([{real_git!r}, '-c', rule, *args]))
         self.candidate = self.prepared(env=self.backend_env)
         return self.candidate
 
+    def run_backend_keygen(self, key):
+        result = subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', str(key)],
+                                capture_output=True, encoding='utf-8', timeout=15)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def run_backend(self, *args):
         result = subprocess.run(args, cwd=self.work, env=self.backend_env, capture_output=True,
                                 encoding='utf-8', timeout=30)
@@ -97,6 +109,13 @@ sys.exit(subprocess.call([{real_git!r}, '-c', rule, *args]))
     def test_release_pr_has_pinned_head(self):
         self.setup_batch()
         fx.git(self.work, 'config', 'push.recurseSubmodules', 'only')
+        self.assert_created()
+
+    @unittest.skipUnless(shutil.which('ssh-keygen'), 'needs ssh-keygen')
+    def test_signed_candidate_can_prepare_and_ship_with_signature_display(self):
+        self.setup_batch(signed=True)
+        commit = fx.git(self.work, 'cat-file', 'commit', self.candidate['commit'])
+        self.assertIn('gpgsig -----BEGIN SSH SIGNATURE-----', commit)
         self.assert_created()
 
     def assert_created(self):

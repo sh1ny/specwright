@@ -100,7 +100,14 @@ Future<Map<String, Object?>> shipBatch(
     if (notes == null ||
         await git.text(['rev-list', '--parents', '-1', commit]) !=
             '$commit ${notes.main}' ||
-        await git.text(['show', '-s', '--format=%s', commit]) != title) {
+        await git.text([
+              'show',
+              '-s',
+              '--no-show-signature',
+              '--format=%s',
+              commit,
+            ]) !=
+            title) {
       throw ReleaseStop(
         'candidate_mismatch',
         '$commit is not the prepared $branch commit',

@@ -222,7 +222,14 @@ Future<Map<String, Object?>> prepareBatch(
         commit != result['commit'] ||
         await git.text(['rev-list', '--parents', '-1', commit]) !=
             '$commit ${main.commit}' ||
-        await git.text(['show', '-s', '--format=%s', commit]) != subject) {
+        await git.text([
+              'show',
+              '-s',
+              '--no-show-signature',
+              '--format=%s',
+              commit,
+            ]) !=
+            subject) {
       throw ReleaseStop(
         'candidate_mismatch',
         '$branch did not record the expected commit on ${main.commit}',
