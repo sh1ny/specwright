@@ -7,7 +7,7 @@
 ## What Changes
 
 - Count a dangling symlink as an installed item when planning its replacement.
-- Move the symlink aside during swap so rollback can restore its original link text. Do not create the missing destination.
+- Move the symlink aside during swap so rollback can restore its original link text. Moving or restoring the link does not write to its destination.
 - Leave orphan removal and ordinary installs unchanged.
 
 ## Capabilities
@@ -47,4 +47,5 @@ Updates preserve a dangling symlink so rollback can restore it.
 
 ### Fixed
 
-- Rollback restores a dangling symlink that an update replaced, without creating the missing destination. (#180)
+- `sw update plan` reports a dangling symlink it will replace as installed. (#180)
+- Rollback restores the original text of a dangling symlink that an update replaced, without writing to the link's destination. (#180)
