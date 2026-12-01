@@ -41,8 +41,8 @@ review:
   # specwright-reviewer agent instead.
   cross_model: true
   # Reviewer CLIs tried in order; the current harness is skipped, and the
-  # first one installed (OMP: whose model resolves) runs the review.
-  # Antigravity is a host. Do not add agy to this list.
+  # first one installed (OMP/agy: whose probe passes) runs the review.
+  # Antigravity (agy) is an accepted opt-in route; add it to order to use it.
   order: [codex, claude, omp]
   # Optional criteria for FULL designs only. Create and commit your own UTF-8
   # rules file, then list its path relative to the code repository root.
@@ -54,7 +54,8 @@ review:
   # models:
   #   claude: opus
   #   omp: "@slow"
-  # Thinking level per route: codex reasoning effort, claude --effort, omp
+  #   agy: gemini-4-neon-medium
+  # Thinking level per route: codex reasoning effort, claude/agy --effort, omp
   # --thinking (only with a provider/id model).
   # thinking:
   #   codex: high
@@ -74,9 +75,15 @@ review:
   #   omp:
   #     tools: [read, grep, glob]
   #     args: []
+  #   agy:
+  #     args: []
   # OMP >=18.19.0 only: memory, auto-learning, find and fetch stay disabled.
   # One fixed trusted local-target policy is loaded; user extensions cannot
   # replace it. This is not an OS sandbox or a block on provider transport.
+  # agy >=1.5.21 only (opt-in): enforces permissions.deny for writes, commands,
+  # URL/browser actions and MCP tools via --settings, and fails closed on
+  # unblocked non-read-only tool steps in stdout. User/trusted-workspace hooks,
+  # global rules, GEMINI.md/AGENTS.md and plugins still load (ADR 0048).
   # A review still running after this is stopped and counts as failed (s/m/h).
   timeout: 20m
   # Pre-ship input bound, code and store diff together. Over it, no review

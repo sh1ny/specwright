@@ -75,5 +75,5 @@
 
 ## 4. ADR 0048, architecture, skill, templates, README, and suite map
 
-- [ ] 4.1 Write `docs/adr/0048-agy-reviewer-route-and-isolation-limits.md` (C2, amending ADR 0007 and ADR 0035) and update `openspec/architecture.md` (Components diagram, Reviewer routes boundary, ADR 0007/0035 rows, and ADR 0048 index row).
-- [ ] 4.2 Update `skills/specwright-review/SKILL.md`, `templates/openspec/specwright.yaml`, `README.md`, `evals/review-routes/test_skill_text.py`, and `evals/suites.json` (for `cli/test/review/agy_route_test.dart` and `docs/adr/0048-agy-reviewer-route-and-isolation-limits.md`). Run `python -m unittest evals/review-routes/test_skill_text.py` and `python -m unittest evals/runner/test_suite_map.py`, and run `ce-noslop` on human-facing docs.
+- [x] 4.1 Write `docs/adr/0048-agy-reviewer-route-and-isolation-limits.md` (C2, amending ADR 0007 and ADR 0035) and update `openspec/architecture.md` (Components diagram, Reviewer routes boundary, ADR 0007/0035 rows, and ADR 0048 index row).
+- [x] 4.2 Update `skills/specwright-review/SKILL.md`, `templates/openspec/specwright.yaml`, `README.md`, `evals/review-routes/test_skill_text.py`, and `evals/suites.json` (for `cli/test/review/agy_route_test.dart` and `docs/adr/0048-agy-reviewer-route-and-isolation-limits.md`). Run `python -m unittest evals/review-routes/test_skill_text.py` and `python -m unittest evals/runner/test_suite_map.py`, and run `ce-noslop` on human-facing docs.
