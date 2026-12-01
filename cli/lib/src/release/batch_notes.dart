@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'git.dart';
 import 'stop.dart';
@@ -79,17 +80,66 @@ Future<BatchNotes?> readBatchNotes(
   final size = await git.run(['cat-file', '-s', entry.object]);
   final bytes = int.tryParse(trimmed(size.stdout));
   if (size.exitCode != 0 || bytes == null) bad('cannot read the notes blob');
-  if (bytes == 0 || bytes > _maxBatchNotes) bad('expected 1 byte to 1 MiB');
+  _checkNotesSize(bytes, bad);
   final read = await git.run(['cat-file', 'blob', entry.object]);
   if (read.exitCode != 0 || read.stdout.length != bytes) {
     bad('cannot read the notes blob');
   }
-  if (read.stdout.first != 0x3c) {
+  return _parseBatchNotes(read.stdout, bad);
+}
+
+/// Read a caller-owned draft once, without following a symlink or draining
+/// more than the size limit. Only draft intake accepts CRLF line endings.
+Future<BatchNotes> readBatchDraft(String path) async {
+  Never bad(String why) =>
+      throw ReleaseStop('invalid_batch_notes', 'invalid draft $path: $why');
+  try {
+    if (await FileSystemEntity.type(path, followLinks: false) !=
+        FileSystemEntityType.file) {
+      bad('expected a readable regular file');
+    }
+    final file = await File(path).open();
+    final List<int> input;
+    try {
+      final size = await file.length();
+      _checkNotesSize(size, bad);
+      input = await file.read(size + 1);
+      if (input.length != size) bad('file size changed while reading');
+    } finally {
+      await file.close();
+    }
+    return _parseBatchNotes(input, bad, normalizeCrLf: true);
+  } on FileSystemException catch (error) {
+    bad(error.osError?.message ?? error.message);
+  }
+}
+
+/// Do not offer a generated draft that the import path cannot accept.
+void validateBatchPreview(List<int> input, String tag) {
+  Never bad(String why) => throw ReleaseStop(
+    'invalid_batch_notes',
+    'invalid generated draft for $tag: $why',
+  );
+  _checkNotesSize(input.length, bad);
+  _parseBatchNotes(input, bad);
+}
+
+void _checkNotesSize(int size, Never Function(String) bad) {
+  if (size < 1 || size > _maxBatchNotes) bad('expected 1 byte to 1 MiB');
+}
+
+BatchNotes _parseBatchNotes(
+  List<int> input,
+  Never Function(String) bad, {
+  bool normalizeCrLf = false,
+}) {
+  if (input.first != 0x3c) {
     bad('expected the preparation comment at the start of the file');
   }
   final String text;
   try {
-    text = utf8.decode(read.stdout);
+    final decoded = utf8.decode(input);
+    text = normalizeCrLf ? decoded.replaceAll('\r\n', '\n') : decoded;
   } on FormatException {
     bad('not UTF-8');
   }

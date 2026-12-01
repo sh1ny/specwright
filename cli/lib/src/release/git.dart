@@ -574,6 +574,7 @@ class ReleaseGit {
       }
     }
     final diff = await run([
+      '--no-optional-locks',
       '-c',
       'core.fsmonitor=false',
       'diff',

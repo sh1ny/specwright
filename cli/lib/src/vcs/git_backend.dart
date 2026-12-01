@@ -310,7 +310,11 @@ Future<Map<String, Object?>> gitState(VcsSession s) async {
     parsed = (paths: <String>[], entries: <Map<String, Object?>>[]);
   } else {
     final status = await git(s.scripts, s.repo, [
-      if (s.ctx.strictCheckout) ...['-c', 'core.fsmonitor=false'],
+      if (s.ctx.strictCheckout) ...[
+        '--no-optional-locks',
+        '-c',
+        'core.fsmonitor=false',
+      ],
       'status',
       '--porcelain',
       '-z',

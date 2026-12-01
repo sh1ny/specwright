@@ -108,6 +108,27 @@ class TestPublishBatch(BatchRepo, legacy.GhFlow):
         self.assertEqual(self.sha('v0.5.0^{commit}'), merge)
         self.assertEqual(self.tag_body(self.sha('v0.5.0')), self.BODY.encode('utf-8'))
 
+    def test_publish_uses_exact_edited_draft_body(self):
+        main = self.project()
+        draft = self.tmp / 'draft.md'
+        edited = 'Café release.\n\nFixed:\n- Include a fix without an archive.\n'
+        draft.write_bytes(f'<!-- specwright-batch-main: {main} -->\n\n{edited}'.encode())
+        prepared = self.prepared(self.VERSION, '--notes-file', str(draft), env=self.env())
+        fx.git(self.work, 'switch', 'main')
+        fx.git(self.work, 'merge', '--ff-only', prepared['branch'])
+        # A later edit must not change the body bound to the first version commit.
+        fx.commit(self.work, 'Later change', {self.NOTES_PATH:
+                  f'<!-- specwright-batch-main: {main} -->\n\nDifferent notes.\n'})
+        fx.push(self.work)
+        code, status, raw = self.release('status', '--version', self.VERSION, env=self.env())
+        self.assertEqual(code, 0, raw)
+        self.assertEqual((status['release_commit'], status['notes']), (prepared['commit'], edited))
+        published = self.published()
+        self.assertEqual((published['release_commit'], published['github_release']),
+                         (prepared['commit'], 'created'))
+        self.assertEqual(self.tag_body(self.sha(self.TAG)), edited.encode())
+        self.assertEqual(self.release_body(), edited)
+
     def test_first_valid_version_commit_excludes_duplicate_captures(self):
         base = self.project(github=False)
         fx.commit(self.work, 'Accidentally duplicate a version', {'VERSION': '0.5.0\n0.5.0\n'})
