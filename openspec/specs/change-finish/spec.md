@@ -321,21 +321,6 @@ Applying the printed plan SHALL leave every change of the archive back in `chang
 - **WHEN** the rerun archive leaves `specs/a/spec.md` so that the saved amendment overlaps the re-synced lines
 - **THEN** the after-rerun script exits non-zero at that file, `specs/a/spec.md` holds conflict markers, and both saved copies are still in the backup directory
 
-### Requirement: finish.sh runs no network command
-`finish.sh` and `sw finish undo-archive-plan` SHALL run only local `git` reads and SHALL NOT run a `git` network command (`fetch`, `pull`, `push`, `ls-remote`) or `gh`. Every network step of finish SHALL be one the agent runs through `as.sh`, under that script's bounds.
-
-#### Scenario: Plan with an unreachable origin
-- **WHEN** `finish.sh undo-archive-plan` runs for a committed bulk archive in a repo whose `origin` URL points nowhere, with a `gh` on `PATH` that never answers
-- **THEN** it exits 0 within 30 seconds with its usual plan, and the fake `gh` logged no call
-
-#### Scenario: A network command added to finish.sh
-- **WHEN** `finish.sh` holds a call to `git fetch`, `git pull`, `git push`, `git ls-remote` or `gh`
-- **THEN** the eval that scans the script fails, naming the line
-
-#### Scenario: A network command added to the sw finish source
-- **WHEN** a non-comment line of a Dart file under `cli/lib/src/finish/` names `fetch`, `pull`, `push`, `ls-remote` or `gh` as a command word
-- **THEN** the eval that scans those files fails, naming the file and the line
-
 ### Requirement: A spec deleted after a bulk archive stays deleted after the rerun
 When a later commit on the branch deleted a main spec that a bulk archive had synced, and a member the after-rerun script archives again has a delta for that spec, the after-rerun script SHALL delete that spec again after the rerun archives, and the plan's warning SHALL say that it does. The script SHALL first check that the spec does not exist, and stop before any archive if it does. A spec in no rerun member's delta SHALL keep the warning that the undo leaves it deleted.
 
@@ -1195,3 +1180,14 @@ In every undo, on any main-spec path the steps or after-rerun steps may write or
 #### Scenario: An unassigned member edit on a GitButler undo
 - **WHEN** an uncommitted GitButler undo moves an archived member whose `design.md` has an edit assigned to no other branch
 - **THEN** the undo runs and the edit is carried with the member
+
+### Requirement: The undo planner runs no network command
+`sw finish undo-archive-plan` SHALL use only local repository reads, resolve no GitHub login, and SHALL NOT run `git fetch`, `git pull`, `git push`, `git ls-remote` or `gh`. Network steps of the finish workflow are separate from the planner. When the GitHub identity fence is enabled, those steps SHALL use `sw as` directly or through `sw vcs`, with each command's existing bounds.
+
+#### Scenario: Plan with an unreachable origin
+- **WHEN** `sw finish undo-archive-plan` runs for a committed archive in a repo whose `origin` URL is unreachable, with a `gh` on `PATH` that never answers
+- **THEN** it exits 0 and prints its plan without calling `gh` or attempting to reach `origin`
+
+#### Scenario: A network command added to the sw finish source
+- **WHEN** a non-comment line of a Dart file under `cli/lib/src/finish/` names `fetch`, `pull`, `push`, `ls-remote` or `gh` as a command word
+- **THEN** the eval that scans those files fails, naming the file and the line

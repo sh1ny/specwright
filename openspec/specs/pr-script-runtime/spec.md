@@ -192,21 +192,6 @@ When a bounded network command is stopped, or exits while a process it started s
 - **WHEN** a repo-scoped snapshot or reply omits `--repo` and the selected remote is missing or does not identify one GitHub repository
 - **THEN** it reports the unusable remote before querying or mutating a PR and does not fall back to `gh`'s default repository
 
-### Requirement: sw pr snapshot and sw pr reply keep the scripts' contracts
-`sw pr snapshot` and `sw pr reply`, run through the scripts' shims, SHALL take the scripts' arguments and print the same stdout bytes, stderr messages and exit statuses for the same GitHub answers: the snapshot line, `--full`, `--wait` wake documents, markers, revision checks, reactions and resolutions included. `sw pr snapshot` has two exceptions: its `reviewer_config` digest is that of the format 2 config, and an evaluator line it relays keeps its `reviewers.py:` prefix, its wording free.
-
-#### Scenario: Unchanged black-box evals pass on sw
-- **WHEN** `evals/pr-pair/test_pr_snapshot.py`, `test_pr_reply.py` and every other eval that runs the two scripts run in CI on Linux, Windows and macOS against the `sw` built from the tree
-- **THEN** every test passes with its assertions unchanged from before this change, apart from the format 2 digest and the wording of relayed `reviewers.py:` lines; every other byte of stdout, stderr and the exit status is compared as before
-
-#### Scenario: Stale revision posts nothing
-- **WHEN** `pr-reply.sh 12 thread <t> <r> body.md --rev 900@2026-11-01T10:00:00Z` runs and the thread's revision is now `901@2026-11-02T09:00:00Z`
-- **THEN** the exit status is 5, stderr says `judged 900@2026-11-01T10:00:00Z, now 901@2026-11-02T09:00:00Z`, and nothing was posted, resolved or reacted to
-
-#### Scenario: Removed reviewer flag
-- **WHEN** `pr-snapshot.sh 12 --reviewer bot:review:600` runs
-- **THEN** it exits 2 naming `--reviewer-config`, before any `gh` call
-
 ### Requirement: Watch claims and head records stay shared across implementations
 `sw pr snapshot` SHALL read and write watch claims under `<state>/watch/v2/<owner>/<name>/<pr>/` (lower case) and head records under `<state>/heads/`, where `<state>` is `SPECWRIGHT_STATE_DIR`, else `$HOME/.cache/specwright`, with the file names and contents `pr-snapshot.sh` used before this change, so `sw pr` and a watcher of either implementation see each other's claims and records.
 
@@ -693,17 +678,6 @@ On Windows, when a `sw pr reply` or `sw pr snapshot` `gh` call is refused by a l
 - **WHEN** on Windows `gh` resolves to a `.cmd` shim and the call's batch payload is over 8,191 units
 - **THEN** the command reports `unsafe batch argument` as before this change
 
-### Requirement: Fixed snapshot defects are exceptions to the scripts' contract
-The three requirements below fix defects `sw pr snapshot` kept from `pr-snapshot.sh`. Where they differ from "sw pr snapshot and sw pr reply keep the scripts' contracts" or from "PR snapshots and replies run in the project's sw", they SHALL take precedence for `sw pr snapshot` only. Every other output, except the new helper refusal above, still follows both requirements and the frozen oracle records.
-
-#### Scenario: A fixed case differs from its record
-- **WHEN** the parity eval runs a case whose output one of these fixes changes
-- **THEN** that case is listed as a difference and its new outcome is asserted by its own test, while the frozen record is left unchanged
-
-#### Scenario: An unaffected case still matches its record
-- **WHEN** the parity eval runs any other snapshot case
-- **THEN** its exit status, stdout and stderr match the frozen record as before
-
 ### Requirement: sw pr snapshot reads --timeout as decimal seconds
 `sw pr snapshot --timeout` SHALL take a whole number of seconds written in ASCII decimal digits, from 0 to 9223372036854775807, so every digit string accepted now still is; leading zeros SHALL be read as decimal. The value SHALL be checked when the options are read. Any other value SHALL be a usage error: exit 2, a stderr line naming `--timeout` and the value, and no `gh` call.
 
@@ -794,3 +768,33 @@ Before reacting to, replying to or resolving an item addressed by ID, `sw pr rep
 #### Scenario: An ID belongs to a different PR
 - **WHEN** a supplied item ID exists on the configured host but belongs to another PR
 - **THEN** the command reports the mismatch and posts no reply or reaction and resolves nothing
+
+### Requirement: sw pr snapshot and sw pr reply have native output contracts
+Call `sw pr snapshot` and `sw pr reply` directly. Snapshot SHALL report PR state as JSON, item details with `--full`, and wake documents with `--wait`. Its `reviewer_config` SHALL be the SHA-256 digest of the format 2 config bytes. Relayed evaluator diagnostics SHALL keep the `reviewers.py:` prefix; their wording may change. Reply SHALL report actions on stdout and preserve handled markers, revision checks, reactions, resolutions and failure exit statuses.
+
+#### Scenario: Snapshot outcomes are covered on the native binary
+- **WHEN** the native fixtures exercise a regular snapshot, `--full`, or a `--wait` wake on Linux, Windows or macOS
+- **THEN** each exits 0: a regular snapshot gives the PR number and head OID, `--full` gives the item's kind and full body, and `--wait` gives the wake reason and snapshot; a regular snapshot with a reviewer config identifies it by the SHA-256 of its format 2 bytes
+
+#### Scenario: Stale revision posts nothing
+- **WHEN** `sw pr reply 12 thread <t> <r> body.md --resolve --react +1 --rev 900@2026-11-01T10:00:00Z` runs and the thread's revision is now `901@2026-11-02T09:00:00Z`
+- **THEN** the exit status is 5, stderr says `judged 900@2026-11-01T10:00:00Z, now 901@2026-11-02T09:00:00Z`, and nothing was posted, resolved or reacted to
+
+#### Scenario: Removed reviewer flag
+- **WHEN** `sw pr snapshot 12 --reviewer bot:review:600` runs
+- **THEN** it exits 2 naming `--reviewer-config`, before any `gh` call
+
+#### Scenario: Reviewer config cannot be parsed
+- **WHEN** `sw pr snapshot 12 --reviewer-config cfg.json` runs with malformed JSON in `cfg.json`
+- **THEN** it exits 2 before any `gh` call, with no snapshot and a stderr line prefixed `reviewers.py:`
+
+### Requirement: Fixed snapshot outcomes take precedence
+The requirements for decimal `--timeout`, material-file write failures, and merged log ordering SHALL override the general native snapshot output and project-selection contracts where they differ. Unaffected outcomes SHALL still follow the general contracts. The frozen oracle records are evidence for covered workflow outcomes, not a byte-for-byte output contract.
+
+#### Scenario: A fixed input has no frozen case
+- **WHEN** the parity eval tests an invalid `--timeout` value not used by the frozen fixtures
+- **THEN** it checks the native command directly for exit 2, empty stdout, a diagnostic naming `--timeout` and the value, and no `gh` call; it leaves the frozen records unchanged
+
+#### Scenario: An unaffected case still matches its record
+- **WHEN** the parity eval runs any other snapshot case
+- **THEN** it compares the exit status, parsed JSON where present, and applicable diagnostics against the frozen record, accounting for the format 2 digest and the diagnostic-prefix contract
