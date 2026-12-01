@@ -41,8 +41,8 @@ DECISION_MAKING: important
 
 ## Release Notes
 
-Parallel source builds of `sw` no longer rewrite matching review references or expose partially written references when those files change.
+Parallel source builds of `sw` no longer write matching review references or expose partially written references when those files change.
 
 ### Fixed
 
-- Prevent parallel source builds of `sw` from reading partially written review references, and leave the generated file alone if only line endings differ (#238).
+- Publish complete review references during parallel source builds of `sw`. Leave matching files alone even when checkout line endings differ, and retry temporary Windows sharing conflicts (#238).
