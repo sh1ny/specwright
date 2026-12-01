@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:specwright_cli/src/review/routes.dart';
+import 'package:specwright_cli/src/review/run.dart';
 import 'package:specwright_cli/src/review/stop.dart';
 import 'package:test/test.dart';
 
@@ -224,6 +225,200 @@ void main() {
       expect(built.argv, isNot(contains('--json-schema')));
       expect(built.argv, isNot(contains('--model')));
       expect(built.argv, isNot(contains('--effort')));
+    });
+  });
+
+  group('agy config, probe parsing, and stream tool gate', () {
+    test('unset review.order keeps [codex, claude, omp] while explicit agy is accepted', () {
+      final defaultCfg = ReviewConfig(const {});
+      expect(defaultCfg.order, equals(['codex', 'claude', 'omp']));
+
+      final agyCfg = ReviewConfig(const {
+        'order': ['agy', 'claude'],
+      });
+      expect(agyCfg.order, equals(['agy', 'claude']));
+    });
+
+    test('parseAgyModelsOutput extracts model slugs and handles empty stdout', () {
+      expect(parseAgyModelsOutput(''), isEmpty);
+      expect(parseAgyModelsOutput('   \n\n'), isEmpty);
+      expect(
+        parseAgyModelsOutput(
+          'gemini-4-neon-medium\tGemini 4 Neon (Medium)\n'
+          'claude-opus-5-5-medium\tClaude Opus 5.5 (Medium)\n',
+        ),
+        equals({'gemini-4-neon-medium', 'claude-opus-5-5-medium'}),
+      );
+    });
+
+    test('agyNonGeminiWarning warns only for configured non-Gemini models', () {
+      expect(agyNonGeminiWarning(null), isNull);
+      expect(agyNonGeminiWarning(''), isNull);
+      expect(agyNonGeminiWarning('gemini-4-neon-medium'), isNull);
+      expect(agyNonGeminiWarning('Gemini-4-Neon'), isNull);
+      expect(
+        agyNonGeminiWarning('claude-opus-5-5-medium'),
+        allOf(contains('claude-opus-5-5-medium'), contains('cross-model')),
+      );
+    });
+
+    test('AgyStreamScanner allows read-only tools and counts deny-rule TOOL_ERRORs', () {
+      final scanner = AgyStreamScanner();
+      final lines = [
+        jsonEncode({
+          'event': 'init',
+          'init': {'model': 'gemini-4-neon-medium'},
+        }),
+        for (final tool in [
+          'read_file',
+          'view_file',
+          'grep_search',
+          'find_by_name',
+          'list_dir',
+          'list_permissions',
+          'finish',
+        ])
+          jsonEncode({
+            'event': 'step_update',
+            'step_update': {
+              'step_index': 1,
+              'state': 'DONE',
+              'step_type': 'tool',
+              'tool_name': tool,
+            },
+          }),
+        jsonEncode({
+          'event': 'step_update',
+          'step_update': {
+            'step_index': 5,
+            'state': 'ACTIVE',
+            'step_type': 'tool',
+            'tool_name': 'run_command',
+          },
+        }),
+        jsonEncode({
+          'event': 'step_update',
+          'step_update': {
+            'step_index': 5,
+            'state': 'ERROR',
+            'step_type': 'tool',
+            'tool_name': 'run_command',
+            'tool_info': {
+              'name': 'run_command',
+              'error': {
+                'type': 'TOOL_ERROR',
+                'message':
+                    'permission check failed for command "echo hi": Permission denied for command(echo hi). Matches user-configured deny rule.',
+              },
+            },
+          },
+        }),
+        jsonEncode({
+          'event': 'result',
+          'result': {'status': 'SUCCESS', 'response': 'VERDICT: APPROVE\nCHANGES_APPLIED: n/a\n'},
+        }),
+      ];
+      scanner.add(utf8.encode('${lines.join('\n')}\n'));
+      scanner.finish();
+      expect(scanner.model, 'gemini-4-neon-medium');
+      expect(scanner.deniedAttempts, 1);
+      expect(scanner.result?['status'], 'SUCCESS');
+    });
+
+    test('AgyStreamScanner throws immediately on unblocked non-read-only tool step', () {
+      final scanner = AgyStreamScanner();
+      scanner.add(
+        utf8.encode(
+          '${jsonEncode({
+            'event': 'step_update',
+            'step_update': {
+              'step_index': 4,
+              'state': 'ACTIVE',
+              'step_type': 'tool',
+              'tool_name': 'search_web',
+            },
+          })}\n',
+        ),
+      );
+      expect(
+        () => scanner.add(
+          utf8.encode(
+            '${jsonEncode({
+              'event': 'step_update',
+              'step_update': {
+                'step_index': 4,
+                'state': 'DONE',
+                'step_type': 'tool',
+                'tool_name': 'search_web',
+              },
+            })}\n',
+          ),
+        ),
+        throwsA(
+          isA<AgyToolGateError>().having((e) => e.tool, 'tool', 'search_web'),
+        ),
+      );
+    });
+
+    test('AgyStreamScanner rejects non-deny ERROR, unrecognised step_type, and non-terminal tool at EOF', () {
+      final nonDeny = AgyStreamScanner();
+      expect(
+        () => nonDeny.add(
+          utf8.encode(
+            '${jsonEncode({
+              'event': 'step_update',
+              'step_update': {
+                'step_index': 2,
+                'state': 'ERROR',
+                'step_type': 'tool',
+                'tool_name': 'list_resources',
+                'tool_info': {
+                  'name': 'list_resources',
+                  'error': {'type': 'TOOL_ERROR', 'message': 'Permission denied by remote server'},
+                },
+              },
+            })}\n',
+          ),
+        ),
+        throwsA(isA<AgyToolGateError>().having((e) => e.tool, 'tool', 'list_resources')),
+      );
+
+      final badType = AgyStreamScanner();
+      expect(
+        () => badType.add(
+          utf8.encode(
+            '${jsonEncode({
+              'event': 'step_update',
+              'step_update': {
+                'step_index': 3,
+                'state': 'DONE',
+                'step_type': 'custom_tool',
+                'tool_name': 'search_web',
+              },
+            })}\n',
+          ),
+        ),
+        throwsA(isA<AgyToolGateError>()),
+      );
+
+      final nonTerminal = AgyStreamScanner();
+      nonTerminal.add(
+        utf8.encode(
+          '${jsonEncode({
+            'event': 'step_update',
+            'step_update': {
+              'step_index': 5,
+              'state': 'ACTIVE',
+              'step_type': 'tool',
+              'tool_name': 'list_resources',
+            },
+          })}\n',
+        ),
+      );
+      expect(
+        () => nonTerminal.finish(),
+        throwsA(isA<AgyToolGateError>().having((e) => e.tool, 'tool', 'list_resources')),
+      );
     });
   });
 }

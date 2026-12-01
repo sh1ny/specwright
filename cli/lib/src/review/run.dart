@@ -28,10 +28,11 @@ import 'stop.dart';
 part 'design_inputs.dart';
 part 'design_progress.dart';
 
-const List<String> _acceptedRoutes = ['codex', 'claude', 'omp'];
+const List<String> _defaultOrder = ['codex', 'claude', 'omp'];
+const List<String> _acceptedRoutes = ['codex', 'claude', 'omp', 'agy'];
 
-/// Host names supplied by the caller. Selecting from Antigravity does not
-/// detect or probe `agy`; reviewer CLI names are validated separately.
+/// Host names supplied by the caller. Selecting from Antigravity skips `agy`
+/// with reason `current runtime` when `agy` appears in `review.order`.
 const List<String> _runtimes = ['claude', 'codex', 'omp', 'agy', 'other'];
 const int _maxAnswer = 2 * 1024 * 1024;
 const int _maxEventLine = 16 * 1024 * 1024;
@@ -67,7 +68,7 @@ class ReviewConfig {
       maxDiffKb = _positiveInt(review['max_diff_kb'], 1024) {
     final rawOrder = review.containsKey('order')
         ? review['order']
-        : _acceptedRoutes;
+        : _defaultOrder;
     if (rawOrder is! List) {
       throw ReviewStop(
         'bad_order',
@@ -275,6 +276,17 @@ class _ReviewOperations {
           if (!_isLengthRefusal(e)) rethrow;
           reason = 'unrepresentable command line: ${probe.executable}';
         }
+      } else if (reason == null && route == 'agy') {
+        reason = _agyFloorReason(probe.version);
+        try {
+          reason ??= await _resolveAgyModels(
+            probe.executable!,
+            cfg.model('agy'),
+          );
+        } on Object catch (e) {
+          if (!_isLengthRefusal(e)) rethrow;
+          reason = 'unrepresentable command line: ${probe.executable}';
+        }
       }
       if (reason != null) {
         skipped.add({'route': route, 'reason': reason});
@@ -295,12 +307,15 @@ class _ReviewOperations {
         indices[b['route'] as String]!,
       ),
     );
+    final selectedModel = chosen == null ? null : cfg.model(chosen);
+    final warning = chosen == 'agy' ? agyNonGeminiWarning(selectedModel) : null;
     return {
       'ok': true,
       'route': chosen ?? 'subagent',
       'skipped': skipped,
-      'model': chosen == null ? null : cfg.model(chosen),
+      'model': selectedModel,
       'thinking': chosen == null ? null : cfg.level(chosen),
+      'warning': ?warning,
     };
   }
 
@@ -536,10 +551,14 @@ class _ReviewOperations {
       if (route == 'omp') {
         final belowFloor = _ompFloorReason(probe.version);
         if (belowFloor != null) throw ReviewStop('omp_too_old', belowFloor);
+      } else if (route == 'agy') {
+        final belowFloor = _agyFloorReason(probe.version);
+        if (belowFloor != null) throw ReviewStop('agy_too_old', belowFloor);
       }
-      final allowedDirs = storeArg == null
-          ? const <String>[]
-          : <String>[p.absolute(storeArg)];
+      final allowedDirs = <String>[
+        if (route == 'agy') p.absolute(cwd),
+        if (storeArg != null) p.absolute(storeArg),
+      ];
       final environment = _environment;
       final windows =
           (environment['REVIEW_RUN_TEST_OS_NAME'] ??
@@ -1667,28 +1686,63 @@ Future<Map<String, Object?>> runReviewer({
   final scanner = route == 'codex' || route == 'omp'
       ? _EventScanner(route)
       : null;
+  final agyScanner = route == 'agy' ? AgyStreamScanner() : null;
   final started = _now();
   final input = command.stdinPath == null
       ? null
       : File(command.stdinPath!).readAsBytesSync();
-  final run = await _runNative(
-    command.argv,
-    cwd: cwd,
-    input: input,
-    limits: RunLimits(
-      deadline: timeout,
-      maxBytes: _maxStderr,
-      stdoutCap: route == 'claude' ? _maxAnswer : _maxStdout,
-    ),
-    stdoutSink: scanner == null ? null : (bytes) async => scanner.add(bytes),
-  );
-  scanner?.finish();
+  final _NativeRun run;
+  try {
+    run = await _runNative(
+      command.argv,
+      cwd: cwd,
+      input: input,
+      limits: RunLimits(
+        deadline: timeout,
+        maxBytes: _maxStderr,
+        stdoutCap: route == 'claude' ? _maxAnswer : _maxStdout,
+      ),
+      stdoutSink: scanner != null
+          ? (bytes) async => scanner.add(bytes)
+          : agyScanner != null
+          ? (bytes) async => agyScanner.add(bytes)
+          : null,
+    );
+    scanner?.finish();
+    agyScanner?.finish();
+  } on AgyToolGateError catch (e) {
+    final gateReceipt = _makeReceipt(
+      route: route,
+      skipped: skipped,
+      requestedModel: model,
+      requestedThinking: thinking,
+      routeConfig: routeConfig,
+      version: cliVersion,
+      started: started,
+      actualModel: agyScanner?.model ?? 'unknown',
+      actualThinking: 'unknown',
+      processGroup: 'unknown',
+      deniedAttempts: agyScanner?.deniedAttempts ?? 0,
+    );
+    throw ReviewStop(
+      'invalid_output',
+      e.message,
+      code: 3,
+      extra: {
+        'status': 'invalid',
+        'route': route,
+        'receipt': gateReceipt,
+      },
+    );
+  }
   var actualModel = 'unknown';
   var actualThinking = 'unknown';
   if (route == 'omp') {
     final actual = _ompSessionActual(sessionDir!);
     actualModel = actual.$1;
     actualThinking = actual.$2;
+  } else if (route == 'agy') {
+    actualModel = agyScanner!.model ?? 'unknown';
   }
   final processGroup = run.processGroup;
   final processGroupReason = run.processGroupReason;
@@ -1714,6 +1768,7 @@ Future<Map<String, Object?>> runReviewer({
     overlay: command.overlay,
     policyId: command.policyId,
     policySha256: command.policySha256,
+    deniedAttempts: route == 'agy' ? agyScanner!.deniedAttempts : null,
   );
   Never fail(
     String status,
@@ -1812,6 +1867,59 @@ Future<Map<String, Object?>> runReviewer({
       } else {
         text = object['result'] is String ? object['result'] as String : '';
       }
+    } else if (route == 'agy') {
+      if (agyScanner!.tooLarge) {
+        fail('invalid', 'invalid_output', 'output too large');
+      }
+      final resultObj = agyScanner.result;
+      if (resultObj == null) {
+        fail(
+          'invalid',
+          'invalid_output',
+          "agy's event stream has no result event",
+        );
+      }
+      final status = resultObj['status'];
+      if (status != 'SUCCESS') {
+        final errText = resultObj['error'];
+        fail(
+          'invalid',
+          'invalid_output',
+          'agy returned status ${status ?? 'unknown'}'
+              '${errText is String && errText.isNotEmpty ? ': $errText' : ''}',
+        );
+      }
+      final denied = resultObj['denied_actions'];
+      if (denied is List && denied.isNotEmpty) {
+        fail(
+          'invalid',
+          'invalid_output',
+          'agy reported denied_actions: ${jsonEncode(denied)}',
+        );
+      }
+      if (kind == 'preship') {
+        final structured = resultObj['structured_output'];
+        if (structured is! Map) {
+          fail(
+            'invalid',
+            'invalid_output',
+            "agy's result has no structured_output object",
+          );
+        }
+        if (utf8.encode(jsonEncode(structured)).length > _maxAnswer) {
+          fail('invalid', 'invalid_output', 'output too large');
+        }
+        parsed = structured;
+      } else {
+        final response = resultObj['response'];
+        text = response is String ? response : '';
+        if (text.trim().isEmpty) {
+          fail('invalid', 'invalid_output', 'agy returned an empty response');
+        }
+        if (utf8.encode(text).length > _maxAnswer) {
+          fail('invalid', 'invalid_output', 'output too large');
+        }
+      }
     } else {
       if (scanner!.tooLarge) {
         fail('invalid', 'invalid_output', 'output too large');
@@ -1831,6 +1939,7 @@ Future<Map<String, Object?>> runReviewer({
     }
 
     final receiptValue = receipt();
+    final agyWarning = route == 'agy' ? agyNonGeminiWarning(model) : null;
     if (kind == 'preship') {
       parsed ??= _jsonFromText(text!);
       if (parsed == null) {
@@ -1876,6 +1985,7 @@ Future<Map<String, Object?>> runReviewer({
                 .where((finding) => finding['priority'] == priority)
                 .length,
         },
+        'warning': ?agyWarning,
       };
     }
     final problem = _validateDesign(text!);
@@ -1894,6 +2004,7 @@ Future<Map<String, Object?>> runReviewer({
       'route': route,
       'out': _normal(outPath),
       'receipt': receiptValue,
+      'warning': ?agyWarning,
     };
   } on ReviewStop {
     if (sessionDir != null &&
@@ -1976,16 +2087,20 @@ Map<String, Object?> _makeReceipt({
   Map<String, bool> overlay = const {},
   String? policyId,
   String? policySha256,
+  int? deniedAttempts,
 }) {
   final effectiveTools = switch (route) {
     'codex' => null,
+    'agy' => null,
     'claude' => routeConfig?.tools,
     'omp' => routeConfig?.tools,
     _ => null,
   };
-  final disabled = route == 'codex'
-      ? routeConfig?.disabled ?? const <String>[]
-      : const <String>[];
+  final disabled = switch (route) {
+    'codex' => routeConfig?.disabled ?? const <String>[],
+    'agy' => routeConfig?.disabled ?? agyDefaultDeny,
+    _ => const <String>[],
+  };
   return {
     'route': route,
     'skipped': skipped,
@@ -2006,6 +2121,7 @@ Map<String, Object?> _makeReceipt({
     'overlay': overlay,
     'policy_id': ?policyId,
     'policy_sha256': ?policySha256,
+    'denied_attempts': ?deniedAttempts,
   };
 }
 
@@ -2206,9 +2322,62 @@ String? _ompFloorReason(String? version) {
   return 'version ${version ?? 'unknown'} is below required $ompMinVersion';
 }
 
+String? _agyFloorReason(String? version) {
+  final normalized = _extractVersion(version ?? '');
+  if (normalized != null && agyVersionSupported(normalized)) return null;
+  return 'version ${version ?? 'unknown'} is below required $agyMinVersion';
+}
+
+/// Parses `agy models` stdout lines (`<slug>\t<display name>`) into model slugs.
+Set<String> parseAgyModelsOutput(String stdout) {
+  final slugs = <String>{};
+  for (final rawLine in _universalLines(stdout)) {
+    final trimmed = rawLine.trim();
+    if (trimmed.isEmpty) continue;
+    final slug = trimmed.split(RegExp(r'\s+')).first;
+    if (slug.isNotEmpty) slugs.add(slug);
+  }
+  return slugs;
+}
+
+/// Returns a warning when `review.models.agy` names a non-Gemini model.
+String? agyNonGeminiWarning(String? configuredModel) {
+  if (configuredModel == null || configuredModel.isEmpty) return null;
+  if (configuredModel.toLowerCase().startsWith('gemini')) return null;
+  return 'review.models.agy names non-Gemini model "$configuredModel"; the review may not be cross-model';
+}
+
+/// Probes `agy` sign-in and optional configured model availability by running
+/// the documented `agy models` subcommand.
+///
+/// The `agy` route must never read, copy, or inspect Antigravity OAuth tokens,
+/// credential files, or account internals; sign-in probing uses only the
+/// documented `agy models` subcommand (C1).
+Future<String?> _resolveAgyModels(String executable, String? model) async {
+  final run = await _probeCommand(executable, const ['models']);
+  if (run.$2 != null) {
+    return 'probe failed: agy models wrote too much to ${run.$2}';
+  }
+  if (run.$3) return 'probe failed: agy models $_heldMessage';
+  if (run.$4) {
+    return 'probe failed: agy models took longer than ${_probeTimeout.inSeconds}s';
+  }
+  if (run.$6 || run.$5 != 0) {
+    return 'probe failed: agy models exited ${run.$5}';
+  }
+  final slugs = parseAgyModelsOutput(_decodeText(run.$1));
+  if (slugs.isEmpty) {
+    return 'probe failed: agy models returned no models';
+  }
+  if (model != null && model.isNotEmpty && !slugs.contains(model)) {
+    return 'Model "$model" not found';
+  }
+  return null;
+}
+
 String? _extractVersion(String value) {
   final match = RegExp(
-    r'\b(?:omp/)?v?((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)',
+    r'\b(?:omp/|agy/)?v?((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)',
     caseSensitive: false,
   ).firstMatch(value);
   return match?.group(1);
@@ -2431,6 +2600,183 @@ String? _lineValue(String line, String key) {
   if (!trimmed.startsWith('$key:')) return null;
   final rest = trimmed.substring(key.length + 1);
   return rest.startsWith(' ') ? rest.substring(1) : rest;
+}
+
+/// Thrown from the `agy` stdout sink when an unblocked non-read-only tool step
+/// is observed so `BoundedRun` stops the `agy` process tree immediately.
+class AgyToolGateError implements Exception {
+  AgyToolGateError(this.tool, this.message);
+
+  final String tool;
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+const Set<String> _agyReadOnlyTools = {
+  'read_file',
+  'view_file',
+  'grep_search',
+  'find_by_name',
+  'list_dir',
+  'list_permissions',
+  'finish',
+};
+
+const String _agyDenyRuleMarker = 'Matches user-configured deny rule';
+
+/// Scans `agy --output-format stream-json` NDJSON output for `init.model`,
+/// `result`, deny-rule `TOOL_ERROR` counts, and unblocked non-read-only tools.
+class AgyStreamScanner {
+  final BytesBuilder _line = BytesBuilder(copy: false);
+  int _lineLength = 0;
+  bool _discardLine = false;
+  bool tooLarge = false;
+  String? model;
+  Map<String, Object?>? result;
+  int deniedAttempts = 0;
+  final Map<Object, String> _pendingNonReadOnly = {};
+
+  void add(List<int> bytes) {
+    var start = 0;
+    for (var i = 0; i < bytes.length; i++) {
+      if (bytes[i] != 0x0a) continue;
+      _append(bytes, start, i);
+      _processLine();
+      start = i + 1;
+    }
+    _append(bytes, start, bytes.length);
+  }
+
+  void finish() {
+    if (_lineLength > 0 || _discardLine) _processLine();
+    if (_pendingNonReadOnly.isNotEmpty) {
+      final tool = _pendingNonReadOnly.values.first;
+      throw AgyToolGateError(
+        tool,
+        'agy non-read-only tool step "$tool" did not reach a terminal denied state before stream end',
+      );
+    }
+  }
+
+  void _append(List<int> bytes, int start, int end) {
+    final length = end - start;
+    if (length <= 0 || _discardLine) return;
+    if (_lineLength + length > _maxEventLine) {
+      tooLarge = true;
+      _discardLine = true;
+      _line.clear();
+      _lineLength = 0;
+      return;
+    }
+    final chunk = bytes is Uint8List
+        ? Uint8List.sublistView(bytes, start, end)
+        : bytes.sublist(start, end);
+    _line.add(chunk);
+    _lineLength += length;
+  }
+
+  void _processLine() {
+    if (!_discardLine && _lineLength > 0) {
+      final decoded = _jsonValue(_line.takeBytes());
+      _line.clear();
+      _lineLength = 0;
+      _discardLine = false;
+      if (decoded is Map) {
+        final event = decoded.cast<String, Object?>();
+        final kind = event['event'];
+        if (kind == 'init') {
+          final init = event['init'];
+          if (init is Map &&
+              init['model'] is String &&
+              (init['model'] as String).trim().isNotEmpty) {
+            model = (init['model'] as String).trim();
+          }
+        } else if (kind == 'result') {
+          final payload = event['result'];
+          if (payload is Map) {
+            result = payload.cast<String, Object?>();
+          }
+        } else if (kind == 'step_update') {
+          final update = event['step_update'];
+          if (update is Map) {
+            _checkStepUpdate(update.cast<String, Object?>());
+          }
+        }
+      }
+      return;
+    }
+    _line.clear();
+    _lineLength = 0;
+    _discardLine = false;
+  }
+
+  void _checkStepUpdate(Map<String, Object?> update) {
+    final stepType = update['step_type'];
+    final hasToolInfo =
+        update['tool_info'] != null || update['tool_name'] != null;
+    if (stepType != 'tool' && !hasToolInfo) return;
+
+    if (stepType != 'tool') {
+      final tool = _toolNameOf(update) ?? 'unknown';
+      throw AgyToolGateError(
+        tool,
+        'agy emitted tool update with unrecognised step_type ${jsonEncode(stepType)} (tool: $tool)',
+      );
+    }
+
+    final tool = _toolNameOf(update);
+    if (tool == null || tool.isEmpty) {
+      throw AgyToolGateError(
+        'unknown',
+        'agy emitted a tool step_update with an unreadable tool name',
+      );
+    }
+
+    if (_agyReadOnlyTools.contains(tool)) return;
+
+    final stepKey = update['step_index'] ?? tool;
+    final state = update['state'];
+    if (state == 'ACTIVE') {
+      _pendingNonReadOnly[stepKey] = tool;
+      return;
+    }
+    if (state == 'ERROR') {
+      final toolInfo = update['tool_info'];
+      final error = toolInfo is Map ? toolInfo['error'] : null;
+      final errorType = error is Map ? error['type'] : null;
+      final errorMessage = error is Map ? error['message'] : null;
+      if (errorType == 'TOOL_ERROR' &&
+          errorMessage is String &&
+          errorMessage.contains(_agyDenyRuleMarker)) {
+        _pendingNonReadOnly.remove(stepKey);
+        deniedAttempts++;
+        return;
+      }
+      _pendingNonReadOnly.remove(stepKey);
+      throw AgyToolGateError(
+        tool,
+        'agy ran non-read-only tool "$tool" without a deny-rule block',
+      );
+    }
+    _pendingNonReadOnly.remove(stepKey);
+    throw AgyToolGateError(
+      tool,
+      'agy ran disallowed non-read-only tool "$tool" (state: ${state ?? 'unknown'})',
+    );
+  }
+
+  String? _toolNameOf(Map<String, Object?> update) {
+    final direct = update['tool_name'];
+    if (direct is String && direct.trim().isNotEmpty) return direct.trim();
+    final info = update['tool_info'];
+    if (info is Map) {
+      final nested = info['name'];
+      if (nested is String && nested.trim().isNotEmpty) return nested.trim();
+    }
+    return null;
+  }
 }
 
 class _EventScanner {
