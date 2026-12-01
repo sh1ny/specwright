@@ -1180,7 +1180,7 @@ class _ReviewOperations {
     var total = 0;
     final capture = await git.run(
       dir,
-      ['diff', '--no-color', '--no-ext-diff', '$ref...$tip'],
+      ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '$ref...$tip'],
       stdoutSink: (chunk) async {
         final before = total;
         total += chunk.length;
@@ -1209,6 +1209,7 @@ class _ReviewOperations {
       'diff',
       '--name-only',
       '--no-ext-diff',
+      '--no-textconv',
       '$ref...$tip',
     ]);
     if (result.exitCode != 0) return const [];
@@ -1232,6 +1233,8 @@ class _ReviewOperations {
         'diff',
         '--no-renames',
         '--name-only',
+        '--no-ext-diff',
+        '--no-textconv',
         '--diff-filter=A',
         '$baseRef...$tip',
         '--',

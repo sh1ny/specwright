@@ -1311,6 +1311,80 @@ class ArtifactPathTests(Base):
         (active / "proposal.md").write_text("Uncommitted store proposal\n", encoding="utf-8")
         self.assertEqual(self.preflight_artifacts(store=True), self.named(self.store, f"archive/2026-10-14-{CHANGE}"))
 
+    def test_archived_preship_disables_textconv(self):
+        self.plan(self.store)
+        self.archive(self.store)
+        archived = f"archive/2026-10-14-{CHANGE}"
+        expected_artifacts = self.named(self.store, archived)
+        marker = self.tmp / "textconv-started"
+        converter = self.put(
+            "textconv.py",
+            f"from pathlib import Path\nPath({str(marker)!r}).touch()\nprint('converted fixture text')\n",
+        )
+        command = f'"{Path(sys.executable).as_posix()}" "{converter.as_posix()}"'
+        repos = (
+            (self.code, "code repository", "mathutil.py"),
+            (self.store, "planning store", f"openspec/changes/{archived}/proposal.md"),
+        )
+        patches = []
+        heads = []
+        for repo, _, path in repos:
+            self.commit(repo, {
+                ".gitattributes": f"{path} diff=fixture\npayload.bin diff=fixture\n",
+                "payload.bin": "\0binary fixture\n",
+            }, "test: add textconv inputs")
+            self.git(repo, "config", "diff.fixture.textconv", command)
+            patches.append(subprocess.check_output(
+                ["git", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "main...HEAD"],
+                cwd=repo, env=self.env(),
+            ))
+            heads.append(self.git(repo, "rev-parse", "HEAD"))
+
+        with self.subTest(phase="preflight"):
+            trace = self.tmp / "preflight-git.jsonl"
+            self.extra_env["GIT_TRACE2_EVENT"] = str(trace)
+            result = self.script(
+                "preflight", "--kind", "preship", "--change", CHANGE,
+                "--base", "main", "--settings", self.settings, "--store", self.store, "--store-base", "main",
+            )
+            self.assertFalse(marker.exists(), "preflight started the Git text converter")
+            self.assertEqual(result["diff_bytes"], sum(map(len, patches)))
+            self.assertEqual(result["artifacts"], expected_artifacts)
+            self.assert_guarded_path_reads(trace, [("archive", heads[1])])
+
+        with self.subTest(phase="review"):
+            marker.unlink(missing_ok=True)
+            trace = self.tmp / "review-git.jsonl"
+            self.extra_env["GIT_TRACE2_EVENT"] = str(trace)
+            artifacts = self.prompt_artifacts(store=True)
+            self.assertFalse(marker.exists(), "review started the Git text converter")
+            self.assertEqual([line[2:] for line in artifacts.splitlines() if line.startswith("- ")],
+                             expected_artifacts)
+            prompt = self.runs("claude")[0]["stdin"]
+            for (_, label, path), patch in zip(repos, patches):
+                paths = prompt.split(f"### Changed files of the {label}\n", 1)[1].split("\n\n", 1)[0].splitlines()
+                self.assertIn(f"- {path}", paths)
+                self.assertIn("- payload.bin", paths)
+                self.assertIn(b"Binary files /dev/null and b/payload.bin differ", patch)
+                self.assertIn(f"### Diff of the {label}\n{patch.decode('utf-8')}", prompt)
+            self.assert_guarded_path_reads(trace, [("archive", heads[1]), *(("changed", head) for head in heads)])
+
+    def assert_guarded_path_reads(self, trace, expected):
+        # A name-only diff can skip converters even without the explicit guards.
+        reads = []
+        for line in trace.read_text(encoding="utf-8").splitlines():
+            event = json.loads(line)
+            args = event.get("argv", [])
+            if event["event"] != "start" or args[1:2] != ["diff"] or "--name-only" not in args:
+                continue
+            self.assertIn("--no-ext-diff", args)
+            self.assertIn("--no-textconv", args)
+            if args[-2:] == ["--", "openspec/changes/archive/"]:
+                reads.append(("archive", args[-3].split("...", 1)[1]))
+            else:
+                reads.append(("changed", args[-1].split("...", 1)[1]))
+        self.assertCountEqual(reads, expected)
+
     def test_preflight_lists_active_artifacts(self):
         self.plan(self.code)
         self.assertEqual(self.preflight_artifacts(), self.named(self.code, CHANGE))
