@@ -94,7 +94,7 @@ Selection SHALL walk `review.order` (default `[codex, claude, omp]`), skip the r
 - **THEN** the selected route is `subagent`, no `agy` probe runs, and `agy` does not appear in `skipped`
 
 ### Requirement: Reviewers run isolated and read-only
-Each route SHALL retain fixed isolation flags alongside its effective tools, disabled features and extra flags. It SHALL disable user skills, extensions, rules and slash commands where supported. OMP SHALL use only its fixed trusted local-target extension, no user extensions, and a new empty session directory, never continuing a prior session. Windows Codex SHALL ignore user config, explicitly forwarding only that file's configured plain-name `windows.sandbox` value. The `agy` route SHALL pass `--disable-slash-commands`, `--add-dir` for the checkout (and store when store-backed), and a temporary `--settings` file whose `permissions.deny` rules block `write_file(*)`, `command(*)`, `read_url(*)`, `execute_url(*)`, `download_url(*)`, and `mcp(*)`.
+Each route SHALL keep fixed isolation flags alongside its effective settings and disable user skills, extensions, rules and slash commands where supported. OMP SHALL use only its fixed local-target extension and a fresh session directory. Windows Codex SHALL ignore user config except a plain-name `windows.sandbox`. The `agy` route SHALL pass `--disable-slash-commands`, `--add-dir`, and a temp `--settings` file denying write, command, URL, and MCP actions.
 
 #### Scenario: OMP review starts a fresh session
 - **WHEN** two OMP reviews run one after the other in the same checkout
@@ -121,7 +121,7 @@ Each route SHALL retain fixed isolation flags alongside its effective tools, dis
 - **THEN** the command line includes `--input-format stream-json`, `--output-format stream-json`, `--disable-slash-commands`, `--add-dir <checkout>`, and `--settings <file>` where `<file>` sets `permissions.deny` to block `write_file(*)`, `command(*)`, `read_url(*)`, `execute_url(*)`, `download_url(*)`, and `mcp(*)`
 
 ### Requirement: The size bound applies to the answer
-The 2 MiB output bound SHALL apply to the review's answer, not to a route's event stream: claude's printed output; for codex the text of the last completed `agent_message` item in its `--json` event stream; for OMP the final message of the last `agent_end` event; and for `agy` the `response` (design) or serialized `structured_output` (pre-ship) of the last `result` event. A codex stream with no completed `agent_message` item, an OMP stream with no `agent_end` event, or an `agy` stream with no `result` event SHALL fail validation.
+The 2 MiB output bound SHALL apply to the review answer, not a route's event stream: claude's stdout; codex's last completed `agent_message`; OMP's last `agent_end` message; and `agy`'s last `result` `response` or serialized `structured_output`. A stream missing its terminal answer event SHALL fail validation.
 
 #### Scenario: Large OMP event stream with a small answer
 - **WHEN** an OMP design review's event stream on stdout is 3 MiB and its final `agent_end` message is a 19 KB valid review
