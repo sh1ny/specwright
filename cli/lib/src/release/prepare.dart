@@ -23,6 +23,8 @@ Future<Map<String, Object?>> prepareBatch(
   String? storeMain,
   String? storePrefix,
   String prefix = 'openspec',
+  bool preview = false,
+  String? notesFile,
 }) async {
   if (!settings.batch) {
     throw ReleaseStop(
@@ -55,6 +57,7 @@ Future<Map<String, Object?>> prepareBatch(
     String? requested,
     List<String> paths = const [],
     String? messageFile,
+    bool snapshotWorkingCopy = true,
   }) async {
     try {
       return await vcsHandlers[command]!(
@@ -70,6 +73,7 @@ Future<Map<String, Object?>> prepareBatch(
             messageFile: messageFile,
           ),
           strictCheckout: true,
+          snapshotWorkingCopy: snapshotWorkingCopy,
         ),
       );
     } on VcsStop catch (e) {
@@ -77,7 +81,12 @@ Future<Map<String, Object?>> prepareBatch(
     }
   }
 
-  final state = await vcs('state');
+  // The tracked and untracked checkout reads below check disk changes
+  // without asking jj to snapshot them during preview or draft validation.
+  final state = await vcs(
+    'state',
+    snapshotWorkingCopy: !preview && notesFile == null,
+  );
   final backend = state['backend'];
   if (!_clean(state) ||
       switch (backend) {
@@ -127,6 +136,14 @@ Future<Map<String, Object?>> prepareBatch(
       );
     }
   }
+  final edited = notesFile == null ? null : await readBatchDraft(notesFile);
+  if (edited != null && edited.main != main.commit) {
+    throw ReleaseStop(
+      'stale_batch_draft',
+      'draft $notesFile was made at ${edited.main}, not current main '
+          '${main.commit}; preview again and reapply the edits',
+    );
+  }
   final proposed = await _prepareNotes(
     git,
     settings,
@@ -138,14 +155,16 @@ Future<Map<String, Object?>> prepareBatch(
     storeMain: storeMain,
     storePrefix: storePrefix,
   );
-  if (proposed.body.contains('\x00')) {
+  final body = edited?.body ?? proposed.body;
+  if (!preview && edited == null && body.contains('\x00')) {
     throw ReleaseStop(
       'invalid_batch_notes',
       'the generated notes for $tag contain a NUL',
     );
   }
-  final notesFile = utf8.encode(batchNotesText(main.commit, proposed.body));
-  final notesObject = await _hash(git, notesFile);
+  final notesText = batchNotesText(main.commit, body);
+  final notesBytes = utf8.encode(notesText);
+  final notesObject = await _hash(git, notesBytes);
   final baseEntries = await batchTreeEntries(git, main.commit, current.files);
   final read = await readVersions(WorkTree(git.root), entries);
   if (read.problems.isNotEmpty) throw invalidVersions(read);
@@ -192,6 +211,23 @@ Future<Map<String, Object?>> prepareBatch(
       gitButler: backend == 'gitbutler',
     );
   }
+  final range = {
+    'from': published?.boundary,
+    'to': main.commit,
+    'commits': proposed.commits,
+  };
+  if (preview) {
+    validateBatchPreview(notesBytes, tag);
+    return {
+      'ok': true,
+      'preview': true,
+      'version': version,
+      'prepared_main': main.commit,
+      'draft': notesText,
+      'range': range,
+      'warnings': proposed.warnings,
+    };
+  }
   var stage = 'creating the branch';
   try {
     await vcs('branch-create', requested: branch);
@@ -219,7 +255,7 @@ Future<Map<String, Object?>> prepareBatch(
     final notes = File(p.join(git.root, path));
     await notes.parent.create(recursive: true);
     await notes.create(exclusive: true);
-    await notes.writeAsBytes(notesFile, flush: true);
+    await notes.writeAsBytes(notesBytes, flush: true);
     stage = 'committing the release files';
     final subject = 'chore(release): v$version';
     final result = await withTempFile(
@@ -323,7 +359,7 @@ Future<Map<String, Object?>> prepareBatch(
       'prepared_main': main.commit,
       'files': files,
       'notes_path': path,
-      'notes': proposed.body,
+      'notes': body,
       'previous': published == null
           ? null
           : {
@@ -331,11 +367,7 @@ Future<Map<String, Object?>> prepareBatch(
               'tag': published.tag,
               'commit': published.commit,
             },
-      'range': {
-        'from': published?.boundary,
-        'to': main.commit,
-        'commits': proposed.commits,
-      },
+      'range': range,
       'warnings': proposed.warnings,
       'store': ?proposed.store,
     };

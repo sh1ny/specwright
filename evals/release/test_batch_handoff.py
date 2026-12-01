@@ -117,6 +117,18 @@ sys.exit(subprocess.call([{real_git!r}, '-c', rule, *args]))
         fx.git(self.work, 'config', 'push.recurseSubmodules', 'only')
         self.assert_created()
 
+    def test_edited_draft_handoff_pins_commit(self):
+        self.setup_batch(prepare=False)
+        draft = self.tmp / 'draft.md'
+        body = 'Updated notes.\n\nFixed:\n- A fix without a proposal.\n'
+        draft.write_bytes(f'<!-- specwright-batch-main: {self.sha()} -->\n\n{body}'.encode())
+        self.candidate = self.prepared('0.6.0', '--notes-file', str(draft), env=self.backend_env)
+        self.assert_created()
+        committed = subprocess.check_output(
+            ['git', 'show', f'{self.remote_tip()}:{self.candidate["notes_path"]}'],
+            cwd=self.tmp / 'origin.git')
+        self.assertEqual(committed, draft.read_bytes())
+
     @unittest.skipUnless(shutil.which('ssh-keygen'), 'needs ssh-keygen')
     def test_signed_candidate_can_prepare_and_ship_with_signature_display(self):
         self.setup_batch(signed=True)

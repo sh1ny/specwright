@@ -172,6 +172,152 @@ class BatchRepo(legacy.Flow):
         path.chmod(0o755)
 
 
+class TestEditBatchNotes(BatchRepo):
+    version = '0.6.0'
+    notes_path = 'release-notes/v0.6.0.md'
+
+    def snapshot_checkout(self):
+        return (self.sha(), fx.git(self.work, 'symbolic-ref', 'HEAD'),
+                (self.work / '.git/index').read_bytes(), fx.snapshot(self.work))
+
+    def assert_unprepared(self, before):
+        self.no_branch(self.version)
+        self.assertEqual(self.snapshot_checkout(), before)
+
+    def draft_header(self):
+        return f'<!-- specwright-batch-main: {self.sha()} -->\n\n'
+
+    def test_preview_round_trips_without_candidate_writes(self):
+        self.batch_repo()
+        self.archive('first', legacy.section('First.', added=['A new option.']))
+        # Git status can refresh the tracked file's stat entry even though its
+        # contents haven't changed. Preview must not rewrite the index.
+        os.utime(self.work / 'VERSION', (946684800, 946684800))
+        before = self.snapshot_checkout()
+        header = self.draft_header()
+        preview = self.prepared(self.version, '--preview')
+        self.assertEqual(preview['draft'],
+                         header + 'Changes in v0.6.0:\n\nAdded:\n- A new option.\n')
+        self.assertTrue(preview['preview'])
+        self.assertEqual(preview['prepared_main'], before[0])
+        self.assertEqual(preview['warnings'], [])
+        self.assertEqual(preview['range']['to'], before[0])
+        self.assertFalse({'branch', 'commit', 'handoff'} & preview.keys())
+        self.assert_unprepared(before)
+        draft = self.tmp / 'draft.md'
+        original = preview['draft'].encode()
+        draft.write_bytes(original)
+        doc = self.prepared(self.version, '--notes-file', str(draft))
+        self.assertEqual(doc['notes_path'], self.notes_path)
+        committed = subprocess.check_output(
+            ['git', 'show', f'{doc["commit"]}:{self.notes_path}'], cwd=self.work)
+        self.assertEqual(committed, original)
+        self.assertEqual(draft.read_bytes(), original)
+
+    def test_preview_checks_skip_worktree_before_returning_draft(self):
+        self.batch_repo()
+        fx.commit(self.work, 'Track another file', {'extra.txt': 'keep\n'})
+        fx.git(self.work, 'update-index', '--skip-worktree', '--', 'extra.txt')
+        before = self.snapshot_checkout()
+        out = self.prepare(self.version, '--preview')
+        self.assertStops(out, 'extra.txt', 'skip-worktree')
+        self.assertNotIn('draft', out[1])
+        self.assert_unprepared(before)
+
+    def test_edited_draft_uses_invocation_path_and_normalizes_crlf(self):
+        self.batch_repo()
+        self.archive('first', legacy.section('First.', fixed=['Internal test only.']))
+        fx.commit(self.work, 'Track a different file of the same name', {'draft.md': 'Not the draft.\n'})
+        header = self.draft_header()
+        body = 'An introduction for café users.\n\nFixed:\n- Fix a bug without a proposal.\n'
+        edited = (header + body).replace('\n', '\r\n').encode()
+        draft = self.tmp / 'draft.md'
+        draft.write_bytes(edited)
+        result = fx.swcall.run(
+            ['release', '--dir', str(self.work), 'prepare', '--to', self.version,
+             '--notes-file', draft.name], project=self.work, cwd=self.tmp, env=fx.sw_env())
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        doc = json.loads(result.stdout)
+        self.assertEqual(doc['notes'], body)
+        self.assertEqual(fx.git(self.work, 'show', f'{doc["commit"]}:VERSION'), self.version)
+        committed = subprocess.check_output(
+            ['git', 'show', f'{doc["commit"]}:{self.notes_path}'], cwd=self.work)
+        self.assertEqual(committed, (header + body).encode())
+        self.assertEqual(draft.read_bytes(), edited)
+
+    def test_invalid_or_stale_draft_does_not_prepare(self):
+        self.batch_repo()
+        stale_header = self.draft_header()
+        self.archive('later')
+        header = self.draft_header().encode()
+        before = self.snapshot_checkout()
+        draft = self.tmp / 'draft.md'
+        for contents, problem in (
+            (b'', '1 byte'),
+            (b'<!-- broken -->\n\nBody.\n', 'preparation comment'),
+            (b'\xef\xbb\xbf' + header + b'Body.\n', 'preparation comment'),
+            (header + b'\xff\n', 'UTF-8'),
+            (header + b'Body\x00.\n', 'NUL'),
+            (header + b' \n', 'changelog'),
+            (header + b'Body.', 'one LF'),
+            (header + b'Body.\n\n', 'one LF'),
+            (stale_header.encode() + b'Old notes.\n', 'preview'),
+        ):
+            with self.subTest(problem=problem):
+                draft.write_bytes(contents)
+                self.assertStops(self.prepare(self.version, '--notes-file', str(draft)), draft.name, problem)
+                self.assert_unprepared(before)
+        for path in (self.tmp / 'missing.md', self.tmp):
+            with self.subTest(path=path):
+                self.assertStops(self.prepare(self.version, '--notes-file', str(path)), path.name, 'regular file')
+                self.assert_unprepared(before)
+
+    def test_draft_symlink_is_refused(self):
+        self.batch_repo()
+        real = self.tmp / 'real.md'
+        real.write_bytes((self.draft_header() + 'Valid body.\n').encode())
+        link = self.tmp / 'link.md'
+        try:
+            link.symlink_to(real)
+        except OSError as error:
+            if os.name != 'nt' or error.winerror != 1314:
+                raise
+            self.skipTest('Windows runner does not allow symlinks')
+        before = self.snapshot_checkout()
+        self.assertStops(self.prepare(self.version, '--notes-file', str(link)), link.name, 'regular file')
+        self.assert_unprepared(before)
+
+    def test_draft_size_limit_includes_header(self):
+        self.batch_repo()
+        before = self.snapshot_checkout()
+        draft = self.tmp / 'draft.md'
+        header = self.draft_header().encode()
+        limit = 1024 * 1024
+        maximum = header + b'x' * (limit - len(header) - 1) + b'\n'
+        draft.write_bytes(maximum + b'x')
+        self.assertStops(self.prepare(self.version, '--notes-file', str(draft)), draft.name, '1 MiB')
+        self.assert_unprepared(before)
+        draft.write_bytes(maximum)
+        doc = self.prepared(self.version, '--notes-file', str(draft))
+        self.assertEqual(fx.git(self.work, 'cat-file', '-s', f'{doc["commit"]}:{self.notes_path}'), str(limit))
+
+    def test_malformed_draft_options_are_usage_errors(self):
+        self.batch_repo()
+        before = self.snapshot_checkout()
+        for args in (
+            ('--preview', '--notes-file', 'draft.md'),
+            ('--notes-file',),
+            ('--notes-file', ''),
+            ('--notes-file', '--preview'),
+        ):
+            with self.subTest(args=args):
+                code, doc, raw = self.prepare(self.version, *args)
+                self.assertEqual(code, 2, raw)
+                self.assertEqual(doc['error'], 'usage', raw)
+                self.assertIn('--notes-file', doc['message'], raw)
+                self.assert_unprepared(before)
+
+
 class TestPrepare(BatchRepo):
     def test_exact_commit_without_a_remote(self):
         self.assert_candidate(remote=False)
@@ -881,6 +1027,48 @@ class TestStoreDiscovery(BatchRepo, legacy.GhFlow):
 
 
 class TestBackends(BatchRepo):
+    def test_jj_draft_commands_do_not_snapshot_dirty_checkout(self):
+        import jjenv
+
+        jj = jjenv.require_jj()
+        self.batch_repo()
+        settings = self.work / 'openspec/specwright.yaml'
+        fx.commit(self.work, 'select jj', {'openspec/specwright.yaml':
+                  settings.read_text(encoding='utf-8') + 'vcs: jj\n',
+                  'tracked.txt': 'original\n'})
+        config = self.tmp / 'jj.toml'
+        config.write_text('', encoding='utf-8')
+        env = {**os.environ, 'JJ_CONFIG': str(config), 'JJ_USER': fx.NAME, 'JJ_EMAIL': fx.EMAIL}
+
+        def run_jj(*args):
+            return subprocess.check_output([jj, *args], cwd=self.work, env=env)
+
+        def operation():
+            return run_jj('--ignore-working-copy', 'op', 'log', '--no-graph', '-n', '1', '-T', 'id')
+
+        run_jj('git', 'init', '--colocate')
+        base = self.sha('main')
+        draft = self.tmp / 'draft.md'
+        draft.write_bytes(f'<!-- specwright-batch-main: {base} -->\n\nEdited notes.\n'.encode())
+        index = self.work / '.git/index'
+        tracked = self.work / 'tracked.txt'
+        for i, args in enumerate((('--preview',), ('--notes-file', str(draft)))):
+            with self.subTest(args=args):
+                contents = f'not yet snapshotted {i}\n'.encode()
+                tracked.write_bytes(contents)
+                op, index_bytes, head = operation(), index.read_bytes(), self.sha()
+                self.assertStops(self.prepare('0.6.0', *args, env=env), 'checkout')
+                self.assertEqual(operation(), op)
+                self.assertEqual(index.read_bytes(), index_bytes)
+                self.assertEqual(self.sha(), head)
+                self.assertEqual(tracked.read_bytes(), contents)
+                self.no_branch()
+        tracked.write_bytes(b'original\n')
+        op, index_bytes, head = operation(), index.read_bytes(), self.sha()
+        self.assertIn('draft', self.prepared('0.6.0', '--preview', env=env))
+        self.assertEqual((operation(), index.read_bytes(), self.sha()), (op, index_bytes, head))
+        self.no_branch()
+
     def test_jj_advance_failure(self):
         import jjenv
 

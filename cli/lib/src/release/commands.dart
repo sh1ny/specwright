@@ -20,7 +20,7 @@ import 'versions.dart';
 const _usageText = '''usage: sw release [--dir <repo>] <command> [options]
   check [--main <ref>] [--branch <name>]
   bump --to <version> (per-change)
-  prepare --to <version> [--prefix <path>] [--store <dir>] [--store-main <branch or tracking ref>] [--store-prefix <path>] [--login <login>] (batch)
+  prepare --to <version> [--preview | --notes-file <path>] [--prefix <path>] [--store <dir>] [--store-main <branch or tracking ref>] [--store-prefix <path>] [--login <login>] (batch)
   ship --version <version> --commit <sha> --main <branch> --destination <host/owner/repo> --binding <token> (batch PR; fenced mode requires --login <handoff.run_login> from prepare; ambient mode omits --login)
   status --version <version> [--main <ref>] [--login <login>] [store options]; in batch, --main accepts only the selected local main branch or its tracking ref
   prove-main [--main <branch>] [--login <login>]
@@ -30,6 +30,7 @@ const _usageText = '''usage: sw release [--dir <repo>] <command> [options]
 
 Batch prepare uses planning_store.main_branch when set, otherwise main, then master. For each branch, it prefers the selected store remote's tracking ref to the local branch.
 For batch prepare, --store-main accepts an eligible branch or its tracking ref, not a commit SHA.
+To edit batch notes, save the decoded --preview response's draft field as UTF-8 outside the checkout. Edit the body, keep the first comment and final LF, then use --notes-file with the same version and other options. Relative draft paths start in the invocation directory, not --dir.
 For status and publish, store options are --store <dir>, --store-main <ref> and --store-prefix <path>, for per-change releases only. Per-change store status also accepts --base <branch> to select the code PR base.
 For publish, --base must match the selected main branch. On a non-GitHub destination, --main must be on that branch's local first-parent history; on GitHub, publish uses proved main.
 Pass --login only in fenced mode.''';
@@ -97,7 +98,11 @@ Map<String, String> _options(
       i++;
     } else if (options.containsKey(t)) {
       if (i + 1 >= argv.length) throw _usage('$t needs a value');
-      found[options[t]!] = argv[i + 1];
+      final value = argv[i + 1];
+      if (t == '--notes-file' && (value.isEmpty || value.startsWith('--'))) {
+        throw _usage('$t needs a path');
+      }
+      found[options[t]!] = value;
       i += 2;
     } else if (t.startsWith('--')) {
       throw _usage('unknown option $t');
@@ -121,6 +126,8 @@ const _commands = {
     '--to': 'to',
     '--prefix': 'prefix',
     '--login': 'login',
+    '--preview': 'preview',
+    '--notes-file': 'notes-file',
     ..._storeOptions,
   },
   'ship': {
@@ -182,8 +189,16 @@ Future<Map<String, Object?>> _run(List<String> argv, String cwd) async {
   final a = _options(
     rest.sublist(1),
     _commands[command]!,
-    flags: {if (command == 'untagged') '--local'},
+    flags: {
+      if (command == 'untagged') '--local',
+      if (command == 'prepare') '--preview',
+    },
   );
+  final preview = a.containsKey('preview');
+  final draft = a['notes-file'];
+  if (preview && draft != null) {
+    throw _usage('--preview and --notes-file cannot be used together');
+  }
   final start = dir ?? cwd;
   // the settings at the nearest `.git` are checked before git starts, so a
   // misread line stops with bad_settings before any git call
@@ -213,6 +228,8 @@ Future<Map<String, Object?>> _run(List<String> argv, String cwd) async {
       store: _value(a, 'store'),
       storeMain: _value(a, 'store-main'),
       storePrefix: _value(a, 'store-prefix'),
+      preview: preview,
+      notesFile: draft == null ? null : p.join(cwd, draft),
     ),
     'ship' => shipBatch(git, settings, a),
     'status' => statusDocument(git, settings, statusArgs(a)),
