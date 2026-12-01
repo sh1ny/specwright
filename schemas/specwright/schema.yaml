@@ -674,8 +674,9 @@ artifacts:
       of its milestone, add a `[user]` task that checks it for this change,
       or the proposal says the criterion is judged at milestone close and why.
 
-      If design.md lists new or superseding ADRs, the first task group
-      writes those ADR files.
+      If design.md lists new or superseding ADRs, add a task to write each ADR.
+      Place each ADR task after the verify tasks for any assumptions the ADR
+      depends on and before the first task that relies on the ADR.
 
       ASSUMPTIONS. For each `## Assumptions` entry in the design that names a
       dependent decision or task, add a task that names its id and says what
