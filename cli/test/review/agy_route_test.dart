@@ -129,10 +129,25 @@ void main() {
 
     test('agyVersionSupported enforces >= 1.5.21 floor', () {
       expect(agyMinVersion, '1.5.21');
-      for (final ok in ['1.5.21', '1.5.22', '1.6.0', '2.0.0', 'agy/1.5.21', 'v1.5.21']) {
+      for (final ok in [
+        '1.5.21',
+        '1.5.22',
+        '1.6.0',
+        '2.0.0',
+        'agy/1.5.21',
+        'v1.5.21',
+      ]) {
         expect(agyVersionSupported(ok), isTrue, reason: ok);
       }
-      for (final bad in ['1.5.20', '1.5.19', '1.4.99', '0.9.0', '1.5.21-rc.1', 'unknown', '']) {
+      for (final bad in [
+        '1.5.20',
+        '1.5.19',
+        '1.4.99',
+        '0.9.0',
+        '1.5.21-rc.1',
+        'unknown',
+        '',
+      ]) {
         expect(agyVersionSupported(bad), isFalse, reason: bad);
       }
     });
@@ -176,7 +191,10 @@ void main() {
       expect(built.argv, containsAllInOrder(['--add-dir', checkout]));
       expect(built.argv, containsAllInOrder(['--add-dir', store]));
       expect(built.argv, containsAllInOrder(['--json-schema', schemaPath]));
-      expect(built.argv, containsAllInOrder(['--model', 'gemini-4-neon-medium']));
+      expect(
+        built.argv,
+        containsAllInOrder(['--model', 'gemini-4-neon-medium']),
+      );
       expect(built.argv, containsAllInOrder(['--effort', 'high']));
       expect(built.argv.last, '--verbose');
 
@@ -184,8 +202,9 @@ void main() {
       expect(settingsIdx, greaterThan(0));
       final settingsPath = built.argv[settingsIdx + 1];
       expect(p.isWithin(work.path, settingsPath), isTrue);
-      final settingsJson =
-          jsonDecode(File(settingsPath).readAsStringSync()) as Map<String, Object?>;
+      final settingsJson = jsonDecode(
+        File(settingsPath).readAsStringSync(),
+      ) as Map<String, Object?>;
       final perms = settingsJson['permissions'] as Map<String, Object?>;
       expect(perms['deny'], agyDefaultDeny);
       expect(
@@ -239,17 +258,20 @@ void main() {
       expect(agyCfg.order, equals(['agy', 'claude']));
     });
 
-    test('parseAgyModelsOutput extracts model slugs and handles empty stdout', () {
-      expect(parseAgyModelsOutput(''), isEmpty);
-      expect(parseAgyModelsOutput('   \n\n'), isEmpty);
-      expect(
-        parseAgyModelsOutput(
-          'gemini-4-neon-medium\tGemini 4 Neon (Medium)\n'
-          'claude-opus-5-5-medium\tClaude Opus 5.5 (Medium)\n',
-        ),
-        equals({'gemini-4-neon-medium', 'claude-opus-5-5-medium'}),
-      );
-    });
+    test(
+      'parseAgyModelsOutput extracts model slugs and handles empty stdout',
+      () {
+        expect(parseAgyModelsOutput(''), isEmpty);
+        expect(parseAgyModelsOutput('   \n\n'), isEmpty);
+        expect(
+          parseAgyModelsOutput(
+            'gemini-4-neon-medium\tGemini 4 Neon (Medium)\n'
+            'claude-opus-5-5-medium\tClaude Opus 5.5 (Medium)\n',
+          ),
+          equals({'gemini-4-neon-medium', 'claude-opus-5-5-medium'}),
+        );
+      },
+    );
 
     test('agyNonGeminiWarning warns only for configured non-Gemini models', () {
       expect(agyNonGeminiWarning(null), isNull);
@@ -307,15 +329,17 @@ void main() {
               'name': 'run_command',
               'error': {
                 'type': 'TOOL_ERROR',
-                'message':
-                    'permission check failed for command "echo hi": Permission denied for command(echo hi). Matches user-configured deny rule.',
+                'message': 'permission check failed for command "echo hi": Permission denied for command(echo hi). Matches user-configured deny rule.',
               },
             },
           },
         }),
         jsonEncode({
           'event': 'result',
-          'result': {'status': 'SUCCESS', 'response': 'VERDICT: APPROVE\nCHANGES_APPLIED: n/a\n'},
+          'result': {
+            'status': 'SUCCESS',
+            'response': 'VERDICT: APPROVE\nCHANGES_APPLIED: n/a\n',
+          },
         }),
       ];
       scanner.add(utf8.encode('${lines.join('\n')}\n'));
@@ -332,12 +356,7 @@ void main() {
           utf8.encode(
             '${jsonEncode({
               'event': 'step_update',
-              'step_update': {
-                'step_index': 4,
-                'state': 'ACTIVE',
-                'step_type': 'tool',
-                'tool_name': 'search_web',
-              },
+              'step_update': {'step_index': 4, 'state': 'ACTIVE', 'step_type': 'tool', 'tool_name': 'search_web'},
             })}\n',
           ),
         ),
@@ -359,17 +378,18 @@ void main() {
                 'tool_name': 'list_resources',
                 'tool_info': {
                   'name': 'list_resources',
-                  'error': {
-                    'type': 'TOOL_ERROR',
-                    'message': 'Matches user-configured deny rule',
-                  },
+                  'error': {'type': 'TOOL_ERROR', 'message': 'Matches user-configured deny rule'},
                 },
               },
             })}\n',
           ),
         ),
         throwsA(
-          isA<AgyToolGateError>().having((e) => e.tool, 'tool', 'list_resources'),
+          isA<AgyToolGateError>().having(
+            (e) => e.tool,
+            'tool',
+            'list_resources',
+          ),
         ),
       );
     });
@@ -394,7 +414,9 @@ void main() {
             })}\n',
           ),
         ),
-        throwsA(isA<AgyToolGateError>().having((e) => e.tool, 'tool', 'run_command')),
+        throwsA(
+          isA<AgyToolGateError>().having((e) => e.tool, 'tool', 'run_command'),
+        ),
       );
 
       final badType = AgyStreamScanner();
@@ -403,12 +425,7 @@ void main() {
           utf8.encode(
             '${jsonEncode({
               'event': 'step_update',
-              'step_update': {
-                'step_index': 3,
-                'state': 'DONE',
-                'step_type': 'custom_tool',
-                'tool_name': 'search_web',
-              },
+              'step_update': {'step_index': 3, 'state': 'DONE', 'step_type': 'custom_tool', 'tool_name': 'search_web'},
             })}\n',
           ),
         ),
@@ -420,18 +437,15 @@ void main() {
         utf8.encode(
           '${jsonEncode({
             'event': 'step_update',
-            'step_update': {
-              'step_index': 5,
-              'state': 'ACTIVE',
-              'step_type': 'tool',
-              'tool_name': 'run_command',
-            },
+            'step_update': {'step_index': 5, 'state': 'ACTIVE', 'step_type': 'tool', 'tool_name': 'run_command'},
           })}\n',
         ),
       );
       expect(
         () => nonTerminal.finish(),
-        throwsA(isA<AgyToolGateError>().having((e) => e.tool, 'tool', 'run_command')),
+        throwsA(
+          isA<AgyToolGateError>().having((e) => e.tool, 'tool', 'run_command'),
+        ),
       );
     });
   });

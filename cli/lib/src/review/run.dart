@@ -1728,11 +1728,7 @@ Future<Map<String, Object?>> runReviewer({
       'invalid_output',
       e.message,
       code: 3,
-      extra: {
-        'status': 'invalid',
-        'route': route,
-        'receipt': gateReceipt,
-      },
+      extra: {'status': 'invalid', 'route': route, 'receipt': gateReceipt},
     );
   }
   var actualModel = 'unknown';
