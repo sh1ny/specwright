@@ -11,3 +11,5 @@ VERDICT: SKIPPED_LIGHT
 CHANGES_APPLIED: n/a
 
 The checked source and fixtures support the five corrections; no runtime behavior, interface, or state changes. The replacement requirements explicitly remove obsolete scenarios rather than dropping them from modified blocks.
+
+Pre-ship clarification: the fixed `--timeout` inputs have direct native coverage; the frozen fixtures do not pass that option. The change remains LIGHT.

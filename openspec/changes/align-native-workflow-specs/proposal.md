@@ -41,7 +41,7 @@ Manual check approved under #258. The linked worktree was clean on the assigned 
 
 ## Release Notes
 
-Specification-only change. No user-visible behavior changed; omit from batch release notes.
+Specification-only change. No user-visible behavior changed.
 
 ### Fixed
 

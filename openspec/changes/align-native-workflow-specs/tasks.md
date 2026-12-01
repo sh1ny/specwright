@@ -14,7 +14,7 @@ The deltas describe existing behavior. No runtime test needs to fail before a sp
 | Native PR contracts | Stale revision posts nothing | `evals/pr-pair/test_pr_reply.py` | `test_reply_refuses_a_changed_rev` | green |
 | Native PR contracts | Removed reviewer flag | `evals/pr-pair/test_pr_snapshot.py` | `test_reviewer_flag_exits_2_naming_reviewer_config` | green |
 | Native PR contracts | Reviewer config cannot be parsed | `evals/pr-pair/test_parity.py` | `test_bad_reviewer_config_exits_2_before_gh` | green |
-| Snapshot precedence | A fixed case differs from its record | `evals/pr-pair/test_parity.py` | `test_fixed_cases_are_listed_differences` | green |
+| Snapshot precedence | A fixed input has no frozen case | `evals/pr-pair/test_parity.py` | `test_fixed_cases_are_listed_differences` | green |
 | Snapshot precedence | An unaffected case still matches its record | `evals/pr-pair/test_parity.py` | `test_full_for_each_kind` | green |
 | Changed paths | Renamed, deleted and untracked paths count | `evals/runner/test_changed.py` | `test_renamed_deleted_and_untracked_paths_count` | green |
 | Changed paths | A change to the native release command | `evals/runner/test_changed.py`; classify native paths against `evals/suites.json` without running suites | `test_one_mapped_path_runs_only_its_suite`; `classify` for the release example | green |
@@ -37,5 +37,4 @@ The deltas describe existing behavior. No runtime test needs to fail before a sp
 
 ## Workflow follow-up
 
-- Run pre-ship review, open the PR with all five closing references, and watch it to a reviewed, green head.
-- Archive on the PR branch, validate the resulting specs, and leave the merge to the owner.
+PR acceptance: all five closing references, green checks and reviews before archive, and strict validation of the synced specs on the PR branch. Merge is outside this change.

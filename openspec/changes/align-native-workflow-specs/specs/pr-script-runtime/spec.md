@@ -4,6 +4,10 @@
 **Reason:** Neither command runs through a shim, and matching script bytes is no longer the output contract.
 **Migration:** Use the direct commands described by "sw pr snapshot and sw pr reply have native output contracts".
 
+### Requirement: Fixed snapshot defects are exceptions to the scripts' contract
+**Reason:** Some fixes are tested directly on the native binary, rather than against a frozen case.
+**Migration:** See "Fixed snapshot outcomes take precedence" for the native fixes and the role of the frozen records.
+
 ## ADDED Requirements
 
 ### Requirement: sw pr snapshot and sw pr reply have native output contracts
@@ -25,14 +29,12 @@ Call `sw pr snapshot` and `sw pr reply` directly. Snapshot SHALL report PR state
 - **WHEN** `sw pr snapshot 12 --reviewer-config cfg.json` runs with malformed JSON in `cfg.json`
 - **THEN** it exits 2 before any `gh` call, with no snapshot and a stderr line prefixed `reviewers.py:`
 
-## MODIFIED Requirements
+### Requirement: Fixed snapshot outcomes take precedence
+The requirements for decimal `--timeout`, material-file write failures, and merged log ordering SHALL override the general native snapshot output and project-selection contracts where they differ. Unaffected outcomes SHALL still follow the general contracts. The frozen oracle records are evidence for covered workflow outcomes, not a byte-for-byte output contract.
 
-### Requirement: Fixed snapshot defects are exceptions to the scripts' contract
-The three requirements below override the native snapshot contract and "PR snapshots and replies run in the project's sw" wherever they differ, for `sw pr snapshot` only. Unaffected outcomes SHALL still follow both contracts. The frozen oracle records remain evidence for workflow outcomes, not a byte-for-byte output contract.
-
-#### Scenario: A fixed case differs from its record
-- **WHEN** the parity eval runs a case whose output one of these fixes changes
-- **THEN** that case is listed as a difference and its new outcome is asserted by its own test, while the frozen record is left unchanged
+#### Scenario: A fixed input has no frozen case
+- **WHEN** the parity eval tests an invalid `--timeout` value not used by the frozen fixtures
+- **THEN** it checks the native command directly for exit 2, empty stdout, a diagnostic naming `--timeout` and the value, and no `gh` call; it leaves the frozen records unchanged
 
 #### Scenario: An unaffected case still matches its record
 - **WHEN** the parity eval runs any other snapshot case
