@@ -45,6 +45,8 @@ String readReference(Directory tree, String name) =>
         .readAsStringSync()
         .replaceAll('\r\n', '\n');
 
+/// Writes `references.g.dart` under the checkout at [tree].
+///
 /// C1: Matching output stays untouched, including a CRLF checkout. Publish a
 /// change by renaming a complete sibling file, never by unlinking or
 /// truncating the destination.
