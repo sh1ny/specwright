@@ -1,6 +1,6 @@
 ---
 name: specwright-review
-description: "Reviewer routes and the pre-ship review for Specwright changes. Chooses the reviewer (codex, claude, omp CLI or the specwright-reviewer subagent) from review.order, runs it isolated and read-only through the project's `sw` binary, validates the output and fails closed. Pre-ship mode reviews the finished main...<change branch tip> diff before the first PR or a local merge, blocks on P0/P1 findings, and sets the rules for fixes, waivers and spec amendments. Triggers: 'review before ship', 'run the pre-ship review', a design review step (FULL tier, roadmap baseline) choosing its reviewer, or specwright-commit, specwright-pr ship and specwright-finish calling it."
+description: "Reviewer routes and the pre-ship review for Specwright changes. Chooses the reviewer (codex, claude, omp, agy CLI or the specwright-reviewer subagent) from review.order, runs it isolated and read-only through the project's `sw` binary, validates the output and fails closed. Pre-ship mode reviews the finished main...<change branch tip> diff before the first PR or a local merge, blocks on P0/P1 findings, and sets the rules for fixes, waivers and spec amendments. Triggers: 'review before ship', 'run the pre-ship review', a design review step (FULL tier, roadmap baseline) choosing its reviewer, or specwright-commit, specwright-pr ship and specwright-finish calling it."
 metadata:
   version: 0.44.0
 ---
@@ -18,10 +18,10 @@ Read from `openspec/specwright.yaml`; every key is optional:
 ```yaml
 review:
   cross_model: true          # false = the specwright-reviewer subagent only, no CLI
-  order: [codex, claude, omp] # routes tried in order; the current harness is skipped
+  order: [codex, claude, omp] # routes tried in order (agy is opt-in); the current harness is skipped
   models:                    # per route; omit = the CLI's default
     omp: "@default"          # an OMP role (@slow) or provider/id
-  thinking: {}               # per route: codex reasoning effort, claude --effort, omp --thinking (provider/id only)
+  thinking: {}               # per route: codex reasoning effort, claude/agy --effort, omp --thinking (provider/id only)
   timeout: 20m               # per review run; the reviewer is killed after it
   max_diff_kb: 1024          # pre-ship input bound (code + store diff); over it, no review runs
   preship: true              # false = no pre-ship review and no ship/merge gate
@@ -35,9 +35,11 @@ review:
     omp:
       tools: [read, grep, glob]
       args: []
+    agy:
+      args: []               # extra argv tokens only; no tools or disable keys
 ```
 
-`tools` replaces the Claude/OMP tool list; an empty list means no tools. Codex has no `tools` setting. Codex `disable` adds to its fixed feature disables; an empty list cannot restore a disabled feature. All lists contain strings. Extra `args` cannot replace or weaken fixed isolation, tool selection, model/thinking, output capture or settings. Use `review.models`, `review.thinking` and the route's `tools` instead of their CLI flags. Known unsafe tools, protected flags and their aliases (including Codex `--yolo` and `--not-so-yolo`) stop with `route_setting_unsafe`; malformed route controls stop with `bad_route_setting`. Unsupported YAML (a plain `yes` or `no` for a boolean: write `true` or `false`) stops with `bad_settings`, naming its line. Validate every route before any CLI probe, even when `cross_model: false` or another route would run.
+`tools` replaces the Claude/OMP tool list; an empty list means no tools. Codex and `agy` have no `tools` setting. Codex `disable` adds to its fixed feature disables; an empty list cannot restore a disabled feature. All lists contain strings. Extra `args` cannot replace or weaken fixed isolation, tool selection, model/thinking, output capture or settings. Use `review.models`, `review.thinking` and the route's `tools` instead of their CLI flags. Known unsafe tools, protected flags and their aliases (including Codex `--yolo` and `--not-so-yolo`) stop with `route_setting_unsafe`; malformed route controls stop with `bad_route_setting`. Unsupported YAML (a plain `yes` or `no` for a boolean: write `true` or `false`) stops with `bad_settings`, naming its line. Validate every route before any CLI probe, even when `cross_model: false` or another route would run.
 
 Refuse Codex `-c profile=...` and every `profiles` table/child override as aliases of protected profile/settings sources. Refuse `model_provider` and `model_providers` overrides, including tables and children: provider `auth.command` programs run outside the tool sandbox. Refuse `notify` overrides for the same host-command boundary. Refuse OMP `fetch` both in route settings and in the fixed hook, independently of its disabled overlay.
 
@@ -45,11 +47,13 @@ Codex always disables `apps`, `browser_use`, `browser_use_external`, `computer_u
 
 OMP must be version 18.19.0 or newer; older or unparseable versions are skipped. Its fixed overlay sets `autolearn.enabled`, `memories.enabled`, `find.enabled` and `fetch.enabled` to `false`, and it uses a private session. Never remove these controls or permit user settings, extensions or skills to restore the refused capabilities.
 
+`agy` (opt-in; not in default `review.order`) must be version 1.5.21 or newer and probes sign-in and optional `review.models.agy` through `agy models` (never reading credential files). Workspaces with `hooks.json`, `mcp_config.json`, `plugins.json`, or `plugins/` under `.agents/`, `.agent/`, `_agents/`, or `_agent/` skip `agy` in `select` (code checkout) and fail closed (`agy_workspace_config`) before launch in `run` (reviewed checkout, pre-ship snapshot, and store). It runs `stream-json` stdin/stdout with `--disable-slash-commands`, `--add-dir`, `--json-schema` (pre-ship), and a temporary `--settings` file denying `write_file(*)`, `command(*)`, `read_url(*)`, `execute_url(*)`, `download_url(*)`, and `mcp(*)`. Unblocked non-read-only tool steps in stdout stop the process and fail closed (`status: invalid`). Known limits (ADR 0048): user-level global hooks (`~/.gemini/config/hooks.json`), global plugins (`~/.gemini/config/plugins/`), global MCP servers (`~/.gemini/config/mcp_config.json`), global rules, `GEMINI.md`/`AGENTS.md`, headless conversation history, and unset-model reporting (`actual_model: unknown`); `search_web` and MCP `list_resources` can run before the stdout gate stops `agy`, so a query from a private diff can leave the machine before the run fails. A non-Gemini `review.models.agy` warns and still runs.
+
 ## Routes
 
 Every review (design or pre-ship) picks its reviewer the same way:
 
-1. **Select:** `<sw> review select --runtime <claude|codex|omp|agy|other>`. Name the current harness; in Antigravity, pass `--runtime agy`. `agy` names a host, not a CLI route in `review.order`. `other` skips nothing. Save the JSON for `run` or `record` as `--selection`: `route` is `codex`, `claude`, `omp` or `subagent`; `skipped` lists route names and reasons; `model` and `thinking` name the requested settings. Exit 1 for an unknown `review.order` name: stop and show the message.
+1. **Select:** `<sw> review select --runtime <claude|codex|omp|agy|other>`. Name the current harness; in Antigravity, pass `--runtime agy` (which skips `agy` with reason `current runtime` when `agy` is in `review.order`). `other` skips nothing. Save the JSON for `run` or `record` as `--selection`: `route` is `codex`, `claude`, `omp`, `agy` or `subagent`; `skipped` lists route names and reasons; `model` and `thinking` name the requested settings. Exit 1 for an unknown `review.order` name: stop and show the message.
 2. **CLI route** → `run` (below). `<sw> review` builds the fixed isolation flags plus validated route controls; never construct a reviewer command line yourself.
 3. **`subagent`** → dispatch the `specwright-reviewer` agent with file paths, never your reasoning, then validate what it wrote with `record` (below). If no such agent is installed, stop and tell the user.
    In Antigravity, use `invoke_subagent` for `specwright-reviewer` only when it appears in the loaded `<subagents>` catalog. Retain its conversation ID and wait for the worker to finish before checking the report. The launch receipt is not a result. If dispatch fails or the finished worker's report is missing or invalid, stop without replacing any published review, recording a pass or selecting another route. If it stalls, cancel it through Antigravity and confirm it has stopped. Its permissions are not CLI-route isolation.

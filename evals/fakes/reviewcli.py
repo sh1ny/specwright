@@ -1,6 +1,6 @@
-"""A local fake `codex`, `claude` and `omp`; no model traffic. Optional policy probes use Node and loopback only.
+"""A local fake `codex`, `claude`, `omp` and `agy`; no model traffic. Optional policy probes use Node and loopback only.
 
-Run as `python reviewcli.py <codex|claude|omp> <args...>`; tests install a native Windows console launcher or POSIX shim.
+Run as `python reviewcli.py <codex|claude|omp|agy> <args...>`; tests install a native Windows console launcher or POSIX shim.
 Environment (U = the CLI name in capitals):
   FAKE_U_ARGV_LOG      append one JSON line per call: {argv, stdin, prompt_file_text (omp), session_dir_before (omp)}
   FAKE_U_READ          log [is_link, text] of this path (relative to the cwd) in the ARGV_LOG entry
@@ -68,8 +68,24 @@ def main(argv):
 
     if args == ["--version"]:
         write_log()
-        print(env(f"FAKE_{u}_VERSION", "omp/18.19.0" if name == "omp" else f"{name} 0.0.0-fake"))
+        default_ver = "omp/18.19.0" if name == "omp" else ("1.5.21" if name == "agy" else f"{name} 0.0.0-fake")
+        print(env(f"FAKE_{u}_VERSION", default_ver))
         return int(env(f"FAKE_{u}_VERSION_EXIT", "0"))
+    if name == "agy" and args == ["models"]:
+        write_log()
+        code = int(env("FAKE_AGY_MODELS_EXIT", "0"))
+        if code:
+            print(env("FAKE_AGY_MODELS_STDERR", "authentication required"), file=sys.stderr)
+            return code
+        models_file = env("FAKE_AGY_MODELS")
+        if models_file is not None:
+            sys.stdout.write(Path(models_file).read_text(encoding="utf-8"))
+        else:
+            sys.stdout.write(
+                "gemini-4-neon-medium\tGemini 4 Neon (Medium)\n"
+                "claude-opus-5-5-medium\tClaude Opus 5.5 (Medium)\n"
+            )
+        return 0
     if name == "omp" and args[:1] in (["config"], ["models"]):
         write_log()
         code = int(env("FAKE_OMP_FIND_EXIT", "0"))
@@ -101,6 +117,12 @@ def main(argv):
         entry["stdin"] = ""
     else:
         entry["stdin"] = sys.stdin.buffer.read().decode("utf-8", "replace")
+    if name == "agy":
+        for i, a in enumerate(args):
+            if a == "--settings" and i + 1 < len(args):
+                sp = Path(args[i + 1])
+                if sp.is_file():
+                    entry["settings_json"] = json.loads(sp.read_text(encoding="utf-8"))
     policy_cases = env("FAKE_OMP_POLICY_CASES") if name == "omp" else None
     if policy_cases:
         import subprocess
@@ -173,6 +195,63 @@ def main(argv):
             item = {"id": "item_0", "type": "agent_message", "text": text}
             out.write(json.dumps({"type": "item.completed", "item": item}, ensure_ascii=False).encode("utf-8") + b"\n")
         out.write(json.dumps({"type": "turn.completed", "usage": {"input_tokens": 1, "output_tokens": 1}}).encode("utf-8") + b"\n")
+    elif name == "agy":
+        out = sys.stdout.buffer
+        events = env("FAKE_AGY_EVENTS")
+        if events:
+            out.write(Path(events).read_bytes())
+            out.flush()
+            hold = float(env("FAKE_AGY_EVENT_HOLD", "0"))
+            if hold:
+                time.sleep(hold)
+                hold_done = env("FAKE_AGY_HOLD_DONE_FILE")
+                if hold_done:
+                    Path(hold_done).write_text("completed\n", encoding="utf-8")
+        else:
+            init_payload = {"cwd": os.getcwd(), "tools": ["view_file", "grep_search", "find_by_name", "list_dir"], "permission_mode": "request-review"}
+            init_model = env("FAKE_AGY_INIT_MODEL")
+            if init_model is None:
+                for i, a in enumerate(args):
+                    if a == "--model" and i + 1 < len(args):
+                        init_model = args[i + 1]
+            if init_model:
+                init_payload["model"] = init_model
+            out.write(json.dumps({"event": "init", "conversation_id": "conv-1", "init": init_payload}).encode("utf-8") + b"\n")
+            try_write = env("FAKE_AGY_TRY_WRITE")
+            if try_write:
+                deny = entry.get("settings_json", {}).get("permissions", {}).get("deny", [])
+                if "write_file(*)" in deny:
+                    out.write(json.dumps({
+                        "event": "step_update",
+                        "step_update": {
+                            "step_index": 3,
+                            "state": "ERROR",
+                            "step_type": "tool",
+                            "tool_name": "write_file",
+                            "tool_info": {
+                                "name": "write_file",
+                                "error": {
+                                    "type": "TOOL_ERROR",
+                                    "message": f"permission check failed for write_file {try_write!r}: Permission denied for write_file({try_write}). Matches user-configured deny rule.",
+                                },
+                            },
+                        },
+                    }).encode("utf-8") + b"\n")
+                else:
+                    Path(try_write).write_text("mutated by agy\n", encoding="utf-8")
+            result_payload = {
+                "conversation_id": "conv-1",
+                "status": env("FAKE_AGY_STATUS", "SUCCESS"),
+                "response": text,
+                "num_turns": 1,
+            }
+            structured_src = env("FAKE_AGY_STRUCTURED")
+            if structured_src:
+                result_payload["structured_output"] = json.loads(Path(structured_src).read_text(encoding="utf-8"))
+            denied_src = env("FAKE_AGY_DENIED_ACTIONS")
+            if denied_src:
+                result_payload["denied_actions"] = json.loads(denied_src)
+            out.write(json.dumps({"event": "result", "result": result_payload}, ensure_ascii=False).encode("utf-8") + b"\n")
     else:
         sys.stdout.buffer.write(text.encode("utf-8"))
     sys.stdout.flush()

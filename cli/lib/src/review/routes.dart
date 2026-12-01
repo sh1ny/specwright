@@ -33,13 +33,31 @@ const List<String> codexDefaultDisable = [
 /// and auto-learning; older versions must not be used for a review (C10).
 const String ompMinVersion = '18.19.0';
 
-const List<String> _routeNames = ['codex', 'claude', 'omp'];
+/// Minimum Antigravity CLI (`agy`) version whose headless `--settings` deny
+/// rules and `stream-json` output were verified to ADR 0035 C11 standards;
+/// older or unparseable versions must be skipped in `select` and refused with
+/// `agy_too_old` in `run` (C3).
+const String agyMinVersion = '1.5.21';
+
+/// Documented `permissions.deny` rules written to `agy-settings.json` for every
+/// `agy` review run.
+const List<String> agyDefaultDeny = [
+  'write_file(*)',
+  'command(*)',
+  'read_url(*)',
+  'execute_url(*)',
+  'download_url(*)',
+  'mcp(*)',
+];
+
+const List<String> _routeNames = ['codex', 'claude', 'omp', 'agy'];
 const List<String> _claudeDefaultTools = ['Read', 'Grep', 'Glob'];
 const List<String> _ompDefaultTools = ['read', 'grep', 'glob'];
 const Map<String, List<String>> _routeKeys = {
   'codex': ['disable', 'args'],
   'claude': ['tools', 'args'],
   'omp': ['tools', 'args'],
+  'agy': ['args'],
 };
 
 const Set<String> _claudeUnsafeTools = {
@@ -141,6 +159,36 @@ const Map<String, Set<String>> _unsafeFlags = {
     '-m',
     '--model',
   },
+  'agy': {
+    '-p',
+    '--print',
+    '--prompt',
+    '-i',
+    '--prompt-interactive',
+    '--settings',
+    '--dangerously-skip-permissions',
+    '--mode',
+    '--sandbox',
+    '--add-dir',
+    '--model',
+    '--effort',
+    '--agent',
+    '-c',
+    '--continue',
+    '-r',
+    '--conversation',
+    '--resume',
+    '--project',
+    '--new-project',
+    '--remote-agent',
+    '--remote-control',
+    '--input-format',
+    '--output-format',
+    '--json-schema',
+    '--disable-slash-commands',
+    '--log-file',
+    '--print-timeout',
+  },
 };
 
 const Map<String, String> _settingAlternatives = {
@@ -149,6 +197,7 @@ const Map<String, String> _settingAlternatives = {
   '-m': 'review.models.<route>',
   '--effort': 'review.thinking.<route>',
   '--thinking': 'review.thinking.<route>',
+  '--print-timeout': 'review.timeout',
 };
 
 /// The immutable, checked settings for one reviewer route.
@@ -228,7 +277,7 @@ Map<String, RouteConfig> parseReviewRoutes(Object? raw) {
     final args = fields.containsKey('args')
         ? _stringList(fields['args'], 'review.routes.$route.args')
         : const <String>[];
-    final tools = route == 'codex'
+    final tools = (route == 'codex' || route == 'agy')
         ? null
         : fields.containsKey('tools')
         ? _stringList(fields['tools'], 'review.routes.$route.tools')
@@ -241,6 +290,8 @@ Map<String, RouteConfig> parseReviewRoutes(Object? raw) {
                 ? _stringList(fields['disable'], 'review.routes.codex.disable')
                 : const <String>[],
           )
+        : route == 'agy'
+        ? agyDefaultDeny
         : const <String>[];
 
     if (tools != null) _validateTools(route, tools);
@@ -424,6 +475,24 @@ bool ompVersionSupported(String version) {
   return match.group(4) == null;
 }
 
+/// Whether an Antigravity CLI (`agy`) version string meets [agyMinVersion].
+bool agyVersionSupported(String version) {
+  final match = RegExp(
+    r'^(?:agy/)?v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$',
+    caseSensitive: false,
+  ).firstMatch(version.trim());
+  if (match == null) return false;
+
+  final major = int.tryParse(match.group(1)!);
+  final minor = int.tryParse(match.group(2)!);
+  final patch = int.tryParse(match.group(3)!);
+  if (major == null || minor == null || patch == null) return false;
+  if (major != 1) return major > 1;
+  if (minor != 5) return minor > 5;
+  if (patch != 21) return patch > 21;
+  return match.group(4) == null;
+}
+
 /// Reads only a plain-name `windows.sandbox` value from Codex's TOML config.
 /// The file is consulted only on Windows; read and parse failures are ignored.
 String? readWindowsSandbox({bool? windows, Map<String, String>? environment}) {
@@ -490,7 +559,12 @@ class ReviewCommand {
 }
 
 /// Builds one fixed reviewer command plus its checked settings without starting
-/// a child process. OMP artifacts are written only under [workDir].
+/// a child process. OMP and `agy` work files are written only under [workDir].
+///
+/// For `agy`, this builder invokes only the stock user-installed `agy` binary
+/// through documented flags for a single bounded review task; never patch or
+/// intercept `agy` internals and never repurpose this builder as a general
+/// model proxy or external agent loop (C4).
 ReviewCommand buildReviewCommand({
   required String route,
   required String executable,
@@ -505,7 +579,11 @@ ReviewCommand buildReviewCommand({
   List<String> allowedDirs = const [],
 }) {
   if (!_routeNames.contains(route)) {
-    throw ArgumentError.value(route, 'route', 'must be codex, claude, or omp');
+    throw ArgumentError.value(
+      route,
+      'route',
+      'must be codex, claude, omp, or agy',
+    );
   }
 
   final copied = <String>[];
@@ -652,6 +730,60 @@ ReviewCommand buildReviewCommand({
         policyId: OmpLocalPolicy.id,
         policySha256: OmpLocalPolicy.sha256,
         sessionDir: session,
+      );
+
+    case 'agy':
+      final workPath = workDir.absolute.path;
+      Directory(workPath).createSync(recursive: true);
+      final settingsFile = File(p.join(workPath, 'agy-settings.json'))
+        ..writeAsStringSync(
+          '${jsonEncode({
+            'permissions': {'deny': agyDefaultDeny},
+          })}\n',
+          encoding: utf8,
+          flush: true,
+        );
+      final promptText = File(promptPath).readAsStringSync(encoding: utf8);
+      final streamPromptFile = File(p.join(workPath, 'agy-prompt.jsonl'))
+        ..writeAsStringSync(
+          '${jsonEncode({
+            'event': 'user',
+            'message': {'content': promptText},
+          })}\n',
+          encoding: utf8,
+          flush: true,
+        );
+      copied.addAll([
+        executable,
+        '--input-format',
+        'stream-json',
+        '--output-format',
+        'stream-json',
+        '--disable-slash-commands',
+        '--settings',
+        settingsFile.absolute.path,
+      ]);
+      for (final dir in allowedDirs) {
+        copied.addAll(['--add-dir', dir]);
+      }
+      if (kind == 'preship' && schemaPath != null) {
+        copied.addAll(['--json-schema', schemaPath]);
+      }
+      if (model != null && model.isNotEmpty) {
+        copied.addAll(['--model', model]);
+      }
+      if (thinking != null && thinking.isNotEmpty) {
+        copied.addAll(['--effort', thinking]);
+      }
+      copied.addAll(config.args);
+      return ReviewCommand._(
+        argv: copied,
+        stdinPath: streamPromptFile.absolute.path,
+        overlay: const {},
+        policyPath: null,
+        policyId: null,
+        policySha256: null,
+        sessionDir: null,
       );
   }
 

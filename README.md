@@ -16,7 +16,7 @@ A lightweight spec-driven development bundle for AI coding agents, built on [Ope
 ## ✨ What it adds
 
 - 🏗️ **Architecture reasoning, scaled to the change.** Every design starts with a six-trigger triage. No trigger → a few lines. Any trigger → state ownership, failure visibility, resource bounds, flow gaps and a mechanism ledger, then a fresh-context, ideally cross-model review that gates the tasks.
-- 🔍 **Pre-ship review.** Before the first PR or a local merge, Specwright selects an isolated reviewer CLI (Codex, Claude Code or OMP), or uses the current harness's native reviewer as a fallback. Fix blocking findings or waive them before shipping.
+- 🔍 **Pre-ship review.** Before the first PR or a local merge, Specwright selects an isolated reviewer CLI (Codex, Claude Code, OMP or opt-in Antigravity), or uses the current harness's native reviewer as a fallback. Fix blocking findings or waive them before shipping.
 - 🧪 **Test discipline.** Every requirement needs a failure scenario; every scenario maps to a named test that goes red → green during apply.
 - 📜 **Durable decisions.** Immutable, supersedable ADRs, indexed in the project's architecture file.
 - 🌿 **Git workflow.** A branch per change, one commit per task (or per task group with `commit_granularity: group`), and a finish step that merges locally or goes through a GitHub PR.
@@ -675,13 +675,14 @@ How much **init**, **close** and **pack** ask you is set by `project.decision_ma
 
 `review.routes` is validated before any CLI probe: malformed controls stop with `bad_route_setting`, known unsafe tools/flags with `route_setting_unsafe`. Unsupported YAML stops with `bad_settings`, naming its line. Extra `args` never override fixed isolation. Receipts expose effective `tools`, `disabled`, `extra_args` and `overlay`; OMP adds `policy_id` and `policy_sha256`.
 
-Antigravity passes `--runtime agy` to `sw review select`. It can use any of the configured CLI reviewers below. Do not put `agy` in `review.order`; it is a host name, not a reviewer CLI.
+Antigravity passes `--runtime agy` to `sw review select`. It skips `agy` with reason `current runtime` when `agy` is in `review.order`, and can use any other configured CLI reviewer below. Other harnesses can opt into `agy` as a reviewer route by adding `agy` to `review.order` (default remains `[codex, claude, omp]`).
 
 | Route | Fixed/default controls | Optional settings |
 |---|---|---|
 | `codex` | Fixed read-only isolation; disables `apps`, `browser_use`, `browser_use_external`, `computer_use`, `in_app_browser`, `image_generation`, `memories`, `hooks`, `plugins`, `remote_plugin`, `tool_suggest`, `skill_search`, `skill_mcp_dependency_install`, `goals`, `sleep_tool` | `disable` adds features; `args` adds unprotected tokens. `profile`/`profiles` sources, `model_provider`/`model_providers` auth sources and out-of-sandbox `notify` commands are refused. No `tools` key. |
 | `claude` | Restricted invocation; default tools `Read`, `Grep`, `Glob` | `tools` replaces the list (`[]` = none); `args` adds unprotected tokens. |
 | `omp` | ≥18.19.0; default `read`, `grep`, `glob`; private session; memory/auto-learning/find/fetch disabled; exactly one fixed trusted local-target module, user extensions disabled; bare open-ended reads forced explicitly local | `tools` replaces the list (`[]` = none); `args` adds unprotected tokens. Network `fetch` is refused in settings and the hook, not only disabled by the overlay. Optional LSP permits nine read-only actions. The policy is not an OS sandbox: provider transport, filesystem mounts, trusted native tools and language servers are outside its lexical target boundary. |
+| `agy` | Opt-in (not in default `review.order`); ≥1.5.21; skipped/refused before launch if the workspace has `hooks.json`, `mcp_config.json`, `plugins.json`, or `plugins/` under `.agents/`/`.agent/`/`_agents/`/`_agent/`; probed via `agy models`; `stream-json` stdin/stdout; `--disable-slash-commands`; `--add-dir`; `--json-schema` (pre-ship); temporary `--settings` denying `write_file(*)`, `command(*)`, `read_url(*)`, `execute_url(*)`, `download_url(*)`, `mcp(*)`; stops and fails closed on unblocked non-read-only tool steps in stdout | `args` adds unprotected tokens (no `tools` or `disable` keys). Known limits (ADR 0048): user-level global hooks (`~/.gemini/config/hooks.json`), global plugins (`~/.gemini/config/plugins/`), global MCP servers (`~/.gemini/config/mcp_config.json`), global rules, and `GEMINI.md`/`AGENTS.md` still load; `search_web` and MCP `list_resources` can complete before the stdout tool gate stops `agy` (so a query built from a private diff can leave the machine before the run fails), and the gate sees only steps in `agy`'s own stream; headless runs have no ephemeral switch; omitting `review.models.agy` leaves `actual_model: unknown`. |
 
 
 ### Agents
@@ -734,8 +735,7 @@ github:
 
 review:
   cross_model: true             # false = design and pre-ship reviews use the specwright-reviewer agent, never another model's CLI
-  order: [codex, claude, omp]   # reviewer CLIs tried in order; the harness you run in is skipped
-  # Antigravity is a host, not a reviewer CLI to add to order.
+  order: [codex, claude, omp]   # reviewer CLIs tried in order (agy is opt-in); the harness you run in is skipped
   models: { omp: "@slow" }      # per route; omit = the CLI's default (OMP: @default)
   thinking: { codex: high }     # per route; omp only with a provider/id model
   timeout: 20m                  # a review still running after this fails
