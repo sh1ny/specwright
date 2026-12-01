@@ -2,7 +2,7 @@
 name: specwright-release
 description: "Prepare and publish Specwright releases through the project's `sw` binary. Batch mode collects archived notes and bumps the version on a dedicated release branch. Per-change mode bumps in each change and supports backfills. Triggers: 'prepare a release', 'publish v0.5.0', 'backfill a tag', or finish, PR watch or roadmap close offering a per-change release."
 metadata:
-  version: 0.42.0
+  version: 0.43.0
 ---
 
 # Specwright Release
