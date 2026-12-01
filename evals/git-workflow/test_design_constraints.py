@@ -107,6 +107,21 @@ class ReviewChecksCompleteness(unittest.TestCase):
 
 
 class TasksCarryEachEntry(unittest.TestCase):
+    def test_adr_task_between_verification_and_dependents(self):
+        t = artifact_instruction("tasks")
+        first_group = r"(?:first (?:task )?group|(?:task )?group 1)"
+        self.assertNotRegex(
+            t,
+            rf"(?i)\b(?:ADRs?\b[^.]*\b{first_group}|{first_group}\b[^.]*\bADRs?)\b",
+            "an ADR that depends on an assumption cannot require the first group",
+        )
+        self.assertRegex(
+            t,
+            r"(?i)ADR task after [^.]*verify tasks?[^.]*assumptions?[^.]*depends on"
+            r"[^.]*before the first task[^.]*(?:relies on|depends on) the ADR",
+            "verify the ADR's assumptions, write the ADR, then run its dependent tasks",
+        )
+
     def test_tasks_write_each_entry_at_destination(self):
         t = artifact_instruction("tasks")
         self.assertRegex(t, r"(?i)## Carried constraints", "the tasks instruction does not read the Carried constraints section")
