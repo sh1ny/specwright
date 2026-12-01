@@ -204,6 +204,9 @@ def main(argv):
             hold = float(env("FAKE_AGY_EVENT_HOLD", "0"))
             if hold:
                 time.sleep(hold)
+                hold_done = env("FAKE_AGY_HOLD_DONE_FILE")
+                if hold_done:
+                    Path(hold_done).write_text("completed\n", encoding="utf-8")
         else:
             init_payload = {"cwd": os.getcwd(), "tools": ["view_file", "grep_search", "find_by_name", "list_dir"], "permission_mode": "request-review"}
             init_model = env("FAKE_AGY_INIT_MODEL")

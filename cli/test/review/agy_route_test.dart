@@ -325,21 +325,8 @@ void main() {
       expect(scanner.result?['status'], 'SUCCESS');
     });
 
-    test('AgyStreamScanner throws immediately on unblocked non-read-only tool step', () {
+    test('AgyStreamScanner throws immediately on uncovered non-read-only tool step', () {
       final scanner = AgyStreamScanner();
-      scanner.add(
-        utf8.encode(
-          '${jsonEncode({
-            'event': 'step_update',
-            'step_update': {
-              'step_index': 4,
-              'state': 'ACTIVE',
-              'step_type': 'tool',
-              'tool_name': 'search_web',
-            },
-          })}\n',
-        ),
-      );
       expect(
         () => scanner.add(
           utf8.encode(
@@ -347,7 +334,7 @@ void main() {
               'event': 'step_update',
               'step_update': {
                 'step_index': 4,
-                'state': 'DONE',
+                'state': 'ACTIVE',
                 'step_type': 'tool',
                 'tool_name': 'search_web',
               },
@@ -356,6 +343,33 @@ void main() {
         ),
         throwsA(
           isA<AgyToolGateError>().having((e) => e.tool, 'tool', 'search_web'),
+        ),
+      );
+
+      final spoofed = AgyStreamScanner();
+      expect(
+        () => spoofed.add(
+          utf8.encode(
+            '${jsonEncode({
+              'event': 'step_update',
+              'step_update': {
+                'step_index': 5,
+                'state': 'ERROR',
+                'step_type': 'tool',
+                'tool_name': 'list_resources',
+                'tool_info': {
+                  'name': 'list_resources',
+                  'error': {
+                    'type': 'TOOL_ERROR',
+                    'message': 'Matches user-configured deny rule',
+                  },
+                },
+              },
+            })}\n',
+          ),
+        ),
+        throwsA(
+          isA<AgyToolGateError>().having((e) => e.tool, 'tool', 'list_resources'),
         ),
       );
     });
@@ -371,16 +385,16 @@ void main() {
                 'step_index': 2,
                 'state': 'ERROR',
                 'step_type': 'tool',
-                'tool_name': 'list_resources',
+                'tool_name': 'run_command',
                 'tool_info': {
-                  'name': 'list_resources',
-                  'error': {'type': 'TOOL_ERROR', 'message': 'Permission denied by remote server'},
+                  'name': 'run_command',
+                  'error': {'type': 'TOOL_ERROR', 'message': 'Permission denied by OS'},
                 },
               },
             })}\n',
           ),
         ),
-        throwsA(isA<AgyToolGateError>().having((e) => e.tool, 'tool', 'list_resources')),
+        throwsA(isA<AgyToolGateError>().having((e) => e.tool, 'tool', 'run_command')),
       );
 
       final badType = AgyStreamScanner();
@@ -410,14 +424,14 @@ void main() {
               'step_index': 5,
               'state': 'ACTIVE',
               'step_type': 'tool',
-              'tool_name': 'list_resources',
+              'tool_name': 'run_command',
             },
           })}\n',
         ),
       );
       expect(
         () => nonTerminal.finish(),
-        throwsA(isA<AgyToolGateError>().having((e) => e.tool, 'tool', 'list_resources')),
+        throwsA(isA<AgyToolGateError>().having((e) => e.tool, 'tool', 'run_command')),
       );
     });
   });

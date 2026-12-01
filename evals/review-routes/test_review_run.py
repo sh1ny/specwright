@@ -2190,7 +2190,9 @@ class AgyRouteTests(Base):
         self.install("agy")
         self.set_settings("review:\n  order: [agy]\n  timeout: 60s\n")
         pid_file = self.tmp / "agy.pid"
+        hold_done = self.tmp / "agy.hold_done"
         self.extra_env["FAKE_AGY_PID_FILE"] = str(pid_file)
+        self.extra_env["FAKE_AGY_HOLD_DONE_FILE"] = str(hold_done)
         events = [
             {"event": "init", "init": {"model": "gemini-4-neon-medium"}},
             {"event": "step_update", "step_update": {"step_index": 4, "state": "ACTIVE", "step_type": "tool", "tool_name": "search_web"}},
@@ -2205,8 +2207,9 @@ class AgyRouteTests(Base):
         self.assertIn("receipt", out)
         self.assertEqual(out["receipt"]["disabled"], self.EXPECTED_DENY)
         self.assertFalse((self.tmp / "review.md").exists())
-        if pid_file.exists():
-            self.assertFalse(pid_alive(int(pid_file.read_text(encoding="utf-8").strip())))
+        self.assertTrue(pid_file.exists(), "fake agy must record its PID before emitting events")
+        self.assertFalse(hold_done.exists(), "agy must be stopped before completing its post-event hold")
+        self.assertFalse(pid_alive(int(pid_file.read_text(encoding="utf-8").strip())))
 
     def test_agy_empty_success_and_denied_actions_invalid(self):
         self.install("agy")

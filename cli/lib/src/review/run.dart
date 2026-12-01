@@ -2624,6 +2624,33 @@ const Set<String> _agyReadOnlyTools = {
   'finish',
 };
 
+const Set<String> _agyDenyCoveredTools = {
+  'write_file',
+  'write_to_file',
+  'edit_file',
+  'replace_file_content',
+  'multi_replace_file_content',
+  'sed_file',
+  'notebook_edit',
+  'run_command',
+  'send_command_input',
+  'command_status',
+  'notebook_execution',
+  'read_url_content',
+  'open_browser_url',
+  'read_browser_page',
+  'browser_subagent',
+  'click_browser_pixel',
+  'execute_browser_javascript',
+  'list_browser_pages',
+  'call_mcp_tool',
+};
+
+bool _isAgyDenyCovered(String tool) =>
+    _agyDenyCoveredTools.contains(tool) ||
+    tool.startsWith('browser_') ||
+    tool.startsWith('capture_browser_');
+
 const String _agyDenyRuleMarker = 'Matches user-configured deny rule';
 
 /// Scans `agy --output-format stream-json` NDJSON output for `init.model`,
@@ -2735,6 +2762,13 @@ class AgyStreamScanner {
     }
 
     if (_agyReadOnlyTools.contains(tool)) return;
+
+    if (!_isAgyDenyCovered(tool)) {
+      throw AgyToolGateError(
+        tool,
+        'agy invoked uncovered non-read-only tool "$tool"',
+      );
+    }
 
     final stepKey = update['step_index'] ?? tool;
     final state = update['state'];
