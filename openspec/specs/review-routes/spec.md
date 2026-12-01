@@ -64,7 +64,7 @@ Each route SHALL retain fixed isolation flags alongside its effective tools, dis
 - **THEN** the command line adds no `windows.sandbox` setting
 
 ### Requirement: The review input is built by Specwright, within a bound
-For pre-ship, `sw` SHALL put the code patch and, when store-backed, the store patch into the prompt for a CLI reviewer. `sw` SHALL disable external diff drivers when it reads those patches and their changed paths, including patch reads for preflight. If the combined patch exceeds `review.max_diff_kb` (default 1024), preflight and run SHALL stop before any reviewer starts. A reviewer SHALL NOT receive a truncated patch from `sw`. Native reviewers retain their own input instructions.
+For pre-ship, `sw` SHALL put the code and optional store patches into the CLI reviewer prompt. It SHALL disable Git external diff drivers and text conversion when reading patches and changed paths for preflight and review. If the combined patch exceeds `review.max_diff_kb` (default 1024), preflight and run SHALL stop before any reviewer starts. `sw` SHALL NOT send a truncated patch. Native reviewers retain their own input instructions.
 
 #### Scenario: Route without a shell
 - **WHEN** a store-backed pre-ship review runs on `claude`, whose tools include no shell
@@ -81,6 +81,11 @@ For pre-ship, `sw` SHALL put the code patch and, when store-backed, the store pa
 #### Scenario: External diff configured for a combined diff over the bound
 - **WHEN** an external diff driver is configured and the code and store patches each fit the limit on their own but exceed it together with the driver disabled
 - **THEN** preflight and run report `diff_too_large` with the exact combined `size_bytes`, no reviewer executable is probed or run, and no findings or review record are written
+
+#### Scenario: Text conversion configured for text and binary files
+- **WHEN** the code and planning store configure Git text converters for changed text and binary files, and the combined patch fits the limit with conversion disabled
+- **THEN** preflight and review run no converters, and preflight reports the exact combined byte size of the unconverted Git patches
+- **AND** the CLI reviewer gets the changed paths and those patches, with Git's binary diff summaries instead of converted text
 
 ### Requirement: Review output is validated and fails closed
 A review from any route, the subagent included, SHALL count as done only when its output validates: a pre-ship review against the findings schema, a design review as a review file with exactly one `VERDICT:` line and exactly one `CHANGES_APPLIED:` line. A route that ran but whose output fails validation, or that passes the deadline, SHALL be a failed review that stops the caller. It SHALL NOT fall through to another route.
