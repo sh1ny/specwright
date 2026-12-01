@@ -27,7 +27,7 @@
 | review-routes → Reviewers run isolated and read-only | Codex on Windows with a sandbox setting | evals/review-routes/test_review_run.py | test_codex_windows_sandbox_forwarded | green |
 | review-routes → Reviewers run isolated and read-only | Codex on Windows without a usable setting | evals/review-routes/test_review_run.py | test_codex_windows_sandbox_ignored_when_missing_or_unsafe | green |
 | review-routes → Reviewers run isolated and read-only | Codex off Windows | evals/review-routes/test_review_run.py | test_codex_off_windows_ignores_sandbox | green |
-| review-routes → Reviewers run isolated and read-only | agy isolation flags and deny settings | cli/test/review/agy_route_test.dart | agy command includes fixed isolation flags and deny settings | red |
+| review-routes → Reviewers run isolated and read-only | agy isolation flags and deny settings | cli/test/review/agy_route_test.dart | agy command includes fixed isolation flags and deny settings | green |
 | review-routes → The size bound applies to the answer | Large OMP event stream with a small answer | evals/review-routes/test_review_run.py | test_omp_large_stream_small_answer | green |
 | review-routes → The size bound applies to the answer | OMP answer over the bound | evals/review-routes/test_review_run.py | test_omp_answer_over_bound | green |
 | review-routes → The size bound applies to the answer | OMP stream without a final message | evals/review-routes/test_review_run.py | test_omp_stream_without_agent_end | green |
@@ -43,7 +43,7 @@
 | review-routes → Each route's tools, features and extra flags are settings | OMP tool list from settings | cli/test/review/routes_test.dart | safe OMP replacement retains fixed controls and private policy | green |
 | review-routes → Each route's tools, features and extra flags are settings | Extra Codex feature disabled | cli/test/review/routes_test.dart | extra disabling is additive and preserves the safe core | green |
 | review-routes → Each route's tools, features and extra flags are settings | Extra flag passed | cli/test/review/routes_test.dart | harmless extra flags follow fixed controls and preserve prompt input | green |
-| review-routes → Each route's tools, features and extra flags are settings | Key on the wrong route | cli/test/review/agy_route_test.dart | agy rejects tools and disable route keys | red |
+| review-routes → Each route's tools, features and extra flags are settings | Key on the wrong route | cli/test/review/agy_route_test.dart | agy rejects tools and disable route keys | green |
 | review-routes → Each route's tools, features and extra flags are settings | Wrong value type | cli/test/review/routes_test.dart | rejects non-list route settings | green |
 | review-routes → A route setting that weakens isolation is refused | Shell tool for claude | cli/test/review/routes_test.dart | refuses unsafe claude tools | green |
 | review-routes → A route setting that weakens isolation is refused | OMP write and memory tools | cli/test/review/routes_test.dart | refuses unsafe omp tools | green |
@@ -51,7 +51,7 @@
 | review-routes → A route setting that weakens isolation is refused | Protected Codex key set through its parent table or quoting | cli/test/review/routes_test.dart | refuses protected codex -c keys | green |
 | review-routes → A route setting that weakens isolation is refused | Flag Specwright sets itself | cli/test/review/routes_test.dart | refuses protected omp args | green |
 | review-routes → A route setting that weakens isolation is refused | User-supplied OMP trusted module | cli/test/review/routes_test.dart | refuses omp --trusted-extension | green |
-| review-routes → A route setting that weakens isolation is refused | Protected flag in agy args | cli/test/review/agy_route_test.dart | agy refuses all 28 protected flags | red |
+| review-routes → A route setting that weakens isolation is refused | Protected flag in agy args | cli/test/review/agy_route_test.dart | agy refuses all 28 protected flags | green |
 | review-routes → Antigravity can select a reviewer as the host | An existing reviewer CLI is available | evals/review-routes/test_review_run.py | test_antigravity_runtime_selects_existing_route | red |
 | review-routes → Antigravity can select a reviewer as the host | No reviewer CLI is available to Antigravity | evals/review-routes/test_review_run.py | test_antigravity_runtime_falls_back | red |
 | review-routes → Antigravity can select a reviewer as the host | Antigravity opts out of cross-model review | evals/review-routes/test_review_run.py | test_antigravity_runtime_respects_cross_model_opt_out | green |
@@ -59,8 +59,8 @@
 
 ## 1. Route settings, version floor, and command builder
 
-- [ ] 1.1 Write failing Dart tests in `cli/test/review/agy_route_test.dart` for `agy` route settings (`args` only, rejecting `tools`/`disable`), all 28 refused flags, `agyVersionSupported` (`>= 1.5.21`), and `buildReviewCommand` (`--input-format stream-json`, `--output-format stream-json`, `--disable-slash-commands`, `--add-dir`, `--settings <file>` with 6 deny rules, `--json-schema`, `--model`, `--effort`, `<workDir>/agy-prompt.jsonl` stdin). Run `mise exec -- dart test test/review/agy_route_test.dart` from `cli/` and confirm red.
-- [ ] 1.2 Implement `agy` in `cli/lib/src/review/routes.dart` (adding `agyMinVersion` with C3 doc comment, `agyDefaultDeny`, `_routeNames`, `_routeKeys`, `_unsafeFlags['agy']`, `agyVersionSupported`, and `buildReviewCommand` `agy` case with C4 doc comment). Re-run `mise exec -- dart test test/review/agy_route_test.dart` and `test/review/routes_test.dart` and flip rows green.
+- [x] 1.1 Write failing Dart tests in `cli/test/review/agy_route_test.dart` for `agy` route settings (`args` only, rejecting `tools`/`disable`), all 28 refused flags, `agyVersionSupported` (`>= 1.5.21`), and `buildReviewCommand` (`--input-format stream-json`, `--output-format stream-json`, `--disable-slash-commands`, `--add-dir`, `--settings <file>` with 6 deny rules, `--json-schema`, `--model`, `--effort`, `<workDir>/agy-prompt.jsonl` stdin). Run `mise exec -- dart test test/review/agy_route_test.dart` from `cli/` and confirm red.
+- [x] 1.2 Implement `agy` in `cli/lib/src/review/routes.dart` (adding `agyMinVersion` with C3 doc comment, `agyDefaultDeny`, `_routeNames`, `_routeKeys`, `_unsafeFlags['agy']`, `agyVersionSupported`, and `buildReviewCommand` `agy` case with C4 doc comment). Re-run `mise exec -- dart test test/review/agy_route_test.dart` and `test/review/routes_test.dart` and flip rows green.
 
 ## 2. Probing, stream-json execution, read-only tool gate, and receipts
 
