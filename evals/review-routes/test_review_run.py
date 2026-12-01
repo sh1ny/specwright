@@ -42,10 +42,10 @@ def rmtree(p):
 
 
 def clean_path():
-    """PATH without any directory that holds a real codex, claude or omp, so `not installed` is real."""
+    """PATH without any directory that holds a real codex, claude, omp or agy, so `not installed` is real."""
     keep = []
     for d in os.environ.get("PATH", "").split(os.pathsep):
-        if d and not any(shutil.which(n, path=d) for n in ("codex", "claude", "omp")):
+        if d and not any(shutil.which(n, path=d) for n in ("codex", "claude", "omp", "agy")):
             keep.append(d)
     return os.pathsep.join(keep)
 
@@ -250,16 +250,17 @@ class SelectTests(Base):
         self.assertEqual(self.by_route(out), {"claude": "current runtime"})
 
     def test_antigravity_runtime_selects_existing_route(self):
-        self.install("codex")
+        self.install("codex", "agy")
+        self.set_settings("review:\n  order: [codex, agy]\n")
         out = self.select("agy")
         self.assertEqual(out["route"], "codex")
-        self.assertEqual(out["skipped"], [])
+        self.assertEqual(self.by_route(out), {"agy": "current runtime"})
 
     def test_antigravity_runtime_falls_back(self):
-        self.set_settings("review:\n  order: [codex]\n")
+        self.set_settings("review:\n  order: [codex, agy]\n")
         out = self.select("agy")
         self.assertEqual(out["route"], "subagent")
-        self.assertEqual(self.by_route(out), {"codex": "not installed"})
+        self.assertEqual(self.by_route(out), {"codex": "not installed", "agy": "current runtime"})
 
     def test_antigravity_runtime_respects_cross_model_opt_out(self):
         self.install("codex")
@@ -268,13 +269,19 @@ class SelectTests(Base):
         self.assertEqual(out["route"], "subagent")
         self.assertEqual(self.calls("codex"), [])
 
-    def test_antigravity_runtime_is_not_a_reviewer_route(self):
-        self.install("codex")
-        self.set_settings("review:\n  order: [codex, agy]\n")
-        out = self.select("agy", expect=1)
-        self.assertEqual(out["error"], "unknown_route")
-        self.assertEqual(out["unknown"], ["agy"])
-        self.assertEqual(self.calls("codex"), [])
+    def test_antigravity_configured_as_reviewer_route(self):
+        self.install("agy")
+        self.set_settings("review:\n  order: [agy]\n")
+        out = self.select("claude")
+        self.assertEqual(out["route"], "agy")
+        self.assertEqual(out["skipped"], [])
+
+    def test_select_unset_order_does_not_select_agy(self):
+        self.install("agy")
+        out = self.select("claude")
+        self.assertEqual(out["route"], "subagent")
+        self.assertNotIn("agy", self.by_route(out))
+        self.assertEqual(self.calls("agy"), [])
 
     def test_select_missing_first_route_takes_omp(self):
         self.install("claude", "omp")
@@ -296,11 +303,11 @@ class SelectTests(Base):
 
     def test_select_unknown_route_exits_1(self):
         self.install("codex")
-        self.set_settings("review:\n  order: [codex, gemini]\n")
+        self.set_settings("review:\n  order: [codex, unknown-cli]\n")
         out = self.select("claude", expect=1)
         self.assertFalse(out["ok"])
         self.assertNotIn("route", out)
-        for word in ("gemini", "codex", "claude", "omp"):
+        for word in ("unknown-cli", "codex", "claude", "omp", "agy"):
             self.assertIn(word, out["message"])
         self.assertEqual(self.calls("codex"), [])
 
@@ -2042,6 +2049,219 @@ class WindowsLineTests(Base):
         out = self.select("claude", expect=1)
         self.assertEqual(out["error"], "internal_error")
         self.assertEqual(self.calls("codex"), [])
+
+
+class AgyRouteTests(Base):
+    EXPECTED_DENY = [
+        "write_file(*)",
+        "command(*)",
+        "read_url(*)",
+        "execute_url(*)",
+        "download_url(*)",
+        "mcp(*)",
+    ]
+
+    def by_route(self, out):
+        return {s["route"]: s["reason"] for s in out["skipped"]}
+
+    def test_agy_version_below_floor_skipped_and_refused(self):
+        self.install("agy", "claude")
+        self.extra_env["FAKE_AGY_VERSION"] = "1.5.20"
+        self.set_settings("review:\n  order: [agy, claude]\n")
+        sel = self.select("codex")
+        self.assertEqual(sel["route"], "claude")
+        reason = self.by_route(sel)["agy"]
+        self.assertIn("1.5.20", reason)
+        self.assertIn("1.5.21", reason)
+
+        out = self.design("agy", expect=1)
+        self.assertEqual(out["error"], "agy_too_old")
+        self.assertEqual(self.runs("agy"), [])
+
+    def test_agy_not_signed_in_skipped(self):
+        self.install("agy", "claude")
+        self.extra_env["FAKE_AGY_MODELS_EXIT"] = "1"
+        self.set_settings("review:\n  order: [agy, claude]\n")
+        sel = self.select("codex")
+        self.assertEqual(sel["route"], "claude")
+        self.assertIn("agy models exited 1", self.by_route(sel)["agy"])
+
+    def test_agy_models_empty_stdout_skipped(self):
+        self.install("agy", "claude")
+        self.extra_env["FAKE_AGY_MODELS"] = str(self.put("empty-models.txt", ""))
+        self.set_settings("review:\n  order: [agy, claude]\n")
+        sel = self.select("codex")
+        self.assertEqual(sel["route"], "claude")
+        self.assertIn("no models", self.by_route(sel)["agy"])
+
+    def test_agy_missing_model_skipped(self):
+        self.install("agy", "claude")
+        self.set_settings("review:\n  order: [agy, claude]\n  models:\n    agy: no-such-model\n")
+        sel = self.select("codex")
+        self.assertEqual(sel["route"], "claude")
+        self.assertIn("no-such-model", self.by_route(sel)["agy"])
+
+    def test_agy_configured_model_selected(self):
+        self.install("agy")
+        self.set_settings("review:\n  order: [agy]\n  models:\n    agy: gemini-4-neon-medium\n")
+        sel = self.select("claude")
+        self.assertEqual(sel["route"], "agy")
+        self.assertEqual(sel["model"], "gemini-4-neon-medium")
+        self.assertNotIn("warning", sel)
+
+    def test_agy_non_gemini_model_warns_and_runs(self):
+        self.install("agy")
+        self.set_settings("review:\n  order: [agy]\n  models:\n    agy: claude-opus-5-5-medium\n")
+        sel = self.select("codex")
+        self.assertEqual(sel["route"], "agy")
+        self.assertIn("claude-opus-5-5-medium", sel["warning"])
+        self.assertIn("cross-model", sel["warning"])
+
+        self.stdout_file("agy", VERDICT_OK)
+        out = self.design("agy")
+        self.assertEqual(out["status"], "ok")
+        self.assertIn("claude-opus-5-5-medium", out["warning"])
+
+    def test_agy_design_review_valid_and_receipt(self):
+        self.install("agy")
+        self.set_settings("review:\n  order: [agy]\n  models:\n    agy: gemini-4-neon-medium\n  thinking:\n    agy: high\n")
+        self.stdout_file("agy", VERDICT_OK)
+        out = self.design("agy")
+        self.assertEqual(out["status"], "ok")
+        self.assertEqual((self.tmp / "review.md").read_text(encoding="utf-8"), VERDICT_OK)
+        receipt = out["receipt"]
+        self.assertEqual(receipt["route"], "agy")
+        self.assertEqual(receipt["actual_model"], "gemini-4-neon-medium")
+        self.assertEqual(receipt["denied_attempts"], 0)
+        self.assertEqual(receipt["disabled"], self.EXPECTED_DENY)
+        self.assertIsNone(receipt["tools"])
+
+        run_call = self.runs("agy")[0]
+        self.assertEqual(run_call["settings_json"]["permissions"]["deny"], self.EXPECTED_DENY)
+        stdin_event = json.loads(run_call["stdin"].strip())
+        self.assertEqual(stdin_event["event"], "user")
+        self.assertIn("Review the design.", stdin_event["message"]["content"])
+
+    def test_agy_preship_review_structured_output(self):
+        self.install("agy")
+        self.set_settings("review:\n  order: [agy]\n")
+        self.extra_env["FAKE_AGY_STRUCTURED"] = str(self.put("structured.json", json.dumps(VALID)))
+        self.stdout_file("agy", "extra prose before json")
+        out = self.preship("agy")
+        self.assertEqual(out["status"], "ok")
+        self.assertEqual(out["route"], "agy")
+        self.assertEqual(out["blocking"], ["F1"])
+        findings = json.loads((self.tmp / "findings.json").read_text(encoding="utf-8"))
+        self.assertEqual(findings, VALID)
+        run_call = self.runs("agy")[0]
+        self.assertIn("--json-schema", run_call["argv"])
+        self.assertIn("--add-dir", run_call["argv"])
+
+    def test_agy_permission_denied_tool_attempt_counted(self):
+        self.install("agy")
+        self.set_settings("review:\n  order: [agy]\n")
+        events = [
+            {"event": "init", "init": {"model": "gemini-4-neon-medium"}},
+            {"event": "step_update", "step_update": {"step_index": 2, "state": "ACTIVE", "step_type": "tool", "tool_name": "run_command"}},
+            {
+                "event": "step_update",
+                "step_update": {
+                    "step_index": 2,
+                    "state": "ERROR",
+                    "step_type": "tool",
+                    "tool_name": "run_command",
+                    "tool_info": {
+                        "name": "run_command",
+                        "error": {
+                            "type": "TOOL_ERROR",
+                            "message": 'permission check failed for command "echo hi": Permission denied for command(echo hi). Matches user-configured deny rule.',
+                        },
+                    },
+                },
+            },
+            {"event": "result", "result": {"status": "SUCCESS", "response": VERDICT_OK}},
+        ]
+        self.extra_env["FAKE_AGY_EVENTS"] = str(self.put("agy-denied.jsonl", "\n".join(json.dumps(e) for e in events) + "\n"))
+        out = self.design("agy")
+        self.assertEqual(out["status"], "ok")
+        self.assertEqual(out["receipt"]["denied_attempts"], 1)
+
+    def test_agy_unblocked_non_readonly_tool_stops_and_fails(self):
+        self.install("agy")
+        self.set_settings("review:\n  order: [agy]\n  timeout: 60s\n")
+        pid_file = self.tmp / "agy.pid"
+        self.extra_env["FAKE_AGY_PID_FILE"] = str(pid_file)
+        events = [
+            {"event": "init", "init": {"model": "gemini-4-neon-medium"}},
+            {"event": "step_update", "step_update": {"step_index": 4, "state": "ACTIVE", "step_type": "tool", "tool_name": "search_web"}},
+            {"event": "step_update", "step_update": {"step_index": 4, "state": "DONE", "step_type": "tool", "tool_name": "search_web"}},
+        ]
+        self.extra_env["FAKE_AGY_EVENTS"] = str(self.put("agy-web.jsonl", "\n".join(json.dumps(e) for e in events) + "\n"))
+        self.extra_env["FAKE_AGY_EVENT_HOLD"] = "30"
+        out = self.design("agy", expect=3)
+        self.assertEqual(out["status"], "invalid")
+        self.assertEqual(out["route"], "agy")
+        self.assertIn("search_web", out["message"])
+        self.assertIn("receipt", out)
+        self.assertEqual(out["receipt"]["disabled"], self.EXPECTED_DENY)
+        self.assertFalse((self.tmp / "review.md").exists())
+        if pid_file.exists():
+            self.assertFalse(pid_alive(int(pid_file.read_text(encoding="utf-8").strip())))
+
+    def test_agy_empty_success_and_denied_actions_invalid(self):
+        self.install("agy")
+        self.set_settings("review:\n  order: [agy]\n")
+        self.stdout_file("agy", "")
+        self.extra_env["FAKE_AGY_DENIED_ACTIONS"] = json.dumps(["write_file(a.txt)"])
+        out = self.design("agy", expect=3)
+        self.assertEqual(out["status"], "invalid")
+        self.assertFalse((self.tmp / "review.md").exists())
+
+    def test_agy_missing_result_event_invalid(self):
+        self.install("agy")
+        self.set_settings("review:\n  order: [agy]\n")
+        events = [{"event": "init", "init": {"model": "gemini-4-neon-medium"}}]
+        self.extra_env["FAKE_AGY_EVENTS"] = str(self.put("agy-no-result.jsonl", "\n".join(json.dumps(e) for e in events) + "\n"))
+        out = self.design("agy", expect=3)
+        self.assertEqual(out["status"], "invalid")
+        self.assertIn("result", out["message"])
+        self.assertFalse((self.tmp / "review.md").exists())
+
+    def test_agy_answer_over_bound(self):
+        self.install("agy")
+        self.set_settings("review:\n  order: [agy]\n")
+        self.stdout_file("agy", ("a" * (2 * 1024 * 1024 + 100)) + "\nVERDICT: APPROVE\nCHANGES_APPLIED: n/a\n")
+        out = self.design("agy", expect=3)
+        self.assertEqual(out["status"], "invalid")
+        self.assertIn("output too large", out["message"])
+        self.assertFalse((self.tmp / "review.md").exists())
+
+    def test_agy_reviewer_tries_to_write_checkout_unchanged(self):
+        self.install("agy")
+        self.set_settings("review:\n  order: [agy]\n")
+        before = self.status()
+        self.extra_env["FAKE_AGY_TRY_WRITE"] = "hacked.txt"
+        self.stdout_file("agy", VERDICT_OK)
+        out = self.design("agy")
+        self.assertEqual(out["status"], "ok")
+        self.assertEqual(out["receipt"]["denied_attempts"], 1)
+        self.assertEqual(self.status(), before)
+        self.assertFalse((self.code / "hacked.txt").exists())
+
+    def test_agy_refused_setting_stops_before_probe(self):
+        self.install("agy")
+        self.set_settings("review:\n  order: [agy]\n  routes:\n    agy:\n      args: [--dangerously-skip-permissions]\n")
+        out = self.select("claude", expect=1)
+        self.assertEqual(out["error"], "route_setting_unsafe")
+        self.assertEqual(self.calls("agy"), [])
+
+    def test_agy_timeout_stops_process(self):
+        self.install("agy")
+        self.set_settings("review:\n  order: [agy]\n  timeout: 1s\n")
+        self.extra_env["FAKE_AGY_DELAY"] = "30"
+        out = self.design("agy", expect=3)
+        self.assertEqual(out["status"], "timeout")
+        self.assertFalse((self.tmp / "review.md").exists())
 
 
 if __name__ == "__main__":
