@@ -54,6 +54,7 @@ String readReference(Directory tree, String name) =>
 void writeReferences(
   Directory tree, {
   List<int> Function(File) readOutput = _readBytes,
+  void Function(File, File) renameOutput = _rename,
 }) {
   final bytes = utf8.encode(
     renderReferences(
@@ -98,7 +99,7 @@ void writeReferences(
     temporary.writeAsBytesSync(bytes);
     while (true) {
       try {
-        temporary.renameSync(target.path);
+        renameOutput(temporary, target);
         return;
       } on FileSystemException catch (error) {
         if (!waitForSharing(error, renaming: true)) rethrow;
@@ -117,6 +118,9 @@ void writeReferences(
 }
 
 List<int> _readBytes(File file) => file.readAsBytesSync();
+
+void _rename(File source, File destination) =>
+    source.renameSync(destination.path);
 
 bool _matchesOutput(List<int> existing, List<int> expected) {
   if (existing.length < expected.length) return false;

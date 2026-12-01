@@ -100,12 +100,24 @@ void main() {
     }
 
     test('changed output replaces the old file', () {
-      final old = linkOutput('stale output\n');
+      const stale = 'stale output\n';
+      final old = linkOutput(stale);
+      var observedPublication = false;
 
-      writeReferences(tree);
+      writeReferences(
+        tree,
+        renameOutput: (staged, destination) {
+          expect(destination.readAsStringSync(), stale);
+          expect(staged.readAsStringSync(), rendered);
+          staged.renameSync(destination.path);
+          expect(destination.readAsStringSync(), rendered);
+          observedPublication = true;
+        },
+      );
 
       expect(output.readAsStringSync(), rendered);
-      expect(old.readAsStringSync(), 'stale output\n');
+      expect(old.readAsStringSync(), stale);
+      expect(observedPublication, isTrue);
       expect(output.parent.listSync(), hasLength(1));
     });
 
