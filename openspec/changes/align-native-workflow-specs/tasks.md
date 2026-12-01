@@ -29,11 +29,11 @@ The deltas describe existing behavior. No runtime test needs to fail before a sp
 
 ## 1. Align native workflow specifications
 
-- [ ] 1.1 C1: Confirm the jj plan sequence and both branch cases against the native undo evals.
-- [ ] 1.2 C2: Confirm the GitButler plan guards, read-only Git and named-path commit against the Dart ordered-step test and the GitButler undo evals.
-- [ ] 1.3 C3: Confirm native snapshot and reply outcomes, format 2 digest and evaluator diagnostic prefix against the PR fixtures.
-- [ ] 1.4 C4: Verify both native paths select the named targets and existing runner routing tests cover the behavior.
-- [ ] 1.5 C5: Verify the native unreachable-origin and Dart-source cases and validate the change plus the synced specs strictly.
+- [x] 1.1 C1: Confirm the jj plan sequence and both branch cases against the native undo evals.
+- [x] 1.2 C2: Confirm the GitButler plan guards, read-only Git and named-path commit against the Dart ordered-step test and the GitButler undo evals.
+- [x] 1.3 C3: Confirm native snapshot and reply outcomes, format 2 digest and evaluator diagnostic prefix against the PR fixtures.
+- [x] 1.4 C4: Verify both native paths select the named targets and existing runner routing tests cover the behavior.
+- [x] 1.5 C5: Verify the native unreachable-origin and Dart-source cases and validate the change plus the synced specs strictly.
 
 ## Workflow follow-up
 
