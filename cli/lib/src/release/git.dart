@@ -577,6 +577,8 @@ class ReleaseGit {
       '--no-optional-locks',
       '-c',
       'core.fsmonitor=false',
+      '-c',
+      'diff.autoRefreshIndex=false',
       'diff',
       '--quiet',
       '--ignore-submodules=none',

@@ -16,6 +16,7 @@ class VcsContext {
     this.readOnlyStatus = false,
     this.strictTarget = false,
     this.strictCheckout = false,
+    this.snapshotWorkingCopy = true,
   });
 
   /// Set only by the undo planner's state read: with `vcs: gitbutler` a failed
@@ -32,6 +33,10 @@ class VcsContext {
 
   /// Honor neither Git's untracked-file display nor its submodule ignore settings.
   final bool strictCheckout;
+
+  /// In a colocated jj checkout, read the existing working-copy commit
+  /// without snapshotting or updating it. The caller must check disk changes.
+  final bool snapshotWorkingCopy;
 
   /// The `sw` that `plan` prints; null is the running binary. Tests only.
   final String? sw;

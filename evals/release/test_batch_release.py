@@ -1027,6 +1027,48 @@ class TestStoreDiscovery(BatchRepo, legacy.GhFlow):
 
 
 class TestBackends(BatchRepo):
+    def test_jj_draft_commands_do_not_snapshot_dirty_checkout(self):
+        import jjenv
+
+        jj = jjenv.require_jj()
+        self.batch_repo()
+        settings = self.work / 'openspec/specwright.yaml'
+        fx.commit(self.work, 'select jj', {'openspec/specwright.yaml':
+                  settings.read_text(encoding='utf-8') + 'vcs: jj\n',
+                  'tracked.txt': 'original\n'})
+        config = self.tmp / 'jj.toml'
+        config.write_text('', encoding='utf-8')
+        env = {**os.environ, 'JJ_CONFIG': str(config), 'JJ_USER': fx.NAME, 'JJ_EMAIL': fx.EMAIL}
+
+        def run_jj(*args):
+            return subprocess.check_output([jj, *args], cwd=self.work, env=env)
+
+        def operation():
+            return run_jj('--ignore-working-copy', 'op', 'log', '--no-graph', '-n', '1', '-T', 'id')
+
+        run_jj('git', 'init', '--colocate')
+        base = self.sha('main')
+        draft = self.tmp / 'draft.md'
+        draft.write_bytes(f'<!-- specwright-batch-main: {base} -->\n\nEdited notes.\n'.encode())
+        index = self.work / '.git/index'
+        tracked = self.work / 'tracked.txt'
+        for i, args in enumerate((('--preview',), ('--notes-file', str(draft)))):
+            with self.subTest(args=args):
+                contents = f'not yet snapshotted {i}\n'.encode()
+                tracked.write_bytes(contents)
+                op, index_bytes, head = operation(), index.read_bytes(), self.sha()
+                self.assertStops(self.prepare('0.6.0', *args, env=env), 'checkout')
+                self.assertEqual(operation(), op)
+                self.assertEqual(index.read_bytes(), index_bytes)
+                self.assertEqual(self.sha(), head)
+                self.assertEqual(tracked.read_bytes(), contents)
+                self.no_branch()
+        tracked.write_bytes(b'original\n')
+        op, index_bytes, head = operation(), index.read_bytes(), self.sha()
+        self.assertIn('draft', self.prepared('0.6.0', '--preview', env=env))
+        self.assertEqual((operation(), index.read_bytes(), self.sha()), (op, index_bytes, head))
+        self.no_branch()
+
     def test_jj_advance_failure(self):
         import jjenv
 

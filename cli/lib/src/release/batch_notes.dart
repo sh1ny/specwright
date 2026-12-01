@@ -88,8 +88,8 @@ Future<BatchNotes?> readBatchNotes(
   return _parseBatchNotes(read.stdout, bad);
 }
 
-/// Read a caller-owned draft once, without following a symlink or draining
-/// more than the size limit. Only draft intake accepts CRLF line endings.
+/// Reject a non-regular file or symlink at the supplied draft path before
+/// opening it. Only draft intake accepts CRLF line endings.
 Future<BatchNotes> readBatchDraft(String path) async {
   Never bad(String why) =>
       throw ReleaseStop('invalid_batch_notes', 'invalid draft $path: $why');

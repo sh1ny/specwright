@@ -26,8 +26,11 @@ const String bookmarkTemplate =
 VcsStop _usage(String message) => VcsStop('usage', message, code: 2);
 
 /// `vcs.sh`'s `jj(repo, *args)`.
-Future<TextResult> jj(VcsSession s, List<String> args) =>
-    runText(s.repo, ['jj', ...args]);
+Future<TextResult> jj(VcsSession s, List<String> args) => runText(s.repo, [
+  'jj',
+  if (!s.ctx.snapshotWorkingCopy) '--ignore-working-copy',
+  ...args,
+]);
 
 /// `vcs.sh`'s `jj_result`: jj's stdout, or the `jj_error` stop.
 Future<String> jjResult(

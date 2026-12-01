@@ -57,6 +57,7 @@ Future<Map<String, Object?>> prepareBatch(
     String? requested,
     List<String> paths = const [],
     String? messageFile,
+    bool snapshotWorkingCopy = true,
   }) async {
     try {
       return await vcsHandlers[command]!(
@@ -72,6 +73,7 @@ Future<Map<String, Object?>> prepareBatch(
             messageFile: messageFile,
           ),
           strictCheckout: true,
+          snapshotWorkingCopy: snapshotWorkingCopy,
         ),
       );
     } on VcsStop catch (e) {
@@ -79,7 +81,12 @@ Future<Map<String, Object?>> prepareBatch(
     }
   }
 
-  final state = await vcs('state');
+  // The tracked and untracked checkout reads below check disk changes
+  // without asking jj to snapshot them during preview or draft validation.
+  final state = await vcs(
+    'state',
+    snapshotWorkingCopy: !preview && notesFile == null,
+  );
   final backend = state['backend'];
   if (!_clean(state) ||
       switch (backend) {
