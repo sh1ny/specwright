@@ -3,11 +3,15 @@
 ## ADDED Requirements
 
 ### Requirement: The agy route probes version, sign-in, and model
-Selection SHALL treat `agy` as unavailable and move to the next route when `agy` is missing, `agy --version` is below `1.5.21` or unparseable, `agy models` fails (including sign-in errors) or returns no models on stdout, or `review.models.agy` names a model slug absent from `agy models`. Direct `sw review run --route agy` on a version below `1.5.21` SHALL exit 1 with `error: agy_too_old`.
+Selection SHALL skip `agy` when it is missing, below `1.5.21` or unparseable, the workspace has `.agents/hooks.json` or `.agents/plugins/`, `agy models` fails or is empty, or `review.models.agy` is unlisted. Direct `run --route agy` SHALL exit 1 before launch for `agy_too_old` (< 1.5.21) or `agy_workspace_hooks` (workspace hooks or plugins).
 
 #### Scenario: agy older than the verified version
 - **WHEN** `agy --version` reports `1.5.20` and `claude` is next in `review.order` and available
 - **THEN** `select` skips `agy` with a reason naming `1.5.20` and `1.5.21` and selects `claude`, and `run --route agy` exits 1 with `error: agy_too_old` without starting the reviewer
+
+#### Scenario: Workspace has agy hooks or plugins
+- **WHEN** the checkout (or store repo) contains `.agents/hooks.json` or `.agents/plugins/` and `claude` is next in `review.order` and available
+- **THEN** `select` skips `agy` with a reason naming that path and selects `claude`, and `run --route agy` exits 1 with `error: agy_workspace_hooks` without starting `agy`
 
 #### Scenario: agy is not signed in
 - **WHEN** `agy --version` reports `1.5.21`, `agy models` exits non-zero with an authentication error, and `claude` is next in `review.order` and available

@@ -2266,6 +2266,43 @@ class AgyRouteTests(Base):
         self.assertEqual(out["status"], "timeout")
         self.assertFalse((self.tmp / "review.md").exists())
 
+    def test_agy_workspace_hooks_skipped_and_refused(self):
+        self.install("agy")
+        self.install("claude")
+        self.set_settings("review:\n  order: [agy, claude]\n")
+        hooks = self.code / ".agents" / "hooks.json"
+        hooks.parent.mkdir(parents=True, exist_ok=True)
+        hooks.write_text('{"hooks":{}}\n', encoding="utf-8")
+
+        selected = self.select("codex")
+        self.assertEqual(selected["route"], "claude")
+        skipped = {item["route"]: item["reason"] for item in selected["skipped"]}
+        self.assertIn(".agents/hooks.json", skipped["agy"])
+        self.assertFalse(any("models" in call["argv"] for call in self.calls("agy")))
+
+        refused = self.design("agy", expect=1)
+        self.assertEqual(refused["error"], "agy_workspace_hooks")
+        self.assertIn(".agents/hooks.json", refused["message"])
+        self.assertFalse(any("-p" in call["argv"] for call in self.calls("agy")))
+
+    def test_agy_workspace_plugins_skipped_and_refused(self):
+        self.install("agy")
+        self.install("claude")
+        self.set_settings("review:\n  order: [agy, claude]\n")
+        plugin = self.code / ".agents" / "plugins" / "demo" / "plugin.json"
+        plugin.parent.mkdir(parents=True, exist_ok=True)
+        plugin.write_text("{}\n", encoding="utf-8")
+
+        selected = self.select("codex")
+        self.assertEqual(selected["route"], "claude")
+        skipped = {item["route"]: item["reason"] for item in selected["skipped"]}
+        self.assertIn(".agents/plugins/", skipped["agy"])
+
+        refused = self.design("agy", expect=1)
+        self.assertEqual(refused["error"], "agy_workspace_hooks")
+        self.assertIn(".agents/plugins/", refused["message"])
+        self.assertFalse(any("-p" in call["argv"] for call in self.calls("agy")))
+
 
 if __name__ == "__main__":
     unittest.main()

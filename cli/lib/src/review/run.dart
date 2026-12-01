@@ -278,6 +278,15 @@ class _ReviewOperations {
         }
       } else if (reason == null && route == 'agy') {
         reason = _agyFloorReason(probe.version);
+        if (reason == null) {
+          final cwd = Directory.current.path;
+          final top = await git.toplevel(cwd);
+          final workspaceConfig = agyWorkspaceHookOrPlugin([?top, cwd]);
+          if (workspaceConfig != null) {
+            reason =
+                'workspace has $workspaceConfig; agy cannot disable workspace hooks or plugins per run';
+          }
+        }
         try {
           reason ??= await _resolveAgyModels(
             probe.executable!,
@@ -559,6 +568,20 @@ class _ReviewOperations {
         if (route == 'agy') p.absolute(cwd),
         if (storeArg != null) p.absolute(storeArg),
       ];
+      if (route == 'agy') {
+        final designTop = kind == 'design' ? await git.toplevel(cwd) : null;
+        final workspaceConfig = agyWorkspaceHookOrPlugin([
+          cwd,
+          ?designTop,
+          ...allowedDirs,
+        ]);
+        if (workspaceConfig != null) {
+          throw ReviewStop(
+            'agy_workspace_hooks',
+            'workspace has $workspaceConfig; agy cannot disable workspace hooks or plugins per run',
+          );
+        }
+      }
       final environment = _environment;
       final windows =
           (environment['REVIEW_RUN_TEST_OS_NAME'] ??
@@ -2649,6 +2672,39 @@ bool _isAgyDenyCovered(String tool) =>
 
 const String _agyDenyRuleMarker = 'Matches user-configured deny rule';
 
+/// Returns the offending workspace hook or plugin path (`.agents/hooks.json` or
+/// `.agents/plugins/`) if any directory in [dirs] contains Antigravity
+/// workspace hooks or plugins. Returns `null` when none are present.
+String? agyWorkspaceHookOrPlugin(Iterable<String> dirs) {
+  final seen = <String>{};
+  for (final dir in dirs) {
+    final normalized = p.normalize(p.absolute(dir));
+    if (!seen.add(normalized)) continue;
+    final hooksPath = p.join(normalized, '.agents', 'hooks.json');
+    if (FileSystemEntity.typeSync(hooksPath, followLinks: false) !=
+        FileSystemEntityType.notFound) {
+      return '.agents/hooks.json';
+    }
+    final pluginsPath = p.join(normalized, '.agents', 'plugins');
+    final pluginsType = FileSystemEntity.typeSync(
+      pluginsPath,
+      followLinks: false,
+    );
+    if (pluginsType == FileSystemEntityType.directory) {
+      try {
+        if (Directory(pluginsPath).listSync(followLinks: false).isNotEmpty) {
+          return '.agents/plugins/';
+        }
+      } on FileSystemException {
+        return '.agents/plugins/';
+      }
+    } else if (pluginsType != FileSystemEntityType.notFound) {
+      return '.agents/plugins';
+    }
+  }
+  return null;
+}
+
 /// Scans `agy --output-format stream-json` NDJSON output for `init.model`,
 /// `result`, deny-rule `TOOL_ERROR` counts, and unblocked non-read-only tools.
 class AgyStreamScanner {
@@ -2790,6 +2846,8 @@ class AgyStreamScanner {
         'agy ran non-read-only tool "$tool" without a deny-rule block',
       );
     }
+    // Fail closed on any state other than ACTIVE/ERROR (verified on agy 1.5.21).
+    // Recheck when bumping agyMinVersion in case new pre-ERROR states are added.
     _pendingNonReadOnly.remove(stepKey);
     throw AgyToolGateError(
       tool,
