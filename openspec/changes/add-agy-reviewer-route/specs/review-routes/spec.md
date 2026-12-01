@@ -3,15 +3,19 @@
 ## ADDED Requirements
 
 ### Requirement: The agy route probes version, sign-in, and model
-Selection SHALL skip `agy` when it is missing, below `1.5.21` or unparseable, the workspace has `.agents/hooks.json` or `.agents/plugins/`, `agy models` fails or is empty, or `review.models.agy` is unlisted. Direct `run --route agy` SHALL exit 1 before launch for `agy_too_old` (< 1.5.21) or `agy_workspace_hooks` (workspace hooks or plugins).
+Selection SHALL skip `agy` when it is missing, below `1.5.21` or unparseable, the checkout has workspace hooks/plugins/MCP config (`hooks.json`, `mcp_config.json`, `plugins.json`, or `plugins/` under `.agents/`/`.agent/`/`_agents/`/`_agent/`), `agy models` fails or is empty, or `review.models.agy` is unlisted. Direct `run --route agy` SHALL exit 1 before launch for `agy_too_old` (< 1.5.21) or `agy_workspace_config` (in the reviewed dir, tip snapshot, or store).
 
 #### Scenario: agy older than the verified version
 - **WHEN** `agy --version` reports `1.5.20` and `claude` is next in `review.order` and available
 - **THEN** `select` skips `agy` with a reason naming `1.5.20` and `1.5.21` and selects `claude`, and `run --route agy` exits 1 with `error: agy_too_old` without starting the reviewer
 
-#### Scenario: Workspace has agy hooks or plugins
-- **WHEN** the checkout (or store repo) contains `.agents/hooks.json` or `.agents/plugins/` and `claude` is next in `review.order` and available
-- **THEN** `select` skips `agy` with a reason naming that path and selects `claude`, and `run --route agy` exits 1 with `error: agy_workspace_hooks` without starting `agy`
+#### Scenario: Workspace has agy hooks, plugins, or MCP servers
+- **WHEN** the checkout contains `.agents/hooks.json`, `.agents/mcp_config.json`, or `.agents/plugins/` and `claude` is next in `review.order` and available
+- **THEN** `select` skips `agy` with a reason naming that path and selects `claude`, and `run --route agy` exits 1 with `error: agy_workspace_config` without starting `agy`
+
+#### Scenario: Pre-ship tip adds workspace hooks not in HEAD
+- **WHEN** the reviewed branch tip contains `.agents/hooks.json` while the working checkout `HEAD` does not
+- **THEN** `run --kind preship --route agy` exits 1 with `error: agy_workspace_config` on the tip snapshot without starting `agy`
 
 #### Scenario: agy is not signed in
 - **WHEN** `agy --version` reports `1.5.21`, `agy models` exits non-zero with an authentication error, and `claude` is next in `review.order` and available

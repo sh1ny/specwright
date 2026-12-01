@@ -449,46 +449,56 @@ void main() {
       );
     });
 
-    test(
-      'agyWorkspaceHookOrPlugin detects workspace hooks and plugins only',
-      () {
-        final root = Directory.systemTemp.createTempSync('agy-hooks-unit-');
-        addTearDown(() {
-          if (root.existsSync()) root.deleteSync(recursive: true);
-        });
+    test('agyWorkspaceExecConfig detects workspace hooks, plugins, and MCP configs only', () {
+      final root = Directory.systemTemp.createTempSync('agy-hooks-unit-');
+      addTearDown(() {
+        if (root.existsSync()) root.deleteSync(recursive: true);
+      });
 
-        final clean = Directory(p.join(root.path, 'clean'))..createSync();
-        Directory(p.join(clean.path, '.agents', 'skills', 'demo'))
-            .createSync(recursive: true);
-        File(p.join(clean.path, '.agents', 'skills', 'demo', 'SKILL.md'))
-            .writeAsStringSync('# skill\n');
-        Directory(p.join(clean.path, '.agents', 'plugins'))
-            .createSync(recursive: true);
-        expect(agyWorkspaceHookOrPlugin([clean.path]), isNull);
+      final clean = Directory(p.join(root.path, 'clean'))..createSync();
+      Directory(p.join(clean.path, '.agents', 'skills', 'demo'))
+          .createSync(recursive: true);
+      File(p.join(clean.path, '.agents', 'skills', 'demo', 'SKILL.md'))
+          .writeAsStringSync('# skill\n');
+      Directory(p.join(clean.path, '.agents', 'plugins'))
+          .createSync(recursive: true);
+      expect(agyWorkspaceExecConfig([clean.path]), isNull);
 
-        final withHooks = Directory(p.join(root.path, 'with-hooks'))
-          ..createSync();
-        Directory(p.join(withHooks.path, '.agents'))
-            .createSync(recursive: true);
-        File(p.join(withHooks.path, '.agents', 'hooks.json'))
-            .writeAsStringSync('{"hooks":{}}\n');
-        expect(
-          agyWorkspaceHookOrPlugin([clean.path, withHooks.path]),
-          '.agents/hooks.json',
-        );
+      final withHooks = Directory(p.join(root.path, 'with-hooks'))
+        ..createSync();
+      Directory(p.join(withHooks.path, '.agents')).createSync(recursive: true);
+      File(p.join(withHooks.path, '.agents', 'hooks.json'))
+          .writeAsStringSync('{"hooks":{}}\n');
+      expect(
+        agyWorkspaceExecConfig([clean.path, withHooks.path]),
+        '.agents/hooks.json',
+      );
 
-        final withPlugins = Directory(p.join(root.path, 'with-plugins'))
-          ..createSync();
-        Directory(p.join(withPlugins.path, '.agents', 'plugins', 'demo'))
-            .createSync(recursive: true);
-        File(
-          p.join(withPlugins.path, '.agents', 'plugins', 'demo', 'plugin.json'),
-        ).writeAsStringSync('{}\n');
-        expect(
-          agyWorkspaceHookOrPlugin([withPlugins.path]),
-          '.agents/plugins/',
-        );
-      },
-    );
+      final withMcp = Directory(p.join(root.path, 'with-mcp'))..createSync();
+      Directory(p.join(withMcp.path, '.agents')).createSync(recursive: true);
+      File(p.join(withMcp.path, '.agents', 'mcp_config.json'))
+          .writeAsStringSync('{"mcpServers":{}}\n');
+      expect(agyWorkspaceExecConfig([withMcp.path]), '.agents/mcp_config.json');
+
+      final withPluginsJson = Directory(p.join(root.path, 'with-plugins-json'))
+        ..createSync();
+      Directory(p.join(withPluginsJson.path, '_agent'))
+          .createSync(recursive: true);
+      File(p.join(withPluginsJson.path, '_agent', 'plugins.json'))
+          .writeAsStringSync('{}\n');
+      expect(
+        agyWorkspaceExecConfig([withPluginsJson.path]),
+        '_agent/plugins.json',
+      );
+
+      final withPlugins = Directory(p.join(root.path, 'with-plugins'))
+        ..createSync();
+      Directory(p.join(withPlugins.path, '.agents', 'plugins', 'demo'))
+          .createSync(recursive: true);
+      File(
+        p.join(withPlugins.path, '.agents', 'plugins', 'demo', 'plugin.json'),
+      ).writeAsStringSync('{}\n');
+      expect(agyWorkspaceExecConfig([withPlugins.path]), '.agents/plugins/');
+    });
   });
 }

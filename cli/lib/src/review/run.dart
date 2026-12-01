@@ -281,10 +281,10 @@ class _ReviewOperations {
         if (reason == null) {
           final cwd = Directory.current.path;
           final top = await git.toplevel(cwd);
-          final workspaceConfig = agyWorkspaceHookOrPlugin([?top, cwd]);
+          final workspaceConfig = agyWorkspaceExecConfig(_dirsUpTo(cwd, top));
           if (workspaceConfig != null) {
             reason =
-                'workspace has $workspaceConfig; agy cannot disable workspace hooks or plugins per run';
+                'workspace has $workspaceConfig; agy cannot disable workspace hooks, plugins, or MCP servers per run';
           }
         }
         try {
@@ -570,15 +570,14 @@ class _ReviewOperations {
       ];
       if (route == 'agy') {
         final designTop = kind == 'design' ? await git.toplevel(cwd) : null;
-        final workspaceConfig = agyWorkspaceHookOrPlugin([
-          cwd,
-          ?designTop,
+        final workspaceConfig = agyWorkspaceExecConfig([
+          ..._dirsUpTo(cwd, designTop),
           ...allowedDirs,
         ]);
         if (workspaceConfig != null) {
           throw ReviewStop(
-            'agy_workspace_hooks',
-            'workspace has $workspaceConfig; agy cannot disable workspace hooks or plugins per run',
+            'agy_workspace_config',
+            'workspace has $workspaceConfig; agy cannot disable workspace hooks, plugins, or MCP servers per run',
           );
         }
       }
@@ -2672,34 +2671,70 @@ bool _isAgyDenyCovered(String tool) =>
 
 const String _agyDenyRuleMarker = 'Matches user-configured deny rule';
 
-/// Returns the offending workspace hook or plugin path (`.agents/hooks.json` or
-/// `.agents/plugins/`) if any directory in [dirs] contains Antigravity
-/// workspace hooks or plugins. Returns `null` when none are present.
-String? agyWorkspaceHookOrPlugin(Iterable<String> dirs) {
+const List<String> _agyWorkspaceDirs = [
+  '.agents',
+  '.agent',
+  '_agents',
+  '_agent',
+];
+
+const List<String> _agyWorkspaceExecFiles = [
+  'hooks.json',
+  'mcp_config.json',
+  'plugins.json',
+];
+
+List<String> _dirsUpTo(String start, String? stop) {
+  final result = <String>[];
+  var current = p.normalize(p.absolute(start));
+  final boundary = stop == null ? null : p.normalize(p.absolute(stop));
+  result.add(current);
+  if (boundary == null || current == boundary) return result;
+  while (p.isWithin(boundary, current)) {
+    final parent = p.dirname(current);
+    if (parent == current) break;
+    current = parent;
+    result.add(current);
+    if (current == boundary) break;
+  }
+  if (!result.contains(boundary)) result.add(boundary);
+  return result;
+}
+
+/// Returns the offending workspace path (such as `.agents/hooks.json`,
+/// `.agents/mcp_config.json`, `.agents/plugins.json`, or `.agents/plugins/`,
+/// across Antigravity's `.agents`/`.agent`/`_agents`/`_agent` roots) if any
+/// directory in [dirs] contains executable workspace hooks, plugins, or MCP
+/// server configs. Returns `null` when none are present.
+String? agyWorkspaceExecConfig(Iterable<String> dirs) {
   final seen = <String>{};
   for (final dir in dirs) {
     final normalized = p.normalize(p.absolute(dir));
     if (!seen.add(normalized)) continue;
-    final hooksPath = p.join(normalized, '.agents', 'hooks.json');
-    if (FileSystemEntity.typeSync(hooksPath, followLinks: false) !=
-        FileSystemEntityType.notFound) {
-      return '.agents/hooks.json';
-    }
-    final pluginsPath = p.join(normalized, '.agents', 'plugins');
-    final pluginsType = FileSystemEntity.typeSync(
-      pluginsPath,
-      followLinks: false,
-    );
-    if (pluginsType == FileSystemEntityType.directory) {
-      try {
-        if (Directory(pluginsPath).listSync(followLinks: false).isNotEmpty) {
-          return '.agents/plugins/';
+    for (final rootName in _agyWorkspaceDirs) {
+      for (final fileName in _agyWorkspaceExecFiles) {
+        final candidate = p.join(normalized, rootName, fileName);
+        if (FileSystemEntity.typeSync(candidate, followLinks: false) !=
+            FileSystemEntityType.notFound) {
+          return '$rootName/$fileName';
         }
-      } on FileSystemException {
-        return '.agents/plugins/';
       }
-    } else if (pluginsType != FileSystemEntityType.notFound) {
-      return '.agents/plugins';
+      final pluginsPath = p.join(normalized, rootName, 'plugins');
+      final pluginsType = FileSystemEntity.typeSync(
+        pluginsPath,
+        followLinks: false,
+      );
+      if (pluginsType == FileSystemEntityType.directory) {
+        try {
+          if (Directory(pluginsPath).listSync(followLinks: false).isNotEmpty) {
+            return '$rootName/plugins/';
+          }
+        } on FileSystemException {
+          return '$rootName/plugins/';
+        }
+      } else if (pluginsType != FileSystemEntityType.notFound) {
+        return '$rootName/plugins';
+      }
     }
   }
   return null;
