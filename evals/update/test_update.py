@@ -5,6 +5,7 @@ document on stdout per call; exit 0 = done, 1 = stop (the JSON has "ok": false, 
 
 Run: python -m unittest discover evals/update
 """
+import errno
 import importlib.util
 import os
 import re
@@ -346,6 +347,72 @@ class TestRecover(Base):
         self.assertEqual(doc["action"], "none")
         self.assertFalse(tmp.exists())
         self.assertFalse(co.lock.exists())
+
+    def test_swap_and_rollback_preserve_dangling_links(self):
+        co = self.mini(target="0.5.1")
+        skill = co.skills[0] / "specwright-pr"
+        agent = next(co.agents["claude"].glob("*.md"))
+        fx.rmtree(skill)
+        agent.unlink()
+        links = ((skill, "missing-skill", True), (agent, "missing-agent.md", False))
+        for link, destination, directory in links:
+            try:
+                link.symlink_to(destination, target_is_directory=directory)
+            except NotImplementedError as e:
+                self.skipTest(f"cannot create symlinks: {e}")
+            except OSError as e:
+                if (isinstance(e, PermissionError) or e.errno in (errno.ENOSYS, errno.ENOTSUP)
+                        or getattr(e, "winerror", None) in (50, 1314)):
+                    self.skipTest(f"cannot create symlinks: {e}")
+                raise
+
+        def rollback_and_check_links():
+            code, doc, err = self.run_sub("recover", "--rollback")
+            self.assertEqual(code, 0, (doc, err))
+            self.assertEqual(doc["action"], "rolled-back")
+            for link, destination, _ in links:
+                self.assertTrue(link.is_symlink(), link)
+                self.assertEqual(os.readlink(link), destination)
+                self.assertFalse(os.path.lexists(link.with_name(destination)))
+            self.assertEqual(co.version_file.read_text(), "0.5.0\n")
+            self.clean()
+
+        code, doc, err = self.run_sub("plan")
+        self.assertEqual(code, 0, (doc, err))
+        targets = {item["name"]: item["installed"] for item in doc["targets"]}
+        for link, _, _ in links:
+            with self.subTest(plan_target=link.name):
+                self.assertIs(targets.get(link.name), True)
+        code, doc, err = self.run_sub("stage")
+        self.assertEqual(code, 0, (doc, err))
+        staging = next(group["staging"] for group in doc["groups"] if group["kind"] == "skills")
+        count = self.tmp / "swap-count"
+        code, doc, err = self.run_sub("swap", count_file=count)
+        self.assertEqual(code, 0, (doc, err))
+        for link, destination, _ in links:
+            self.assertFalse(link.is_symlink(), link)
+            self.assertFalse(os.path.lexists(link.with_name(destination)))
+        self.assertEqual((skill / "SKILL.md").read_bytes(),
+                         (self.dl / "skills" / skill.name / "SKILL.md").read_bytes())
+        self.assertEqual(agent.read_bytes(), (self.dl / "agents" / "claude" / agent.name).read_bytes())
+        rollback_and_check_links()
+
+        # Replay the counted swap and stop just before the staged skill moves into place.
+        install = f"mv {staging}/new/{skill.name} {fx.posix(skill.parent)}/{skill.name}"
+        ops = (line.split(" ", 1) for line in count.read_text(encoding="utf-8").splitlines())
+        kill_at = next(int(n) for n, op in ops if op == install)
+        count.unlink()
+        code, doc, err = self.run_sub("stage")
+        self.assertEqual(code, 0, (doc, err))
+        code, _, out, err = fx.run_update(self.dl, [*co.args(), "swap"], count_file=count, kill_at=kill_at)
+        self.assertEqual(code, 137, out + err)
+        self.assertFalse(os.path.lexists(skill), skill)
+        self.assertTrue((Path(staging) / "old" / skill.name).is_symlink())
+        # Windows can reuse the killed process's PID before recovery checks the stale lock.
+        owner = co.lock / "owner"
+        text = re.sub(r"(?m)^pid: \d+$", "pid: 999999", owner.read_text(encoding="utf-8"))
+        owner.write_bytes(text.encode("utf-8"))
+        rollback_and_check_links()
 
     def test_damaged_staging_rolls_back(self):
         co = self.mini()

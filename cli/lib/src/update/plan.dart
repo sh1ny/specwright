@@ -98,7 +98,7 @@ Map<String, Object?> makeGroup(
           'type': type,
           'src': src,
           'installed':
-              FileSystemEntity.typeSync('$d/$name') !=
+              FileSystemEntity.typeSync('$d/$name', followLinks: false) !=
               FileSystemEntityType.notFound,
         },
     ],

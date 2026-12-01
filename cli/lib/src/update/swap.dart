@@ -119,7 +119,7 @@ void swapLoop(UpdateRun r, Journal j) {
       }
       continue;
     }
-    if (exists(tgt)) {
+    if (existsOrLink(tgt)) {
       if (existsOrLink(oldPath)) {
         throw UpdateDie(
           'inconsistent',
