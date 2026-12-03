@@ -65,3 +65,7 @@ Set conventions for change branches, commit subjects and release versions in `op
 ### Added
 
 - Configure branch prefixes, commit subject format and length, and the project's release version scheme. (#171)
+
+### Changed
+
+- Put generated trailers before any user trailers without requiring a co-author. With custom subjects, task, archive and local merge checks use Git trailers rather than guessing from the subject.

@@ -1,6 +1,10 @@
 import 'stop.dart';
 
 /// The project's release versions, independent of the installed sw version.
+///
+/// Every release comparison uses the configured scheme; it is never inferred
+/// from the version string. Capture patterns extract versions, but matching a
+/// pattern and sorting the strings cannot implement version precedence.
 enum VersionScheme {
   numeric('MAJOR.MINOR.PATCH'),
   semver('Semantic Versioning 2.0.0 (such as 1.4.0-rc.2)'),

@@ -104,6 +104,21 @@ class FitSubject(unittest.TestCase):
                 self.assertEqual(msg.read_bytes(),
                                  (subject + "\n\nSpecwright-Change: fix-export\n" + evidence).encode("utf-8"))
 
+    def test_existing_round_trailer_cannot_be_displaced(self):
+        self.settings("  subject_format: '[REVIEW] {summary}'\n")
+        seed = b"fix(fix-export): address pre-ship review\n\nPreship-Round: 2\n"
+        msg = self.message(seed)
+        refused = self.run_script(msg, "--kind", "other")
+        self.assertEqual(refused.returncode, 2, refused.stderr)
+        self.assertIn(b"--trailer-line", refused.stderr)
+        self.assertEqual(msg.read_bytes(), seed)
+
+        fitted = self.run_script(msg, "--kind", "other", "--trailer-line", "3")
+        self.assertEqual(fitted.returncode, 0, fitted.stderr)
+        self.assertEqual(msg.read_bytes(),
+                         b"[REVIEW] address pre-ship review\n\n"
+                         b"Specwright-Change: fix-export\nPreship-Round: 2\n")
+
     def test_configured_limit_keeps_longer_subject(self):
         self.settings("  subject_limit: 90\n")
         prefix = "fix(fix-export): task 2.1 "

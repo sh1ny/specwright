@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import '../fs/link.dart';
 import '../options.dart';
+import '../process/launch.dart' show launch;
 import '../settings/branch_conventions.dart' show isChangeName;
 import '../settings/rules.dart'
     show SettingsStop, loadSettings, readSettingsText;
@@ -144,16 +145,31 @@ Future<int> fitSubject(List<String> args, CommitContext ctx) async {
     evidence = ['$archiveTrailer: ${seed.change}'];
   }
   if (!identical(line, original) || fitted.length != original.length) {
+    final trailerLine = options?.option('trailer-line');
+    if (evidence.isNotEmpty && trailerLine == null && nl + 1 < content.length) {
+      final parsed = await launch(
+        ['git', 'interpret-trailers', '--parse'],
+        cwd: Directory.current.path,
+        input: content,
+      );
+      if (parsed.exitCode != 0) {
+        return _fail(
+          ctx,
+          'fit-subject.sh: could not read existing Git trailers',
+          2,
+        );
+      }
+      if (parsed.stdout.isNotEmpty) {
+        return _fail(
+          ctx,
+          'fit-subject.sh: pass --trailer-line to preserve existing Git trailers',
+          2,
+        );
+      }
+    }
     final tail = evidence.isEmpty
         ? Uint8List.sublistView(content, lineEnd)
-        : _markedTail(
-            content,
-            lineEnd,
-            nl,
-            cr,
-            options?.option('trailer-line'),
-            evidence,
-          );
+        : _markedTail(content, lineEnd, nl, cr, trailerLine, evidence);
     final tmpPath = '$arg.fit.$pid';
     final tmp = File(tmpPath);
     try {
