@@ -43,6 +43,18 @@ class TestJjAdvance(VcsTestCase):
         self.assertEqual(count.returncode, 0, count.stderr)
         self.assertEqual(count.stdout.strip(), "1")
 
+    def test_advance_respects_custom_scope_over_legacy_subject(self):
+        candidate = self.make_commit(1, "Application task\n\nSpecwright-Change: add-jj-backend")
+        result, _ = self.invoke("advance", "--scope", self.scope, "--branch", self.branch, repo=self.repo)
+        self.assertTrue(result["ok"])
+        self.assertEqual(self.bookmark(), candidate)
+
+        self.make_commit(2, "feat(add-jj-backend): looks local\n\nSpecwright-Change: foreign-change")
+        result, _ = self.invoke("advance", "--scope", self.scope, "--branch", self.branch,
+                                repo=self.repo, expected=1)
+        self.assertEqual(result["error"], "bookmark_behind")
+        self.assertEqual(self.bookmark(), candidate)
+
     def test_scoped_state_on_main_ignores_bookmark_off_ancestry(self):
         """On main, a change bookmark ahead of main is not on @-'s ancestry: scoped state does not adopt it."""
         self.make_commit(1, "feat(add-jj-backend): work on the branch")

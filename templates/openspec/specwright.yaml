@@ -114,6 +114,11 @@ review:
 #   group - one commit per task group, with a Specwright-Task trailer per task
 # commit_granularity: task
 
+# Optional. Keep the existing subjects unless you set subject_format.
+# commit:
+#   subject_limit: 72
+#   subject_format: '[PROJ-42] {type}: {summary}'
+
 # How far you are kept in the loop while a change is planned:
 #   autonomous - the agent decides; a decision summary shows at the end (the default)
 #   important  - important decisions are put to you with options and a recommendation

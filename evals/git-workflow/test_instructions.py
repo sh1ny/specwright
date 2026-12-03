@@ -2357,6 +2357,10 @@ class GroupCommits(unittest.TestCase):
         self.assertRegex(rec, r"(?i)no code commit and no uncommitted code change.{0,80}ask|ask.{0,160}no uncommitted code change",
                          "a group tick with no code commit and a clean code tree is not asked about")
 
+    def test_resume_reuses_full_custom_task_message(self):
+        steps = commit_sec(r"Reconcile \(")
+        self.assertRegex(steps, r"Task mode: gap with a code commit.{0,400}git log -1 --no-show-signature --format=%B <sha>.{0,80}Never format it again")
+
     def test_commit_reconcile_exempts_this_sessions_open_group_ticks(self):
         rec = commit_sec(r"Reconcile \(")
         self.assertRegex(rec, r"(?i)ticks this session made in the group it has open.{0,160}not gaps",

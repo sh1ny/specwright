@@ -614,7 +614,7 @@ void main() {
         (a, c) => bytes(
           sub(a) == 'rev-list'
               ? '1\n'
-              : 'abc\x00feat(demo): task 1.1 x\x00$padding\x00\x00',
+              : 'abc\x00feat(demo): task 1.1 x\x00$padding\x00\x00\x00\x00',
         ),
         calls: [],
       );
@@ -631,8 +631,8 @@ void main() {
         (a, c) => bytes(
           sub(a) == 'rev-list'
               ? '2\n'
-              : 'c1\x00feat(a.b+c): task 1.1 x\x00\x00\x00'
-                    'c2\x00feat(aXb+c): task 1.2 x\x00\x00\x00',
+              : 'c1\x00feat(a.b+c): task 1.1 x\x00\x00\x00\x00\x00'
+                    'c2\x00feat(aXb+c): task 1.2 x\x00\x00\x00\x00\x00',
         ),
         calls: [],
       );

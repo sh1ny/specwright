@@ -1031,12 +1031,27 @@ records a nondefault branch in the change's first planning commit.
 
 | When | Message |
 |---|---|
-| Apply start | `<type>(<change>): add planning artifacts` (`<type>` = branch prefix, `bugfix` → `fix`) |
+| Apply start | `<type>(<change>): add planning artifacts` (`<type>` = first prefix component, with `bugfix` written as `fix`) |
 | Each task | `<type>(<change>): task X.Y <task text>` (≤ 72 chars) |
-| Each task group (`commit_granularity: group`) | `<type>(<change>): group N <group heading>` (≤ 72 chars), plus one `Specwright-Task: X.Y` trailer per covered task, in the final trailer block before `Co-authored-by` |
+| Each task group (`commit_granularity: group`) | `<type>(<change>): group N <group heading>` (≤ 72 chars), plus one `Specwright-Task: X.Y` trailer per covered task, before any user trailers |
 | User ticks with no agent work pending | `<type>(<change>): record user checks <ids>` (≤ 72 chars); every commit that stages `tasks.md` carries a `Specwright-User-Task: X.Y` trailer per user tick it brings in |
 | After archive | `<type>(<change>): archive change` |
 | Local merge | `merge: <change>` |
+
+The table gives the default subjects. `commit.subject_limit` sets a positive
+character limit; it defaults to 72. `commit.subject_format` replaces the
+displayed subject for OpenSpec change commits. Use a single line ending in
+`{summary}`, with optional `{type}` and `{change}` fields. For example:
+
+```yaml
+commit:
+  subject_limit: 88
+  subject_format: '[PROJ-42] {type}: {summary}'
+```
+
+Specwright keeps the fixed part and cuts only the summary at word boundaries.
+If the first word does not fit, it stops without committing. With a custom
+format, Git trailers preserve task, archive, and local merge evidence.
 
 Files are always staged by name — never `git add -A`, never all of `openspec/` — and pre-existing untracked files are left alone.
 </details>

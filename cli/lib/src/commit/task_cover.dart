@@ -8,6 +8,7 @@ import '../vcs/codec.dart';
 import '../vcs/document.dart';
 import '../vcs/stop.dart';
 import '../vcs/tool_runner.dart';
+import '../vcs/workflow_trailers.dart';
 import 'context.dart';
 
 /// Runs one `git` command line (the tool name first) and returns what it
@@ -239,13 +240,14 @@ Future<Map<String, Object?>> _cover(
     '-z',
     '--format=%H%x00%s%x00%(trailers:key=Specwright-Task,valueonly,'
         'separator=%x1F)%x00'
-        '%(trailers:key=Specwright-User-Task,valueonly,separator=%x1F)',
+        '%(trailers:key=Specwright-User-Task,valueonly,separator=%x1F)%x00'
+        '${workflowTrailer(changeTrailer)}%x00${workflowTrailer(groupTrailer)}',
     rng,
   ]);
   final tok = decodeReplacing(raw).split('\u0000');
   // a trailing empty token after the last record terminator
   if (tok.isNotEmpty && tok.last.isEmpty) tok.removeLast();
-  if (tok.length % 4 != 0) {
+  if (tok.length % 6 != 0) {
     throw VcsStop('git_failed', 'unexpected git log output', code: 3);
   }
 
@@ -255,21 +257,31 @@ Future<Map<String, Object?>> _cover(
   final taskId = RegExp(r'^[0-9]+\.[0-9]+$');
   final byId = {for (final t in tasks) t.id: t};
   final cross = <Map<String, Object?>>[];
-  for (var i = 0; i < tok.length; i += 4) {
+  for (var i = 0; i < tok.length; i += 6) {
     final sha = pyStrip(tok[i]);
     final subject = cutField(tok[i + 1]);
     final trailers = cutField(tok[i + 2]);
     final userTrailers = cutField(tok[i + 3]);
+    final scope = cutField(tok[i + 4]);
+    final group = cutField(tok[i + 5]);
+    if (scope.isNotEmpty && singleWorkflowTrailer(scope) != change) continue;
     final forms = <String, String>{};
     // D8: a group number beyond 64 bits is ignored, as no task can carry it
     int? grp;
-    final m = subjTask.firstMatch(subject);
-    if (m != null) {
-      forms[m.group(1)!] = 'subject';
-      grp = int.tryParse(m.group(1)!.split('.').first);
+    if (scope.isNotEmpty) {
+      if (group.isNotEmpty) {
+        grp = int.tryParse(singleWorkflowTrailer(group) ?? '');
+        if (grp == null) continue;
+      }
     } else {
-      final g = subjGroup.firstMatch(subject);
-      if (g != null) grp = int.tryParse(g.group(1)!);
+      final m = subjTask.firstMatch(subject);
+      if (m != null) {
+        forms[m.group(1)!] = 'subject';
+        grp = int.tryParse(m.group(1)!.split('.').first);
+      } else {
+        final g = subjGroup.firstMatch(subject);
+        if (g != null) grp = int.tryParse(g.group(1)!);
+      }
     }
     if (trailers.isNotEmpty) {
       for (final part in trailers.split('\u001f')) {

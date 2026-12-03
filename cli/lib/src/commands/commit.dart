@@ -23,6 +23,7 @@ Future<int> runCommitCommand(
   List<String> args, {
   required void Function(List<int> bytes) writeOut,
   void Function(List<int> bytes)? writeErr,
+  String? project,
   Map<String, CommitHandler>? handlers,
 }) async {
   try {
@@ -34,7 +35,11 @@ Future<int> runCommitCommand(
     }
     return await handler(
       args.sublist(1),
-      CommitContext(writeOut: writeOut, writeErr: writeErr ?? io.stderr.add),
+      CommitContext(
+        writeOut: writeOut,
+        writeErr: writeErr ?? io.stderr.add,
+        project: project,
+      ),
     );
   } on VcsStop catch (stop) {
     writeOut(documentBytes(stop.object()));

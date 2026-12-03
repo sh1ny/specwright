@@ -11,23 +11,24 @@
 | Project branch prefixes | Branch outside update's configured prefixes | evals/update/test_inflight.py | test_custom_prefixes_keep_legacy_and_recorded_branches | green |
 | Project branch prefixes | Another prefix already holds the change | evals/update/test_inflight.py | test_change_branch_finds_existing_change_at_another_prefix | green |
 | Project branch prefixes | Custom branch has no record at archive | evals/git-workflow/test_instructions.py | test_archive_checks_recorded_branch_before_moving | red |
-| Subject format | Ticket-style commit | evals/git-workflow/test_fit_subject.py | test_custom_task_subject | red |
-| Subject format | Invalid format | evals/git-workflow/test_fit_subject.py | test_invalid_subject_conventions_do_not_edit | red |
-| Subject format | Metadata remains distinct from user content | evals/git-workflow/test_task_cover.py | test_custom_scope_ignores_legacy_looking_subject | red |
-| Subject format | Workflow message fields | evals/git-workflow/test_fit_subject.py | test_custom_workflow_subjects | red |
-| Subject format | Formatted archive and local merge | evals/git-workflow/test_fit_subject.py | test_custom_workflow_subjects | red |
-| Subject limit | Longer subject limit | evals/git-workflow/test_fit_subject.py | test_configured_limit_keeps_longer_subject | red |
-| Subject limit | First word does not fit | evals/git-workflow/test_fit_subject.py | test_custom_prefix_and_first_word_do_not_fit | red |
-| Subject limit | Invalid limit | evals/git-workflow/test_fit_subject.py | test_invalid_subject_conventions_do_not_edit | red |
+| Subject format | Ticket-style commit | evals/git-workflow/test_fit_subject.py | test_custom_task_subject | green |
+| Subject format | Invalid format | evals/git-workflow/test_fit_subject.py | test_invalid_subject_conventions_do_not_edit | green |
+| Subject format | Metadata remains distinct from user content | evals/git-workflow/test_task_cover.py | test_custom_scope_ignores_legacy_looking_subject | green |
+| Subject format | Workflow message fields | evals/git-workflow/test_fit_subject.py | test_custom_workflow_subjects | green |
+| Subject format | Formatted archive and local merge | evals/git-workflow/test_fit_subject.py | test_custom_workflow_subjects | green |
+| Subject limit | Longer subject limit | evals/git-workflow/test_fit_subject.py | test_configured_limit_keeps_longer_subject | green |
+| Subject limit | First word does not fit | evals/git-workflow/test_fit_subject.py | test_custom_prefix_and_first_word_do_not_fit | green |
+| Subject limit | Invalid limit | evals/git-workflow/test_fit_subject.py | test_invalid_subject_conventions_do_not_edit | green |
 | Task evidence | Exact match | evals/git-workflow/test_task_cover.py | test_trailer_match_is_exact | green |
 | Task evidence | Task ID inside other text | evals/git-workflow/test_task_cover.py | test_task_id_inside_text_is_not_evidence | green |
 | Task evidence | Task covered twice | evals/git-workflow/test_task_cover.py | test_task_covered_twice_names_both | green |
 | Task evidence | Trailer outside its group | evals/git-workflow/test_task_cover.py | test_cross_group_trailer_reported | green |
-| Task evidence | Formatted task commit | evals/git-workflow/test_task_cover.py | test_custom_task_trailers_cover_exact_change | red |
-| Task evidence | Formatted commit has the wrong change or group | evals/git-workflow/test_task_cover.py | test_custom_scope_ignores_legacy_looking_subject | red |
-| Custom task trailers | No user trailer | evals/git-workflow/test_fit_subject.py | test_custom_task_subject | red |
-| Custom task trailers | User trailers follow the generated trailers | evals/git-workflow/test_fit_subject.py | test_custom_group_preserves_user_trailers | red |
-| Custom task trailers | Resume after settings changed | evals/git-workflow/test_instructions.py | test_resume_reuses_full_custom_task_message | red |
+| Task evidence | Formatted task commit | evals/git-workflow/test_task_cover.py | test_custom_task_trailers_cover_exact_change | green |
+| Task evidence | Formatted commit has the wrong change or group | evals/git-workflow/test_task_cover.py | test_custom_scope_ignores_legacy_looking_subject | green |
+| Custom task trailers | No user trailer | evals/git-workflow/test_fit_subject.py | test_custom_task_subject | green |
+| Custom task trailers | User trailers follow the generated trailers | evals/git-workflow/test_fit_subject.py | test_custom_group_preserves_user_trailers | green |
+| Custom task trailers | Resume after settings changed | evals/git-workflow/test_instructions.py | test_resume_reuses_full_custom_task_message | green |
+| Custom task trailers | Interrupted jj commit | evals/vcs/test_advance.py | test_advance_respects_custom_scope_over_legacy_subject | green |
 | Finish resume | Interrupted after the archive commit, local mode | evals/git-workflow/evals.json | eval-finish-resume-after-archive-commit | green |
 | Finish resume | Interrupted after the merge, before the branch deletion | evals/git-workflow/test_instructions.py | ChangeFinishResume | green |
 | Finish resume | Resumed on the branch it deletes | evals/git-workflow/test_instructions.py | ChangeFinishResume | green |
@@ -80,8 +81,8 @@
 
 ## 3. Commit subjects and task evidence
 
-- [ ] 3.1 Write and run the custom fit, task coverage and custom message recovery regressions in the test map; record the missing behavior.
-- [ ] 3.2 Render and fit custom subjects without changing the existing defaults. Update task and group commits, planning, amendments and review fixes, and read custom coverage without guessing from subjects. Run the stepped fit, task coverage and skill modules. Document the settings in the README and template, including where project and user trailers go.
+- [x] 3.1 Write and run the custom fit, task coverage and custom message recovery regressions in the test map; record the missing behavior.
+- [x] 3.2 Render and fit custom subjects without changing the existing defaults. Update task and group commits, planning, amendments and review fixes, and read custom coverage without guessing from subjects. Run the stepped fit, task coverage and skill modules. Document the settings in the README and template, including where project and user trailers go.
 
 ## 4. Archive and merge evidence
 

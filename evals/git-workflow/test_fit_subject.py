@@ -10,6 +10,7 @@ Run: python -m unittest discover evals/git-workflow -p "test_fit_subject.py"
 import os
 import shutil
 import sys
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -46,8 +47,85 @@ class FitSubject(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         vcs_test_support.stamp_version(self.tmp)  # the project every run uses as its working directory
 
-    def run_script(self, msg):
-        return swcall.run(["commit", "fit-subject", msg], cwd=self.tmp, text=False)
+    def run_script(self, msg, *args):
+        return swcall.run(["commit", "fit-subject", msg, *args], cwd=self.tmp, text=False)
+
+    def settings(self, text):
+        (self.tmp / "openspec" / "specwright.yaml").write_text(f"commit:\n{text}", encoding="utf-8")
+
+    def test_custom_task_subject(self):
+        self.settings("  subject_format: 'PROJ-42 [{change}] {summary}'\n")
+        msg = self.message("fix(fix-export): task 2.1 Test export\n\nThe body.\n")
+        r = self.run_script(msg, "--kind", "task")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(msg.read_bytes(),
+                         b"PROJ-42 [fix-export] Test export\n\nThe body.\n\n"
+                         b"Specwright-Change: fix-export\nSpecwright-Task: 2.1\n")
+
+    def test_custom_group_preserves_user_trailers(self):
+        self.settings("  subject_format: 'DOC-12 {summary}'\n")
+        msg = self.message("docs(document-api): group 2 Write examples\r\n\r\nA body.\r\n\r\n"
+                           "Specwright-Task: 2.1\r\nSpecwright-Task: 2.2\r\n"
+                           "Co-authored-by: A <a@example.com>\r\n")
+        r = self.run_script(msg, "--kind", "group", "--trailer-line", "5")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(msg.read_bytes().startswith(b"DOC-12 Write examples\r\n\r\nA body.\r\n"))
+        parsed = subprocess.run(["git", "interpret-trailers", "--parse"], cwd=self.tmp,
+                                input=msg.read_bytes(), capture_output=True, check=True, timeout=300)
+        self.assertEqual(parsed.stdout.splitlines(), [
+            b"Specwright-Change: document-api", b"Specwright-Group: 2",
+            b"Specwright-Task: 2.1", b"Specwright-Task: 2.2", b"Co-authored-by: A <a@example.com>",
+        ])
+
+    def test_custom_workflow_subjects(self):
+        self.settings("  subject_format: '{type} EXPORT-42 {summary}'\n")
+        for kind, seed, subject, evidence in (
+            ("other", "fix(fix-export): add planning artifacts", "fix EXPORT-42 add planning artifacts", ""),
+            ("other", "fix(fix-export): amend specs", "fix EXPORT-42 amend specs", ""),
+            ("other", "fix(fix-export): address pre-ship review", "fix EXPORT-42 address pre-ship review", ""),
+            ("other", "fix(fix-export): address review feedback", "fix EXPORT-42 address review feedback", ""),
+            ("other", "fix(fix-export): record user checks 2.2", "fix EXPORT-42 record user checks 2.2", ""),
+            ("archive", "fix(fix-export): archive change", "fix EXPORT-42 archive change", "Specwright-Archive: fix-export\n"),
+            ("merge", "merge: fix-export", "merge EXPORT-42 merge change", "Specwright-Merge: fix-export\n"),
+        ):
+            with self.subTest(kind=kind, seed=seed):
+                msg = self.message(seed + "\n")
+                r = self.run_script(msg, "--kind", kind)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(msg.read_bytes(),
+                                 (subject + "\n\nSpecwright-Change: fix-export\n" + evidence).encode("utf-8"))
+
+    def test_configured_limit_keeps_longer_subject(self):
+        self.settings("  subject_limit: 90\n")
+        prefix = "fix(fix-export): task 2.1 "
+        subject = prefix + "Write " + "x" * (80 - len(prefix) - 6)
+        msg = self.message(subject + "\n")
+        r = self.run_script(msg)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(msg.read_bytes(), (subject + "\n").encode("utf-8"))
+
+    def test_custom_prefix_and_first_word_do_not_fit(self):
+        self.settings("  subject_format: 'PROJECT-1 {summary}'\n  subject_limit: 15\n")
+        seed = b"fix(fix-export): task 2.1 Export a file\n\nA body.\n"
+        msg = self.message(seed)
+        r = self.run_script(msg, "--kind", "task")
+        self.assertEqual(r.returncode, 1, (r.stdout, r.stderr))
+        self.assertIn(b"15", r.stderr)
+        self.assertEqual(msg.read_bytes(), seed)
+
+    def test_invalid_subject_conventions_do_not_edit(self):
+        for key, value in (("subject_format", "'{unknown} {summary}'"),
+                           ("subject_format", r'"extra\n{summary}"'),
+                           ("subject_format", "'{type}'"),
+                           ("subject_limit", "0"), ("subject_limit", "'40'")):
+            with self.subTest(key=key, value=value):
+                self.settings(f"  {key}: {value}\n")
+                seed = b"fix(fix-export): task 2.1 Export a file\n\nBody.\n"
+                msg = self.message(seed)
+                r = self.run_script(msg, "--kind", "task")
+                self.assertEqual(r.returncode, 2, (r.stdout, r.stderr))
+                self.assertIn(f"commit.{key}".encode(), r.stderr)
+                self.assertEqual(msg.read_bytes(), seed)
 
     def message(self, data):
         p = self.tmp / "msg.txt"
