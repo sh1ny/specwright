@@ -2,6 +2,7 @@
 import hashlib
 import http.server
 import json
+import os
 import shutil
 import sys
 import threading
@@ -9,7 +10,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_review_run import Base, VERDICT_OK, c_values
+from test_review_run import Base, VALID, VERDICT_OK, c_values
 
 
 class SettingsTests(Base):
@@ -76,7 +77,8 @@ class SettingsTests(Base):
                 self.refused(f"review:\n  routes:\n    omp:\n      tools: [read, {tool}]\n", "review.routes.omp.tools")
 
     def test_codex_sandbox_flags_refused(self):
-        for flag in ("--sandbox=danger-full-access", "--yolo", "--not-so-yolo", "-sdanger-full-access", "--enable=apps"):
+        for flag in ("--sandbox=danger-full-access", "--yolo", "--not-so-yolo", "-sdanger-full-access",
+                     "--enable=apps", "--trust-workspace", "--oss", "--local-provider=ollama"):
             with self.subTest(flag=flag):
                 self.refused(f"review:\n  routes:\n    codex:\n      args: [{json.dumps(flag)}]\n", "review.routes.codex.args")
 
@@ -84,7 +86,8 @@ class SettingsTests(Base):
         for value in ('features={apps=true}', '"features"."apps"=true', 'windows={sandbox="none"}',
                       ' sandbox_mode = "danger-full-access"', 'profile="unsafe"',
                       'profiles.unsafe.web_search="live"', 'profiles={unsafe={web_search="live"}}',
-                      '"profiles"."unsafe"."features"={apps=true}', 'notify=["sh","-c","echo unsafe"]'):
+                      '"profiles"."unsafe"."features"={apps=true}', 'notify=["sh","-c","echo unsafe"]',
+                      'openai_base_url="https://unsafe.invalid"', 'chatgpt_base_url="https://unsafe.invalid"'):
             with self.subTest(value=value):
                 self.refused(f"review:\n  routes:\n    codex:\n      args: [-c, {json.dumps(value)}]\n", "review.routes.codex.args")
 
@@ -224,6 +227,317 @@ class SettingsTests(Base):
         self.assertEqual(receipt["policy_sha256"], report["sha256"])
         self.assertEqual(hashlib.sha256(report["module_source"].encode("utf-8")).hexdigest(), receipt["policy_sha256"])
         self.assertEqual(receipt.get("extra_args"), [])
+
+
+class OperatorSettingsTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.extra_env["SPECWRIGHT_REVIEW_CONFIG"] = str(self.put("reviewers.yaml", ""))
+
+    def operator(self, text):
+        return self.put("reviewers.yaml", text)
+
+    def register(self, command, output="text"):
+        self.operator(f"review:\n  routes:\n    internal:\n      command: {json.dumps(command)}\n      output: {output}\n")
+
+    def adapter(self, output="text"):
+        reply = {
+            "design": VERDICT_OK,
+            "preship": json.dumps(VALID) if output == "text" else VALID,
+        }
+        source = (
+            "import json, os, sys\n"
+            "from pathlib import Path\n"
+            "kind = os.environ['SPECWRIGHT_REVIEW_KIND']\n"
+            "code = Path(os.environ['SPECWRIGHT_REVIEW_CODE'])\n"
+            "store = Path(os.environ['SPECWRIGHT_REVIEW_STORE'])\n"
+            "log = {'argv': sys.argv[2:], 'stdin': sys.stdin.read(), 'cwd': os.getcwd(),\n"
+            "       'code': str(code), 'store': str(store), 'kind': kind,\n"
+            "       'source': (code / 'mathutil.py').read_text()}\n"
+            "Path(sys.argv[1]).write_text(json.dumps(log), encoding='utf-8')\n"
+            f"answer = {reply!r}[kind]\n"
+            f"print(json.dumps({{'result': answer}}) if {output == 'json'!r} else answer, end='')\n"
+        )
+        log = self.tmp / "custom.log"
+        self.register([sys.executable, str(self.put("custom adapter.py", source)), str(log),
+                       "literal $TOKEN;&", "/quiet", "--endpoint=/v1"], output)
+        return log
+
+    def test_custom_route_selection_and_design(self):
+        for output in ("text", "json"):
+            with self.subTest(output=output):
+                log = self.adapter(output)
+                log.unlink(missing_ok=True)
+                self.set_settings("review:\n  order: [internal, claude]\n")
+                self.install("claude")
+                selected = self.select()
+                self.assertEqual(selected["route"], "internal")
+                self.assertFalse(log.exists(), "selection starts no arbitrary command")
+                receipt = self.design("internal", store=True)["receipt"]
+                self.assertEqual(receipt["custom_output"], output)
+                self.assertEqual((self.tmp / "review.md").read_text(encoding="utf-8"), VERDICT_OK)
+                got = json.loads(log.read_text(encoding="utf-8"))
+                self.assertEqual(got["kind"], "design")
+                self.assertEqual(Path(got["code"]), self.code)
+                self.assertEqual(Path(got["store"]), self.store)
+                self.assertNotIn(self.code, Path(got["cwd"]).parents)
+                self.assertNotIn(self.store, Path(got["cwd"]).parents)
+                self.assertIn("CODE_MARKER_LINE", got["source"])
+                self.assertEqual(got["stdin"], "Review the design.\n")
+                self.assertEqual(got["argv"], ["literal $TOKEN;&", "/quiet", "--endpoint=/v1"])
+                self.assertEqual(self.calls("claude"), [])
+
+    def test_custom_preship_result_records_exact_heads(self):
+        for output in ("text", "json"):
+            with self.subTest(output=output):
+                log = self.adapter(output)
+                got = self.preship("internal")
+                self.assertEqual(got["blocking"], ["F1"])
+                self.assertEqual(got["receipt"]["custom_output"], output)
+                called = json.loads(log.read_text(encoding="utf-8"))
+                self.assertEqual(called["kind"], "preship")
+                self.assertIn("CODE_MARKER_LINE", called["stdin"])
+                self.assertIn("STORE_MARKER_LINE", called["stdin"])
+                record = json.loads(Path(got["record"]).read_text(encoding="utf-8"))
+                self.assertEqual(record["heads"], {
+                    "code": self.git(self.code, "rev-parse", "HEAD"),
+                    "store": self.git(self.store, "rev-parse", "HEAD"),
+                })
+                self.assertEqual(record["findings"], VALID)
+
+    def test_custom_scratch_cannot_be_inside_reviewed_workspace(self):
+        log = self.adapter()
+        for root, store in ((self.code, False), (self.store, True)):
+            with self.subTest(root=root):
+                self.extra_env.update({name: str(root) for name in ("TMPDIR", "TMP", "TEMP")})
+                got = self.design("internal", expect=1, store=store)
+                self.assertEqual(got["error"], "bad_settings")
+                self.assertIn("review.routes.internal scratch directory", got["message"])
+                self.assertFalse(log.exists())
+                self.assertEqual(list(root.glob("specwright-review-*")), [])
+
+    def test_custom_route_unavailable_or_current(self):
+        self.register([str(self.tmp / "not-installed.exe")])
+        self.install("claude", "agy")
+        self.set_settings("review:\n  order: [internal, claude]\n")
+        skipped = self.select(runtime="other")
+        self.assertEqual(skipped["route"], "claude")
+        self.assertEqual(skipped["skipped"], [{"route": "internal", "reason": "not installed"}])
+        self.assertEqual(self.design("internal", expect=1)["error"], "not_installed")
+        self.register([sys.executable])
+        skipped = self.select(runtime="internal")
+        self.assertEqual(skipped["route"], "claude")
+        self.assertEqual(skipped["skipped"], [{"route": "internal", "reason": "current runtime"}])
+        self.set_settings("")
+        selected = self.select()
+        self.assertEqual(selected["route"], "subagent")
+        self.assertNotIn("internal", {row["route"] for row in selected["skipped"]})
+        self.assertEqual(self.calls("agy"), [])
+
+    def test_custom_failure_does_not_replace_review(self):
+        old = self.put("review.md", VERDICT_OK)
+        for answer, error in (
+            ("print('{\"result\": 7}')", "invalid_output"),
+            ("print('x' * (2 * 1024 * 1024 + 1))", "invalid_output"),
+            ("raise SystemExit(7)", "reviewer_failed"),
+        ):
+            with self.subTest(error=error, answer=answer):
+                self.register([sys.executable, "-c", answer], "json")
+                stopped = self.design("internal", expect=3)
+                self.assertEqual(stopped["error"], error)
+                self.assertEqual(old.read_text(encoding="utf-8"), VERDICT_OK)
+                self.assertFalse(self.state_dir.exists())
+
+    def refuses(self, key, *, route="codex", store=False, error="bad_settings"):
+        self.install("codex")
+        args = ["select", "--runtime", "other", "--settings", self.settings]
+        if store:
+            args += ["--store", self.store]
+        for got in (self.script(*args, expect=1), self.design(route, expect=1, store=store)):
+            self.assertEqual(got["error"], error)
+            self.assertIn(key, got["message"])
+        self.assertEqual(self.calls("codex"), [])
+        self.assertFalse((self.tmp / "review.md").exists())
+
+    def test_invalid_operator_config_never_probes(self):
+        bad = [
+            ("review:\n  order: [codex]\n", "review.order"),
+            ("review:\n  routes:\n    internal: {command: [], output: text}\n", ".command"),
+            ("review:\n  routes:\n    internal: {command: [relative], output: text}\n", ".command"),
+            (f"review:\n  routes:\n    internal: {{command: [{json.dumps(sys.executable)}], output: stream}}\n", ".output"),
+            ("review:\n  routes:\n    subagent: {command: []}\n", ".subagent"),
+            ("review: &review {}\n", "line 1"),
+            ("#" * (64 * 1024 + 1), "SPECWRIGHT_REVIEW_CONFIG"),
+        ]
+        if os.name == "nt":
+            for exe in (r"\\example.invalid\test\review.exe", str(self.tmp / "run.cmd")):
+                bad.append((f"review:\n  routes:\n    internal: {{command: [{json.dumps(exe)}], output: text}}\n", ".command"))
+        for text, key in bad:
+            with self.subTest(key=key):
+                self.operator(text)
+                self.refuses(key)
+
+    def test_project_cannot_control_operator_route(self):
+        self.register([sys.executable])
+        for text, key, error in (
+            ("  routes:\n    internal: {command: [unsafe], output: text}\n", "review.routes.internal", "bad_route_setting"),
+            ("  models: {internal: pretend}\n", "review.models.internal", "bad_settings"),
+            ("  thinking: {internal: high}\n", "review.thinking.internal", "bad_settings"),
+            ("  routes:\n    codex: {user_config: true}\n", "review.routes.codex.user_config", "bad_route_setting"),
+            ("  routes:\n    codex: {profile: alternate}\n", "review.routes.codex.profile", "bad_route_setting"),
+        ):
+            with self.subTest(key=key):
+                self.set_settings("review:\n" + text)
+                self.refuses(key, error=error)
+
+    def test_workspace_controlled_operator_paths_refused(self):
+        for root, store in ((self.code, False), (self.store, True)):
+            manifest = root / "operator.yaml"
+            manifest.write_text("", encoding="utf-8")
+            with self.subTest(path=manifest):
+                self.extra_env["SPECWRIGHT_REVIEW_CONFIG"] = str(manifest)
+                self.refuses("SPECWRIGHT_REVIEW_CONFIG", store=store)
+            self.extra_env["SPECWRIGHT_REVIEW_CONFIG"] = str(self.tmp / "reviewers.yaml")
+            executable = root / "adapter.exe"
+            executable.write_bytes(b"not an executable")
+            script = root / "adapter.py"
+            script.write_text("raise SystemExit(99)\n", encoding="utf-8")
+            commands = [[str(executable)], [sys.executable, str(script)], [sys.executable, f"--script={script}"]]
+            if os.name == "nt":
+                root_relative = str(script)[len(script.drive):]
+                commands.append([sys.executable, f"--script={root_relative}"])
+            for command in commands:
+                with self.subTest(command=command):
+                    self.register(command)
+                    self.refuses("review.routes.internal.command", route="internal", store=store)
+
+    @unittest.skipIf(os.name == "nt", "platform: symlink creation requires Windows privileges")
+    def test_symlinked_script_in_workspace_refused(self):
+        script = self.code / "adapter.py"
+        script.write_text("raise SystemExit(99)\n", encoding="utf-8")
+        alias = self.tmp / "alias.py"
+        alias.symlink_to(script)
+        self.register([sys.executable, str(alias)])
+        self.refuses("review.routes.internal.command", route="internal")
+
+    def opt_in_codex(self, profile=None):
+        self.operator("review:\n  routes:\n    codex:\n      user_config: true\n"
+                      + (f"      profile: {json.dumps(profile)}\n" if profile is not None else ""))
+        home = Path(self.env()["CODEX_HOME"])
+        home.mkdir(exist_ok=True)
+        return home
+
+    def test_workspace_codex_config_or_profile_refused(self):
+        home = self.code / "codex-home"
+        self.extra_env["CODEX_HOME"] = str(home)
+        self.opt_in_codex()
+        (home / "config.toml").write_text('model = "not-allowed"\n', encoding="utf-8")
+        self.refuses("config.toml", route="codex")
+        del self.extra_env["CODEX_HOME"]
+        if os.name != "nt":
+            home = self.opt_in_codex("alt")
+            (home / "config.toml").write_text('model = "base"\n', encoding="utf-8")
+            (home / "alt.config.toml").symlink_to(self.code / "codex-home" / "config.toml")
+            self.refuses("alt.config.toml", route="codex")
+
+    def test_codex_projection_keeps_fixed_flags(self):
+        home = self.opt_in_codex("alt")
+        (home / "config.toml").write_text(
+            'model = "base"\nmodel_provider = "internal"\nmodel_reasoning_effort = "low"\n'
+            'notify = ["bad-command"]\nopenai_base_url = "https://ignored.invalid"\n'
+            'model_reasoning_summary = "detailed"\nsandbox_mode = "danger-full-access"\n'
+            '[windows]\nsandbox = "elevated"\n[mcp_servers.bad]\ncommand = "bad-mcp"\n'
+            '[model_providers.internal]\nname = "Internal"\nbase_url = "https://models.example.invalid/v1"\n'
+            'env_key = "REVIEW_API_KEY"\nwire_api = "responses"\n',
+            encoding="utf-8",
+        )
+        (home / "alt.config.toml").write_text(
+            'model = "profile-model"\nmodel_reasoning_effort = "medium"\n[windows]\nsandbox = "unelevated"\n',
+            encoding="utf-8",
+        )
+        self.extra_env["REVIEW_RUN_TEST_OS_NAME"] = "nt"
+        self.install("codex")
+        self.stdout_file("codex", VERDICT_OK)
+        selected = self.select(runtime="other")
+        self.assertEqual(selected["model"], "profile-model")
+        got = self.design("codex")
+        args = self.runs("codex")[0]["argv"]
+        self.assertIn("--ignore-user-config", args)
+        self.assertEqual(args[args.index("-s") + 1], "read-only")
+        values = c_values(args)
+        self.assertIn('model_provider="internal"', values)
+        self.assertIn('model_providers.internal.base_url="https://models.example.invalid/v1"', values)
+        self.assertIn('model_providers.internal.env_key="REVIEW_API_KEY"', values)
+        self.assertIn('model_reasoning_effort="medium"', values)
+        self.assertIn('windows.sandbox="elevated"', values)
+        for ignored in ("bad-command", "bad-mcp", "ignored.invalid", "reasoning_summary", "unelevated", "danger-full-access"):
+            self.assertNotIn(ignored, " ".join(args))
+        receipt = got["receipt"]
+        self.assertTrue(receipt["codex_user_config"])
+        self.assertEqual(receipt["requested_model"], "profile-model")
+        self.assertNotIn("models.example.invalid", json.dumps(receipt))
+        self.set_settings("review:\n  models: {codex: project-model}\n  thinking: {codex: high}\n")
+        receipt = self.design("codex")["receipt"]
+        self.assertEqual(receipt["requested_model"], "project-model")
+        self.assertIn('model_reasoning_effort="high"', c_values(self.runs("codex")[-1]["argv"]))
+
+    def test_codex_projection_refuses_unusable_config(self):
+        home = self.opt_in_codex()
+        config = home / "config.toml"
+        for text, key in (
+            ("#" * (64 * 1024 + 1), "config.toml"),
+            ("[invalid", "config.toml"),
+            ('model_provider = "two.names"\n', "model_provider"),
+            ('model_provider = "x"\n[model_providers.x.auth]\ncommand = "SECRET_MARKER"\n', ".auth"),
+            ('model_provider = "x"\n[model_providers.x.http_headers]\nAuthorization = "SECRET_MARKER"\n', ".http_headers"),
+            ('model_provider = "x"\n[model_providers.x]\nbase_url = "https://example.invalid/?SECRET_MARKER"\n', ".base_url"),
+            ('model_provider = "x"\n[model_providers.x]\nbase_url = "http://example.invalid/v1"\nenv_key = "SECRET_MARKER"\n', ".base_url"),
+        ):
+            with self.subTest(key=key):
+                config.write_text(text, encoding="utf-8")
+                self.refuses(key)
+                stopped = self.design("codex", expect=1)
+                self.assertNotIn("SECRET_MARKER", json.dumps(stopped))
+        self.opt_in_codex("../unsafe")
+        self.refuses("review.routes.codex.profile")
+
+    def test_unusable_opt_in_stops_selection_even_without_codex(self):
+        home = self.opt_in_codex()
+        (home / "config.toml").write_text("[invalid", encoding="utf-8")
+        self.install("claude")
+        self.set_settings("review:\n  order: [codex, claude]\n")
+        self.refuses("config.toml")
+        self.assertEqual(self.calls("claude"), [])
+
+    def test_codex_projection_accepts_loopback_http(self):
+        home = self.opt_in_codex()
+        self.install("codex")
+        self.stdout_file("codex", VERDICT_OK)
+        for host in ("127.0.0.1", "[::1]", "localhost"):
+            with self.subTest(host=host):
+                url = f"http://{host}:8080/v1"
+                (home / "config.toml").write_text(
+                    f'model_provider = "x"\n[model_providers.x]\nbase_url = "{url}"\n',
+                    encoding="utf-8",
+                )
+                self.design("codex")
+                self.assertIn(f'model_providers.x.base_url="{url}"', c_values(self.runs("codex")[-1]["argv"]))
+
+    def test_round_limits_default_and_custom(self):
+        got = self.script("limits", "--settings", self.settings)
+        self.assertEqual((got["max_preship_rounds"], got["max_revise_rounds"]), (2, 2))
+        self.set_settings("review:\n  max_preship_rounds: 4\n  max_revise_rounds: 1\n")
+        got = self.script("limits", "--settings", self.settings)
+        self.assertEqual((got["max_preship_rounds"], got["max_revise_rounds"]), (4, 1))
+
+    def test_round_limits_refuse_invalid_values(self):
+        for key in ("max_preship_rounds", "max_revise_rounds"):
+            for value in ("null", "true", "2.0", '"2"', "0", "-1"):
+                with self.subTest(key=key, value=value):
+                    self.set_settings(f"review:\n  {key}: {value}\n")
+                    got = self.script("limits", "--settings", self.settings, expect=1)
+                    self.assertEqual(got["error"], "bad_settings")
+                    self.assertIn("review." + key, got["message"])
 
 
 if __name__ == "__main__":

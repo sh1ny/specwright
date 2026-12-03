@@ -96,7 +96,7 @@ Without `--repo`, snapshot and reply select the repository from that role's conf
 3b. **Pre-ship gate**, before the first push, unless `review.preship: false`. Use `expected`'s discovery, or `discover` for a repo-local PR. "First PR" is per change, not per repo: run the gate only when no PR exists in any repo of the expected set (open, closed or merged). Run `specwright-review`'s `<sw> review gate --change <change-name> --branch <branch> --prefix <P>` (store-backed: `--store <store toplevel>`, even when the store has no PR):
    - `pass` → continue.
    - `missing` → run the pre-ship review first (`specwright-review`, **Pre-ship review**), then the gate again.
-   - `blocked` → stop and push nothing: list the `open` findings and continue at the review's step 3 (fix or the user's waiver).
+   - `blocked` → stop before pushing. Continue at the review's step 3 with the `open` findings to check the cap and decide the round.
    - A failed review (exit 3) → stop and push nothing; report the route and offer a retry.
 4a. **Validate and push** only the expected set, the **store first, then the code repo** (repo-local: the one repo). Do not open or update a PR yet:
    1. When the code PR is expected and `release.enabled` is true, stop before validation or either push if the release check fails. In the code repo run `<sw> vcs fetch-main --no-tags --login <login>`, then `<sw> release check --main <ref> --branch <branch>` using the reported `ref` (`<remote>/<main>` on Git, a commit on jj and GitButler). Omit `--login` in ambient mode. A failed fetch or `version_not_ahead_of_main` leaves both pushes and PRs untouched. Show its message: remove the bump in batch mode, or bump again (`specwright-release` **bump**) in per-change mode.

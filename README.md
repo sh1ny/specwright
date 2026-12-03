@@ -665,7 +665,7 @@ How much **init**, **close** and **pack** ask you is set by `project.decision_ma
 | [`specwright-branch`](skills/specwright-branch/SKILL.md) | New change (`/opsx:new`, `/opsx:propose`, `/opsx:ff`) | Clean-main gate, prefix, feature branch |
 | [`specwright-commit`](skills/specwright-commit/SKILL.md) | Apply (`/opsx:apply`) | Planning commit, one commit per task or task group, end-of-apply check, PR handoff |
 | [`specwright-finish`](skills/specwright-finish/SKILL.md) | Archive (`/opsx:archive`) | Archive commit, local merge or PR push, post-merge cleanup (a branch is deleted only when main or the merged PR's head holds its commits) |
-| [`specwright-review`](skills/specwright-review/SKILL.md) | End of apply, ship and local merge (pre-ship); design reviews | `sw review`; validated route controls, effective receipts, pre-ship fixes and waivers — see the [brief](skills/specwright-review/references/brief.md) and [findings schema](skills/specwright-review/references/findings.schema.json). |
+| [`specwright-review`](skills/specwright-review/SKILL.md) | End of apply, ship and local merge (pre-ship); design reviews | `sw review`; built-in and custom routes, review limits, receipts, fixes and waivers. See the [brief](skills/specwright-review/references/brief.md) and [findings schema](skills/specwright-review/references/findings.schema.json). |
 | [`specwright-pr`](skills/specwright-pr/SKILL.md) | "open a PR", "address review comments", "watch the PR" | `ship` / `feedback` / `watch` — see [description guide](skills/specwright-pr/references/description.md) and [feedback rubric](skills/specwright-pr/references/rubric.md) |
 | [`specwright-debug`](skills/specwright-debug/SKILL.md) | Unexpected failures, bug reports, failing CI | Reproduce → trace → hypothesis → test-first fix; CI mode |
 | [`specwright-release`](skills/specwright-release/SKILL.md) | "release", "tag", "publish v0.5.0" (with `release.enabled`); finish, watch and roadmap close offer only per-change releases | `bump` per change or `prepare` on a batch release branch; `publish` tags the version commit on main and optionally creates a GitHub release |
@@ -679,11 +679,34 @@ Antigravity passes `--runtime agy` to `sw review select`. It skips `agy` with re
 
 | Route | Fixed/default controls | Optional settings |
 |---|---|---|
-| `codex` | Fixed read-only isolation; disables `apps`, `browser_use`, `browser_use_external`, `computer_use`, `in_app_browser`, `image_generation`, `memories`, `hooks`, `plugins`, `remote_plugin`, `tool_suggest`, `skill_search`, `skill_mcp_dependency_install`, `goals`, `sleep_tool` | `disable` adds features; `args` adds unprotected tokens. `profile`/`profiles` sources, `model_provider`/`model_providers` auth sources and out-of-sandbox `notify` commands are refused. No `tools` key. |
+| `codex` | Fixed read-only isolation; disables `apps`, `browser_use`, `browser_use_external`, `computer_use`, `in_app_browser`, `image_generation`, `memories`, `hooks`, `plugins`, `remote_plugin`, `tool_suggest`, `skill_search`, `skill_mcp_dependency_install`, `goals`, `sleep_tool` | Project `disable` adds features to turn off; `args` adds unprotected tokens. Project arguments cannot choose a profile or change provider endpoints. The operator can opt into user provider settings below. |
 | `claude` | Restricted invocation; default tools `Read`, `Grep`, `Glob` | `tools` replaces the list (`[]` = none); `args` adds unprotected tokens. |
 | `omp` | ≥18.19.0; default `read`, `grep`, `glob`; private session; memory/auto-learning/find/fetch disabled; exactly one fixed trusted local-target module, user extensions disabled; bare open-ended reads forced explicitly local | `tools` replaces the list (`[]` = none); `args` adds unprotected tokens. Network `fetch` is refused in settings and the hook, not only disabled by the overlay. Optional LSP permits nine read-only actions. The policy is not an OS sandbox: provider transport, filesystem mounts, trusted native tools and language servers are outside its lexical target boundary. |
 | `agy` | Opt-in (not in default `review.order`); ≥1.5.21; skipped/refused before launch if the workspace has `hooks.json`, `mcp_config.json`, `plugins.json`, or `plugins/` under `.agents/`/`.agent/`/`_agents/`/`_agent/`; probed via `agy models`; `stream-json` stdin/stdout; `--disable-slash-commands`; `--add-dir`; `--json-schema` (pre-ship); temporary `--settings` denying `write_file(*)`, `command(*)`, `read_url(*)`, `execute_url(*)`, `download_url(*)`, `mcp(*)`; stops and fails closed on unblocked non-read-only tool steps in stdout | `args` adds unprotected tokens (no `tools` or `disable` keys). Known limits (ADR 0048): user-level global hooks (`~/.gemini/config/hooks.json`), global plugins (`~/.gemini/config/plugins/`), global MCP servers (`~/.gemini/config/mcp_config.json`), global rules, and `GEMINI.md`/`AGENTS.md` still load; `search_web` and MCP `list_resources` can complete before the stdout tool gate stops `agy` (so a query built from a private diff can leave the machine before the run fails), and the gate sees only steps in `agy`'s own stream; headless runs have no ephemeral switch; omitting `review.models.agy` leaves `actual_model: unknown`. |
+| Custom name | No Specwright sandbox. Bounded execution and the same result validation as built-ins. | Operator-owned `command` and `output`; include the name in project `review.order` to use it. |
 
+#### Register a custom reviewer or use Codex provider settings
+
+Set `SPECWRIGHT_REVIEW_CONFIG` in the operator's environment to the absolute path of a local YAML file outside the repositories under review. Include only the routes you need. For example:
+
+```yaml
+review:
+  routes:
+    team-review:
+      command: ["/opt/review/bin/team-review", "--read-only"]
+      output: text
+    codex:
+      user_config: true
+      profile: gateway  # optional
+```
+
+In the project's `openspec/specwright.yaml`, set `review.order`, for example `[team-review, claude]`. Do not put custom commands or the Codex opt-in in the project file. Custom routes use lowercase kebab-case names that do not match a built-in route, `other` or `subagent`.
+
+The command runs outside the checked-out repositories and reads the prompt on stdin. `SPECWRIGHT_REVIEW_KIND` is `design` or `preship`. Use `SPECWRIGHT_REVIEW_CODE` for relative paths in the prompt and `SPECWRIGHT_REVIEW_STORE` for a separate planning store. With `output: text`, print design Markdown or the pre-ship findings JSON. With `output: json`, put that Markdown string or findings object under `result`. Keep logs on stderr. Only register a trusted command that enforces read-only access. Specwright bounds its time and output but does not sandbox its tools or strip its inherited environment.
+
+The Codex opt-in reads `config.toml` from `CODEX_HOME` (default `~/.codex`). It applies `<profile>.config.toml` or the legacy `[profiles.<profile>]` entry only when `profile` is named in the operator YAML. It imports the model, reasoning level and selected provider, leaving `--ignore-user-config` and the read-only controls on. Use `name`, `base_url`, `env_key`, `wire_api`, `requires_openai_auth` and `env_http_headers` in the selected provider table. Use HTTPS for `base_url` except on `127.0.0.1`, `::1` or `localhost`. Do not put credentials in the URL or use literal-token or command-backed credentials. Other fields in the provider table stop the review. Unusable opt-in data stops route selection before checking if Codex is installed. `review.models.codex` and `review.thinking.codex` override the imported defaults.
+
+Specwright does not ship a Codex fallback agent. When working in Codex, enable cross-model review and put an available external reviewer such as Claude or OMP in `review.order`.
 
 ### Agents
 
@@ -735,7 +758,7 @@ github:
 
 review:
   cross_model: true             # false = design and pre-ship reviews use the specwright-reviewer agent, never another model's CLI
-  order: [codex, claude, omp]   # reviewer CLIs tried in order (agy is opt-in); the harness you run in is skipped
+  order: [codex, claude, omp]   # built-in or registered reviewer names; the current harness is skipped
   models: { omp: "@slow" }      # per route; omit = the CLI's default (OMP: @default)
   thinking: { codex: high }     # per route; omp only with a provider/id model
   timeout: 20m                  # a review still running after this fails
@@ -743,6 +766,8 @@ review:
   preship: true                 # false = no pre-ship review and no ship / local-merge gate
   standing_rules: []            # committed code-repo-relative files; FULL change-design review only
   design_max_rounds: 3          # positive integer; owner checkpoint for unresolved FULL design rounds
+  max_preship_rounds: 2         # positive integer; ask before another pre-ship fix round
+  max_revise_rounds: 2          # positive integer; consecutive roadmap baseline REVISE verdicts
   routes:
     codex: { disable: [], args: [] } # disables are additive; fixed isolation stays
     claude: { tools: [Read, Grep, Glob], args: [] }
@@ -759,7 +784,7 @@ pr:
   validate: "npm test"          # must pass before every push; empty = none
   max_fix_rounds: 2             # address-review-feedback commits allowed per PR
   after_limit: ask              # at the limit: ask = reply "waiting on owner" and stop, issues = file each new finding as an issue and reply with the link, stop = like ask, without offering more rounds
-  # FULL design reviews instead use review.design_max_rounds (above).
+  # Review caps above do not count PR feedback rounds.
   react: true                   # 👍/👎 on every finding answered (right / wrong); default false
   poll_interval: 5m             # how often watch polls GitHub; default 5m
   review_after_archive: false   # true = re-request review on the archive head too; false = reviews of the head before it carry over
@@ -970,6 +995,10 @@ review:
 Rules must be UTF-8 text in regular Git blobs, not links. Paths use `/` and are relative to the code repo root. The FULL brief includes the whole text in declaration order (up to 32 paths and 256 KiB total; it stops rather than truncating), including instructions to check existing tests the design preserves. These files are sent to the selected reviewer; do not list secrets or unrelated policy. Empty or omitted `standing_rules` adds no criteria to the brief. LIGHT, roadmap baseline and pre-ship do not use this section.
 
 `review.design_max_rounds` defaults to **3** for projects that set nothing, replacing the old two-consecutive-`REVISE` change-design escalation. At the limit, the report shows open findings and repairs, then waits for the owner to authorize one scoped pass, record a scope change with a reason, or stop. None of those choices grants approval. `pr.max_fix_rounds` and `pr.after_limit` still govern PR feedback only; their defaults and project values are unchanged.
+
+`review.max_preship_rounds` and `review.max_revise_rounds` default to **2**. The first counts completed pre-ship fix rounds for the change. Below the cap, ordinary blocking findings go straight to fixes. If a round needs a decision about changing the spec's behaviour, Specwright asks before it commits any of that round's fixes. At the cap it asks whether to continue, waive a finding or stop.
+
+The second counts consecutive `REVISE` results for roadmap baseline reviews. A pass ends the streak. Neither setting changes the FULL change-design checkpoint.
 
 <details>
 <summary><b>Branch prefixes and commit messages</b></summary>

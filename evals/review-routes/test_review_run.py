@@ -119,7 +119,8 @@ class Base(unittest.TestCase):
 
     # ---- fixtures ----------------------------------------------------------------------------------------
     def env(self):
-        e = {k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}
+        e = {k: v for k, v in os.environ.items()
+             if k not in ("GH_TOKEN", "GITHUB_TOKEN", "SPECWRIGHT_REVIEW_CONFIG")}
         e.update({"PATH": str(self.bin) + os.pathsep + clean_path(), "SPECWRIGHT_STATE_DIR": str(self.state_dir),
                   "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "PYTHONIOENCODING": "utf-8",
                   "CODEX_HOME": str(self.tmp / "codex-home")})  # no config file unless a test writes one
@@ -1886,6 +1887,12 @@ class RecordGateTests(Base):
         self.round_commit(self.store, 2, "b.txt")
         self.assertEqual(self.rounds(store=True)["rounds"], 2)
         self.assertEqual(self.rounds()["rounds"], 1)
+
+    def test_rounds_groups_spec_and_code_commits(self):
+        self.round_commit(self.code, 1, "code-fix.txt")
+        self.commit(self.store, {"wording.txt": "clarified\n"},
+                    f"fix({CHANGE}): amend specs\n\nAmendment: clarification\nPreship-Round: 1")
+        self.assertEqual(self.rounds(store=True)["rounds"], 1)
 
     def test_rounds_without_records_from_git(self):
         self.round_commit(self.code, 1, "a.txt")

@@ -250,12 +250,12 @@ void main() {
   group('agy config, probe parsing, and stream tool gate', () {
     test('unset review.order keeps [codex, claude, omp] while explicit agy is accepted', () {
       final defaultCfg = ReviewConfig(const {});
-      expect(defaultCfg.order, equals(['codex', 'claude', 'omp']));
+      expect(defaultCfg.order(), equals(['codex', 'claude', 'omp']));
 
       final agyCfg = ReviewConfig(const {
         'order': ['agy', 'claude'],
       });
-      expect(agyCfg.order, equals(['agy', 'claude']));
+      expect(agyCfg.order(), equals(['agy', 'claude']));
     });
 
     test(

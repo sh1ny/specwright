@@ -130,13 +130,10 @@ class AgentDelegation(unittest.TestCase):
         deleg = deleg[: deleg.find("\n\n")]
         for name, block in (("apply DELEGATION", deleg),
                             ("design review", schema_block("- id: review")),
-                            ("roadmap init step 5", (section(read(ROADMAP), "init") or ""))):
+                            ("roadmap init step 5", mode_step("init", 5))):
             self.assertRegex(block, r"(?is)\bskills?\b.{0,160}`SKILL\.md`.{0,120}\bpath|\bskills?\b.{0,120}\bpath.{0,80}`SKILL\.md`",
                              f"{name}: does not name skills with their installed SKILL.md path")
             self.assertRegex(block, r"(?is)\bskills?\b.{0,300}`none`", f"{name}: no `none` when no skill applies")
-        init5 = re.search(r"^5\. \*\*Review\*\*.*$", read(ROADMAP), re.M)
-        self.assertTrue(init5, "roadmap init has no step 5 Review")
-        self.assertRegex(init5.group(0), r"SKILL\.md", "roadmap init step 5's request does not name skills with paths")
 
     def test_design_reviews_use_review_routes(self):
         review = schema_block("- id: review")
@@ -545,10 +542,11 @@ class ProjectPlanning(unittest.TestCase):
                          "next may invent a gap-closing change at an unwalked milestone end")
         self.assertNotRegex(s3, r"(?i)if none is left but exit criteria still fail", "the old gap trigger is still there")
 
-    def test_roadmap_review_escalates_after_two_consecutive_revise(self):
+    def test_roadmap_review_escalates_at_configured_cap(self):
         s5 = mode_step("init", 5)
         self.assertNotRegex(s5, r"(?i)at most two rounds", "init step 5 still caps the review at two rounds")
-        self.assertRegex(s5, r"(?i)\b(2|two) consecutive\b.{0,20}REVISE", "init step 5 does not escalate after two consecutive REVISE")
+        self.assertRegex(s5, r"(?is)`max_revise_rounds`.{0,160}consecutive.{0,30}REVISE",
+                         "init step 5 does not escalate from the configured consecutive REVISE cap")
         self.assertRegex(s5, r"(?i)escalat|ask the user", "init step 5 does not escalate to the user")
         self.assertRegex(s5, r"USER_OVERRIDE", "init step 5 does not record the user's decision as USER_OVERRIDE")
         self.assertRegex(s5, r"(?i)\bvoids?\b|new round", "a later edit does not void a passing verdict")
