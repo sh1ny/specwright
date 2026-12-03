@@ -1050,6 +1050,7 @@ to one of those prefixes. Specwright matches the first part of the change
 name before `-`. A prefix can have more than one path segment. Use only
 ASCII letters, digits, `.`, `_`, `-` and `/` in a Git-valid prefix. Specwright
 reports invalid settings before creating any branch or change files.
+If `sw update` refuses an older prefix setting, correct the map and rerun the update.
 
 ```yaml
 branch:
