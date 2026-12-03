@@ -63,10 +63,10 @@ Use the full model role in OMP, and delegate to native agents in Codex without s
 
 ### Added
 
-- Install native full and light Codex implementers in project or user agent directories (#208).
+- Install native full and light Codex implementers in project or user agent directories, and keep model and reasoning overrides on update (#208).
 
 ### Fixed
 
-- Use OMP's default model role for the full implementer and keep the cheap role for the light implementer (#170).
+- Use OMP's default model role for the full implementer. Update replaces the old shipped full pin and preserves other overrides and the light model (#170).
 - Do not use another harness's agents for task groups or as a substitute for a native reviewer (#208).
 - Use generic examples in shipped instructions (#173).

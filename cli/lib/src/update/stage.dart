@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart' show sha256;
+import 'package:path/path.dart' as p;
+import 'package:toml/toml.dart' show TomlDocument, TomlException;
 
 import 'inflight.dart' show scratchName;
 import 'journal.dart';
@@ -31,18 +33,62 @@ String? _modelLine(String latin) {
   return match?.group(0);
 }
 
-/// The downloaded agent file with the installed file's `model:` line (the
-/// user's choice, kept); [data] unchanged when there is none to carry.
-List<int> carryModel(List<int> data, String installed) {
+/// Keeps the user's model settings in each shipped agent definition.
+List<int> _carryModel(List<int> data, String installed, String agentKind) {
   if (!FileSystemEntity.isFileSync(installed)) return data;
+  final file = File(installed);
+  if (agentKind == 'codex') return _carryCodexModel(data, file);
   final text = latin1.decode(data);
   final fresh = _modelLine(text);
-  final old = _modelLine(latin1.decode(File(installed).readAsBytesSync()));
+  final old = _modelLine(latin1.decode(file.readAsBytesSync()));
   if (fresh == null || old == null || fresh == old) return data;
+  if (agentKind == 'omp' &&
+      p.basename(installed) == 'specwright-implementer.md' &&
+      old == 'model: pi/smol' &&
+      fresh == 'model: "@default"') {
+    // The old shipped full pin was indistinguishable from the cheap tier.
+    // Every different line, including a quoted value, is an override.
+    return data;
+  }
   final at = text.indexOf(fresh);
   return latin1.encode(
     text.substring(0, at) + old + text.substring(at + fresh.length),
   );
+}
+
+List<int> _carryCodexModel(List<int> data, File installed) {
+  final old = _readCodexRole(installed.readAsStringSync, installed.path);
+  final overrides = <String, String>{
+    for (final key in ['model', 'model_reasoning_effort'])
+      if (old[key] case final String value) key: value,
+  };
+  if (overrides.isEmpty) return data;
+
+  final fresh = _readCodexRole(
+    () => utf8.decode(data),
+    'downloaded Codex role ${p.basename(installed.path)}',
+  );
+  if (overrides.entries.every((entry) => fresh[entry.key] == entry.value)) {
+    return data;
+  }
+  fresh.addAll(overrides);
+  return utf8.encode(TomlDocument.fromMap(fresh).toString());
+}
+
+Map<String, dynamic> _readCodexRole(String Function() read, String path) {
+  try {
+    return TomlDocument.parse(read()).toMap();
+  } catch (error) {
+    if (error is! TomlException &&
+        error is! FormatException &&
+        error is! FileSystemException) {
+      rethrow;
+    }
+    throw UpdateDie(
+      'bad_agent_config',
+      'Cannot read $path as TOML; correct that role and rerun the update.',
+    );
+  }
 }
 
 /// The files under [dir] as relative posix paths, in the order Python sorts
@@ -82,8 +128,8 @@ List<Map<String, Object?>> stageItems(Map<String, Object?> group) => [
 ];
 
 /// The manifest a staged copy is verified against: `{group, path, sha256}`
-/// for each file of each staged item, from the download's bytes (an agent
-/// file with the installed `model:` line carried).
+/// for each file of each staged item, from the download's bytes with agent
+/// model overrides applied.
 List<Map<String, Object?>> expectedManifest(List<Map<String, Object?>> groups) {
   final out = <Map<String, Object?>>[];
   for (final g in groups) {
@@ -109,7 +155,11 @@ List<Map<String, Object?>> expectedManifest(List<Map<String, Object?>> groups) {
       } else {
         List<int> bytes = File(src).readAsBytesSync();
         if (g['kind'] == 'agents') {
-          bytes = carryModel(bytes, '${g['dir']}/${it['name']}');
+          bytes = _carryModel(
+            bytes,
+            '${g['dir']}/${it['name']}',
+            g['agent_kind'] as String,
+          );
         }
         out.add({
           'group': g['id'],
@@ -252,7 +302,8 @@ Future<(Map<String, Object?>, int)> stageUpdate(UpdateRun r) async {
     r.flush(journal);
     try {
       _stageFiles(r, groups, journal);
-    } on FileSystemException {
+    } catch (error) {
+      if (error is! FileSystemException && error is! UpdateDie) rethrow;
       // the journal still says "staging": installed files were never
       // touched, so what this run wrote goes, as update.sh's stage did
       removeStaging(r, stagingOf(journal));
@@ -276,8 +327,8 @@ Future<(Map<String, Object?>, int)> stageUpdate(UpdateRun r) async {
   }
 }
 
-/// Copies every group's items into its staging directory and carries the
-/// installed `model:` line of each agent file into the staged copy.
+/// Copies every group's items into its staging directory and applies agent
+/// model overrides to the staged copy.
 void _stageFiles(
   UpdateRun r,
   List<Map<String, Object?>> groups,
@@ -297,14 +348,19 @@ void _stageFiles(
       }
     }
   }
-  // the installed `model:` line of each agent file goes into the staged copy
+  // Apply the same model selection as the manifest before verifying it.
   final byId = {for (final g in journal.groups) g['id']: g};
   for (final t in journal.targets) {
-    if (byId[t.gid]?['kind'] != 'agents') continue;
+    final group = byId[t.gid];
+    if (group == null || group['kind'] != 'agents') continue;
     final staged = File(t.newPath);
     if (staged.existsSync()) {
       final data = staged.readAsBytesSync();
-      final out = carryModel(data, t.targetPath);
+      final out = _carryModel(
+        data,
+        t.targetPath,
+        group['agent_kind'] as String,
+      );
       if (!_sameBytes(out, data)) staged.writeAsBytesSync(out);
     }
   }

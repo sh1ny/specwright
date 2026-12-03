@@ -115,7 +115,9 @@ Step 2 - Choose targets
 Ask which agents this project uses (several may apply) and confirm the paths:
 - Claude Code: skills → `.claude/skills/`, agents → `.claude/agents/`
 - OMP: skills → `.claude/skills/` (OMP reads it), agents → `.omp/agents/`
-- Codex: skills → `.agents/skills/`
+- Codex: skills → `.agents/skills/`, agents → `.codex/agents/`.
+  Codex loads project agents only in trusted projects. Offer the user-level
+  paths below as an alternative.
 - Antigravity CLI 1.5.19 or later: skills → `.agents/skills/`, agents →
   `.agents/agents/`. Codex and Antigravity share `.agents/skills/`; pass it
   once if the user selects both. For OpenSpec's own skills and workflows,
@@ -124,7 +126,8 @@ Ask which agents this project uses (several may apply) and confirm the paths:
 - Other: ask for the skills directory.
 - On every backend, offer the in-repo directories above or the user-level ones:
   `~/.claude/skills/` and `~/.claude/agents/` (Claude Code; OMP skills),
-  `~/.agents/skills/` (Codex), `~/.omp/agents/` (OMP agents), and
+  `~/.agents/skills/` and `$CODEX_HOME/agents/` (use `~/.codex/agents/` when
+  `CODEX_HOME` is unset) for Codex, `~/.omp/agents/` for OMP agents, and
   `~/.gemini/config/skills/` and `~/.gemini/config/agents/` (Antigravity).
   Antigravity loads an in-repo skill before a user-level copy of the same
   name in `~/.gemini/config/skills/`. Warn once that a
@@ -181,7 +184,7 @@ Step 3 - Choose the version, download and compare versions
   `main (no release tag)`) for Step 8.
 - Before placing a binary or running any `sw update` command, check that
   `<download>/agents/<kind>/` exists for every agent kind chosen in Step 2.
-  A release may predate Antigravity support. If any kind is missing, name
+  A release may predate Antigravity support or Codex agents. If any kind is missing, name
   the kind and the ref. Ask the user to choose a supporting tag or `main`,
   revise the targets, or stop. Do not switch refs or drop targets on your
   own. Delete the rejected download if the ref changes and repeat Step 3
@@ -319,16 +322,21 @@ downloaded version (or built from `main`), never an `sw` found on `PATH` or one
 of another version. Every call takes the same
 options: `--code <code checkout>`, `--root <root.path>`, `--skills <dir>` for
 each distinct skills directory, and `--agents claude=<dir>`,
-`--agents omp=<dir>` or `--agents agy=<dir>` only for the selected agent targets
-checked in Step 3, followed by `--download <download>` and `--ref <ref>`.
+`--agents omp=<dir>`, `--agents codex=<dir>` or `--agents agy=<dir>` only for
+the selected agent targets checked in Step 3, followed by
+`--download <download>` and `--ref <ref>`. For user-level Codex agents, pass the
+resolved `$CODEX_HOME/agents/` or `~/.codex/agents/` directory.
 Pass each pack that `packs:` enables as `--pack <name>`, and each of its
 documents as `--pack-doc <pack>.<id>=<path>`, where `<path>` is the
 `packs.<name>.documents.<id>` override in `openspec/specwright.yaml`, else the
 manifest's default path. It prints one JSON document; `"ok": false` with an `error` is a stop. It
 replaces every `specwright-*` skill directory, the agent files and
 `<root>/openspec/schemas/specwright/` with the downloaded ones, so files
-removed upstream do not linger, and keeps the user's `model:` value in an
-installed agent file (say so in Step 8).
+removed upstream do not linger. Update preserves the installed `model:` line
+in Markdown agents and the top-level `model` and `model_reasoning_effort`
+values in Codex agents. Set a value to override it; removing a key uses the
+shipped default on the next update. The exact old full OMP pin is replaced as
+described in Step 8.
 - Run `sw update` `plan`. Read `from`, `to`, `kind` (fresh, patch,
   workflow, reinstall or downgrade), `role`, `orphans`, `journal`, `warnings`,
   the changes in flight with their validation result, `refusals`, the adopted
@@ -363,10 +371,10 @@ installed agent file (say so in Step 8).
       the restart notice (Step 8), and say that rerunning this prompt once the
       refusal is resolved completes the update.
   - `orphans` lists what is installed with no downloaded counterpart:
-    `specwright-*` skill directories, `specwright-*.md` agent files and the
-    skills an enabled pack installed before and no longer ships (`sw update`
-    never touches them; a disabled pack's skills are a `swap` removal, not
-    orphans):
+    `specwright-*` skill directories, `specwright-*.md` or
+    `specwright-*.toml` agent files, and skills an enabled pack installed
+    before and no longer ships (`sw update` never touches them; a disabled
+    pack's skills are a `swap` removal, not orphans):
     list them all and ask before removing them, as the orphan question below
     says.
   - Keep `warnings` for Step 8 (a change in flight found only on a remote
@@ -379,6 +387,8 @@ installed agent file (say so in Step 8).
   (it names the files and removes the staging) STOP and report that the
   installed version is unchanged. Until the swap, every installed file keeps
   its previous content.
+  On `bad_agent_config`, stop and ask the user to correct the named Codex
+  role before rerunning the update.
 - Run `sw update` `swap`. When it reports `ok`, set `swapped` to true and keep
   its `store_written` value and its `restart` notice. When it refuses (the
   changes in flight differ from the plan, the store is busy, ...), `swapped`
@@ -521,9 +531,9 @@ Step 7 - Verify, stamp the version, finish, clean up
   directory, and `sw update` `pack-verify` passes. Skip the `pack-verify`
   check when Step 5 was skipped (no pack is enabled on a store, and the
   config.yaml is another project's).
-- For each `--agents <kind>=<dir>` target, every file from the downloaded
-  `agents/<kind>/` exists in that directory. The `model:` line may differ,
-  per Step 4.
+- For each `--agents <kind>=<dir>` target, every shipped agent definition in
+  `agents/<kind>/` exists in that directory. Installed model settings may
+  differ, per Step 4.
 - `<root>/openspec/config.yaml` has `schema: specwright` (or the schema the user
   chose to keep - then report "installed, but not the default schema"),
   every downloaded context line exactly once, and no other managed line.
@@ -568,6 +578,10 @@ ref) is in flight elsewhere, not validated. When `<root>` is a store, list the
 files this install left uncommitted there (by path, from
 `git status --porcelain` in the store, `openspec/.specwright/STORE` included)
 and say the user commits them in the store; this prompt never commits.
+- When updating OMP agents to a ref whose full implementer ships `model: "@default"`,
+  report that the update replaces the exact old full `model: pi/smol` line with
+  `model: "@default"` and leaves the light role on its existing model. To keep
+  the old choice on the full role, set `model: "pi/smol"` in that installed file.
 - Restart notice, only after a swap (`swapped` is true): say that agent
   sessions started before this update still run the <old> skills and must be
   restarted before they continue a change on <new> (after a fresh install,
@@ -618,6 +632,7 @@ and `~/.gemini/config/agents/`. Packs still require in-repo skills targets.
 Specwright neither detects nor refuses a mixed install.
 
 - **User level.** A user-level install is shared by every project on the machine: one Specwright version, and an update from one project updates all. In Claude Code a user-level `specwright-*` skill overrides an in-repo skill of the same name (personal over project), while agents resolve project over user. For Claude Code the skills' location is in effect a per-machine choice, and a mixed install runs the user-level skills.
+- **Codex.** Use `.codex/agents/` for trusted projects or the `agents/` directory in `CODEX_HOME` (default `~/.codex`). Start a new session after installing. If update lists a custom Specwright-named role as an orphan, decline removal to keep it.
 - **Antigravity.** A project skill takes precedence over a skill of the same name in `~/.gemini/config/skills/`. Restart Antigravity after installing or updating the agent definitions.
 - **Moving to an in-repo install.** Update the user-level `specwright-*` copies to 0.14.0 or newer, or remove them once no other project on the machine relies on them, then restart your agent sessions. An older user-level copy stops every `vcs.sh` call with `scripts_in_workspace` once in-repo copies exist; that message is the symptom. Such a copy is from before 0.14.0, a version that still had `vcs.sh`.
 - **OpenSpec's own files.** The `openspec-*` skills and `/opsx:*` commands are always in the repo. Run `openspec init` to install them. In Antigravity, use `openspec init --tools antigravity`; OpenSpec prints the command syntax for that target, such as `/opsx-propose`.

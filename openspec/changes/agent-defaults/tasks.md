@@ -22,19 +22,19 @@
 | cost-tiers → The light implementer is a pinned copy of the implementer | An Antigravity definition drifts from the shipped pair | `evals/git-workflow/test_instructions.py` | `test_light_implementer_drift_names_both_files` | green |
 | cost-tiers → The light implementer is a pinned copy of the implementer | Codex ships distinct tiers | `evals/git-workflow/test_instructions.py` | `test_codex_model_tiers_are_native_twins` | green |
 | cost-tiers → The light implementer is a pinned copy of the implementer | A Codex definition drifts from the shipped pair | `evals/git-workflow/test_instructions.py` | `test_codex_model_tiers_are_native_twins` | green |
-| cost-tiers → The light implementer is a pinned copy of the implementer | Upgrade from the old full OMP default | `evals/update/test_update.py`, `evals/git-workflow/test_instructions.py` | `test_omp_migrates_only_exact_previous_full_default`, `test_omp_install_report_explains_migration` | red |
-| cost-tiers → The light implementer is a pinned copy of the implementer | Keep a different OMP override | `evals/update/test_update.py` | `test_omp_migrates_only_exact_previous_full_default` | red |
+| cost-tiers → The light implementer is a pinned copy of the implementer | Upgrade from the old full OMP default | `evals/update/test_update.py`, `evals/git-workflow/test_instructions.py` | `test_omp_migrates_only_exact_previous_full_default`, `test_omp_install_report_explains_migration` | green |
+| cost-tiers → The light implementer is a pinned copy of the implementer | Keep a different OMP override | `evals/update/test_update.py` | `test_omp_migrates_only_exact_previous_full_default` | green |
 | cost-tiers → A LIGHT change's groups go to the cheap implementer | LIGHT change with the tier on | `evals/git-workflow/test_instructions.py` | `test_delegation_light_tier_on_uses_light_implementer` | green |
 | cost-tiers → A LIGHT change's groups go to the cheap implementer | FULL change with the tier on | `evals/git-workflow/test_instructions.py` | `test_delegation_full_keeps_implementer` | green |
 | cost-tiers → A LIGHT change's groups go to the cheap implementer | Light implementer not installed | `evals/git-workflow/test_instructions.py` | `test_delegation_light_missing_falls_back` | green |
 | cost-tiers → A LIGHT change's groups go to the cheap implementer | Full Antigravity implementer not installed | `evals/git-workflow/test_instructions.py` | `test_antigravity_delegation_uses_native_names` | green |
-| install-update → Codex users can install native implementers in either scope | Install Codex and Antigravity into one project | `evals/update/test_update.py`, `evals/git-workflow/test_instructions.py` | `test_codex_roles_stage_and_swap`, `test_codex_install_targets_are_native` | red |
-| install-update → Codex users can install native implementers in either scope | Update an edited Codex role at user level | `evals/update/test_update.py` | `test_codex_roles_stage_and_swap` | red |
-| install-update → Codex users can install native implementers in either scope | A Codex role is no longer shipped | `evals/update/test_update.py` | `test_codex_roles_stage_and_swap` | red |
-| install-update → Codex users can install native implementers in either scope | Selected release predates the Codex agent definitions | `evals/update/test_update.py`, `evals/git-workflow/test_instructions.py` | `test_missing_codex_agent_kind_refuses`, `test_codex_install_targets_are_native` | red |
-| install-update → Codex users can install native implementers in either scope | CODEX_HOME moves the user directory | `evals/git-workflow/test_instructions.py` | `test_codex_install_targets_are_native` | red |
-| install-update → Codex users can install native implementers in either scope | Codex ignores the project role in an untrusted project | `evals/git-workflow/test_instructions.py` | `test_codex_install_targets_are_native` | red |
-| install-update → Codex users can install native implementers in either scope | Installed Codex role is malformed | `evals/update/test_update.py` | `test_malformed_codex_role_stops_before_staging` | red |
+| install-update → Codex users can install native implementers in either scope | Install Codex and Antigravity into one project | `evals/update/test_update.py`, `evals/git-workflow/test_instructions.py` | `test_codex_roles_stage_and_swap`, `test_codex_install_targets_are_native` | green |
+| install-update → Codex users can install native implementers in either scope | Update an edited Codex role at user level | `evals/update/test_update.py` | `test_codex_roles_stage_and_swap` | green |
+| install-update → Codex users can install native implementers in either scope | A Codex role is no longer shipped | `evals/update/test_update.py` | `test_codex_roles_stage_and_swap` | green |
+| install-update → Codex users can install native implementers in either scope | Selected release predates the Codex agent definitions | `evals/update/test_update.py`, `evals/git-workflow/test_instructions.py` | `test_missing_codex_agent_kind_refuses`, `test_codex_install_targets_are_native` | green |
+| install-update → Codex users can install native implementers in either scope | CODEX_HOME moves the user directory | `evals/git-workflow/test_instructions.py` | `test_codex_install_targets_are_native` | green |
+| install-update → Codex users can install native implementers in either scope | Codex ignores the project role in an untrusted project | `evals/git-workflow/test_instructions.py` | `test_codex_install_targets_are_native` | green |
+| install-update → Codex users can install native implementers in either scope | Installed Codex role is malformed | `evals/update/test_update.py` | `test_malformed_codex_role_stops_before_staging` | green |
 | install-update → Setup examples use portable values | A user configures a reviewer | `evals/git-workflow/test_instructions.py` | `test_reviewer_examples_use_placeholders` | red |
 | install-update → Setup examples use portable values | A reader wants to know the default order | `evals/git-workflow/test_instructions.py` | `test_reviewer_examples_use_placeholders` | red |
 | install-update → Setup examples use portable values | Design triggers are stack-neutral | `evals/git-workflow/test_instructions.py` | `test_design_examples_match_stack_neutral_triggers` | red |
@@ -51,8 +51,8 @@
 
 ## 3. Install and update agent files
 
-- [ ] 3.1 Add the failing CLI and prompt cases for Codex targets and model retention, malformed input, missing kind and OMP migration. Run the targeted `test_update.py` test methods and the instruction module. Record the new failures; the existing missing-kind refusal must still pass.
-- [ ] 3.2 Extend plan and stage (C3, C4), the install prompt and contributor setup. Run the same tests and verify the installed schema and version after updating from this worktree.
+- [x] 3.1 Add the failing CLI and prompt cases for Codex targets and model retention, malformed input, missing kind and OMP migration. Run the targeted `test_update.py` test methods and the instruction module. Record the new failures; the existing missing-kind refusal must still pass.
+- [x] 3.2 Extend plan and stage (C3, C4), the install prompt and contributor setup. Run the same tests and verify the installed schema and version after updating from this worktree.
 
 ## 4. Keep shipped examples portable
 

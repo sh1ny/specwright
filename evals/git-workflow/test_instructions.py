@@ -187,6 +187,21 @@ class AgentDelegation(unittest.TestCase):
         self.assertIn("openspec init --tools antigravity", targets)
         self.assertIn("--agents agy=<dir>", update)
 
+    def test_codex_install_targets_are_native(self):
+        text = read(README)
+        targets = flat(step(text, "Step 2") or "")
+        self.assertRegex(targets, r"Codex: skills.*?`\.agents/skills/`.*?`\.codex/agents/`")
+        self.assertRegex(targets, r"`\$CODEX_HOME/agents/`.*?`~/\.codex/agents/`")
+        self.assertRegex(targets, r"Codex.*?project.*?trusted")
+        self.assertIn("--agents codex=<dir>", step(text, "Step 4") or "")
+        check = flat(step(text, "Step 3") or "")
+        self.assertRegex(check, r"download>/agents/<kind>/.*?Codex.*?missing.*?supporting tag or `main`")
+
+    def test_omp_install_report_explains_migration(self):
+        report = flat(step(read(README), "Step 8") or "")
+        self.assertRegex(report, r"OMP.*?exact.*?`model: pi/smol`.*?`model: \"@default\"`")
+        self.assertRegex(report, r"keep.*?`model: \"pi/smol\"`")
+
     def test_install_report_requires_new_session_for_agents(self):
         s8 = step(read(README), "Step 8")
         self.assertTrue(s8, "README install prompt has no Step 8")
