@@ -2,12 +2,17 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../entry/regular_file.dart';
+import '../settings/branch_conventions.dart';
 import '../settings/values.dart' show pyStr, pyTruthy;
+import '../vcs/small_blobs.dart';
+import '../vcs/stop.dart';
 import 'file_ops.dart';
 import 'openspec.dart';
 import 'repo.dart';
 import 'store.dart';
 import 'text.dart';
+import 'stop.dart';
 
 /// The directory under the download that holds the scratch roots of the
 /// changes in flight; removed before `plan` returns.
@@ -80,47 +85,84 @@ Future<Collected> collectInflight(UpdateRepo repo) async {
     return r.ok && pyStrip(r.text) == 'tree';
   }
 
-  final local = <String>{};
-  final branches =
-      await repo.gitLines(top, [
-          'for-each-ref',
-          '--format=%(refname:short)',
-          'refs/heads/',
-        ])
-        ..sort();
-  for (final short in branches) {
-    local.add(short);
-    final parts = UpdateRepo.branchParts(short);
-    if (parts != null &&
-        !seen.contains(parts.$2) &&
-        await holds('refs/heads/$short', parts.$2) &&
-        !isArchived(parts.$2)) {
-      items.add(InflightItem(parts.$2, short, 'refs/heads/$short'));
-      seen.add(parts.$2);
+  const localPrefix = 'refs/heads/';
+  const remotePrefix = 'refs/remotes/origin/';
+  Future<List<String>> refs(String prefix) async => (await repo.gitLines(top, [
+    'for-each-ref',
+    '--format=%(refname)',
+    prefix,
+  ])).map((ref) => ref.trimRight()).toList()..sort();
+  final branches = await refs(localPrefix);
+  final remotes = await refs(remotePrefix);
+  final local = branches
+      .map((ref) => ref.substring(localPrefix.length))
+      .toSet();
+  final conventions = repo.settings.branches;
+
+  bool known(String short) {
+    final slash = short.lastIndexOf('/');
+    return slash > 0 && conventions.knownPrefix(short.substring(0, slash));
+  }
+
+  String? nameOf(String short) {
+    final slash = short.lastIndexOf('/');
+    if (slash < 1 || slash == short.length - 1) return null;
+    final name = short.substring(slash + 1);
+    return !seen.contains(name) && !isArchived(name) ? name : null;
+  }
+
+  String record(String ref, String name) =>
+      '$ref:$base/changes/$name/$branchRecordFile';
+  final recordSpecs = [
+    for (final (refs, prefix) in [
+      (branches, localPrefix),
+      (remotes, remotePrefix),
+    ])
+      for (final ref in refs)
+        if (ref.substring(prefix.length) case final short)
+          if (!known(short) &&
+              (prefix != remotePrefix || !local.contains(short)))
+            if (nameOf(short) case final String name when isChangeName(name))
+              record(ref, name),
+  ];
+  final Map<String, String?> records;
+  try {
+    records = await smallGitTexts(recordSpecs, maxBranchRecordBytes, (
+      args,
+      input,
+    ) async {
+      final r = await repo.git(top, args, input: input);
+      return (ok: r.ok, stdout: r.stdout);
+    });
+  } on VcsStop catch (e) {
+    throw UpdateStop('settings_invalid', e.message);
+  }
+
+  Future<bool> holdsChange(String ref, String short, String name) {
+    if (known(short)) return holds(ref, name);
+    final body = records[record(ref, name)];
+    return Future.value(body != null && parseBranchRecord(body, name) == short);
+  }
+
+  for (final full in branches) {
+    final short = full.substring(localPrefix.length);
+    final name = nameOf(short);
+    if (name != null && await holdsChange(full, short, name)) {
+      items.add(InflightItem(name, short, full));
+      seen.add(name);
     }
   }
-  const remotePrefix = 'refs/remotes/origin/';
-  final remotes =
-      await repo.gitLines(top, [
-          'for-each-ref',
-          '--format=%(refname)',
-          remotePrefix,
-        ])
-        ..sort();
   for (final full in remotes) {
     final short = full.substring(remotePrefix.length);
-    final parts = UpdateRepo.branchParts(short);
-    if (parts != null &&
+    final name = nameOf(short);
+    if (name != null &&
         !local.contains(short) &&
-        !seen.contains(parts.$2) &&
-        await holds(full, parts.$2) &&
-        !isArchived(parts.$2)) {
+        await holdsChange(full, short, name)) {
       warnings.add({
         'code': 'in_flight_elsewhere',
-        'name': parts.$2,
+        'name': name,
         'ref': 'origin/$short',
-        'message':
-            '${parts.$2} on origin/$short: in flight elsewhere, not validated',
+        'message': '$name on origin/$short: in flight elsewhere, not validated',
       });
     }
   }
@@ -452,8 +494,32 @@ inflightEntries({
           'refs/heads/',
         ])).toSet()
       : const <String>{};
-  bool ownChange(String name) =>
-      changePrefixes.any((p) => branches.contains('$p/$name'));
+  bool ownChange(InflightItem item) {
+    final suffix = '/${item.name}';
+    if (item.ref != null && branches.contains(item.source)) return true;
+    if (branches.any(
+      (branch) =>
+          branch.endsWith(suffix) &&
+          repo.settings.branches.knownPrefix(
+            branch.substring(0, branch.length - suffix.length),
+          ),
+    )) {
+      return true;
+    }
+    if (item.ref != null) return false;
+    final path = '${repo.root}/openspec/changes/${item.name}/$branchRecordFile';
+    try {
+      final data = readRegularFile(path, limit: maxBranchRecordBytes + 1);
+      if (data == null || data.length > maxBranchRecordBytes) return false;
+      final branch = parseBranchRecord(utf8.decode(data), item.name);
+      return branches.contains(branch);
+    } on NotRegularFile {
+      return false;
+    } on FormatException {
+      return false;
+    }
+  }
+
   try {
     var number = 0;
     for (final item in found.items) {
@@ -465,7 +531,7 @@ inflightEntries({
         'status': 'validated',
         'validated_against': to,
       };
-      if (inStore && !ownChange(item.name)) {
+      if (inStore && !ownChange(item)) {
         entry
           ..['status'] = 'other project'
           ..['validated_against'] = null;

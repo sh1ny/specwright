@@ -100,10 +100,24 @@ review:
   # ship and the local merge wait for a pass. false = no pre-ship review.
   preship: true
 
+# Optional. Replace the built-in prefix map and name a fallback in the map.
+# Without a map, keep the built-in prefixes and the feat fallback.
+# branch:
+#   prefixes:
+#     feature: [add, feature]
+#     fix: [fix, patch]
+#     teams/core: []
+#   default_prefix: teams/core
+
 # Commits during apply (specwright-commit):
 #   task  - one commit per task (the default)
 #   group - one commit per task group, with a Specwright-Task trailer per task
 # commit_granularity: task
+
+# Optional. Keep the existing subjects unless you set subject_format.
+# commit:
+#   subject_limit: 72
+#   subject_format: '[PROJ-42] {type}: {summary}'
 
 # How far you are kept in the loop while a change is planned:
 #   autonomous - the agent decides; a decision summary shows at the end (the default)
@@ -236,6 +250,9 @@ release:
   enabled: false
   # per-change = bump in each change; batch = prepare and publish separately.
   mode: per-change
+  # numeric = MAJOR.MINOR.PATCH; semver = SemVer 2.0.0; calver = YYYY.MM.PATCH.
+  # For semver, capture prerelease and build suffixes in version_files too.
+  version_scheme: numeric
   # Per-change only. true = finish and watch publish without asking, never
   # after a local merge. false = they ask first.
   auto: false

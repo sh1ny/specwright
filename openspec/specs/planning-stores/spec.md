@@ -459,7 +459,7 @@ After the PRs are merged, `specwright-finish` SHALL, for each repo whose expecte
 - **THEN** cleanup updates only the code checkout and reports the unchanged planning branch to share and archive by hand
 
 ### Requirement: Roadmap status needs proof that the whole change merged
-`specwright-roadmap` SHALL count a store-backed change as done only when the store's main holds its archive directory and either that directory holds `specwright-change.yaml` with `code_changes: none`, or the code side merged as a whole: a `merge: <change-name>` commit on the code main's first-parent history in `local` mode, or a MERGED code PR whose head is `<prefix>/<change-name>` in the code repo itself and whose base is the code main in `pr` mode.
+`specwright-roadmap` SHALL count a store-backed change as done only when the store's main holds its archive and either the archive marks it planning-only, or the code side merged as a whole. In `local` mode, use a first-parent custom merge trailer on a merge commit or the legacy merge subject. In `pr` mode, use a merged PR from the code repo's own recorded branch to code main. Use the legacy derived branch only if no record exists.
 
 #### Scenario: Both repos merged
 - **WHEN** the store's main has `openspec/changes/archive/<archived-name>/` and the change's code PR is MERGED (pr mode) or code main's first-parent history has `merge: <change-name>` (local mode)
@@ -488,6 +488,14 @@ After the PRs are merged, `specwright-finish` SHALL, for each repo whose expecte
 #### Scenario: Store fetch fails
 - **WHEN** roadmap status runs in `pr` mode and `git fetch` in the store fails
 - **THEN** status reads the store's local main and says that the store status may be stale
+
+#### Scenario: Custom local merge remains proof
+- **WHEN** the store's main holds the archive, a first-parent merge commit on code main carries `Specwright-Merge: fix-export`, and the custom subject setting has been removed
+- **THEN** roadmap reports `fix-export` done
+
+#### Scenario: Same final segment on another prefix
+- **WHEN** the archived change records `teams/core/fix-export`, its code PR is still open, and a PR from `fix/fix-export` merged to code main
+- **THEN** status reports `fix-export` as "planning merged, code pending"
 
 ### Requirement: Referenced stores are read-only
 When a repo keeps its own `openspec/` root and lists stores under `references:`, Specwright SHALL treat the repo as repo-local. It SHALL NOT branch, commit, push or open PRs in a referenced store. Design and review steps MAY read specs from a referenced store as context.

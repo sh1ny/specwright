@@ -316,6 +316,7 @@ Future<Map<String, Object?>> checkDocument(
     branch != null ? CommitTree(git.root, tip) : WorkTree(git.root),
     entries,
   );
+  settings.versionScheme.validateCurrent(read.version);
   if (main != null) {
     await checkAheadOf(
       git,
@@ -324,6 +325,7 @@ Future<Map<String, Object?>> checkDocument(
       read.version,
       tip: tip,
       batch: settings.batch,
+      scheme: settings.versionScheme,
     );
   }
   return {'ok': true, 'version': read.version, 'files': read.files};
@@ -345,7 +347,12 @@ Future<Map<String, Object?>> bumpDocument(
   }
   final target = _value(a, 'to');
   if (target == null) throw _usage('bump needs --to MAJOR.MINOR.PATCH');
-  return (await bump(git.root, settings.entries(), target)).toJson();
+  return (await bump(
+    git.root,
+    settings.entries(),
+    target,
+    scheme: settings.versionScheme,
+  )).toJson();
 }
 
 /// `untagged [--main ref] [--local]`: the versions in main's history of the
@@ -372,6 +379,7 @@ Future<Map<String, Object?>> untaggedDocument(
     main.rel,
     tags,
     local: await git.localTags(),
+    scheme: settings.versionScheme,
   );
   return {
     'ok': true,

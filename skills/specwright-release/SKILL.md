@@ -19,6 +19,7 @@ Read `release.mode`: omitted means `per-change`; `batch` separates preparation a
 release:
   enabled: false                      # opt in
   mode: per-change                     # batch = prepare a release explicitly
+  version_scheme: numeric            # numeric | semver | calver
   version_files:                      # path or glob -> regex; the first is the primary
     VERSION: '^(\d+\.\d+\.\d+)$'
   tag: "v{version}"
@@ -29,6 +30,8 @@ release:
 Per-change bump and publish refuse `pr.merge_method: rebase`.
 
 `release.version_files` patterns are JavaScript regular expressions, read in Unicode and multiline mode (ADR 0037): `^` and `$` match at each line, also before a CRLF. Python-only syntax (`(?P<name>`, `\A`, `\Z`, `(?i)`) is refused with `bad_version_files`, naming the entry, before anything is read or written. Each pattern has exactly one capture group, the version.
+
+Use the configured `release.version_scheme` to choose a target. `numeric` (the default) keeps `MAJOR.MINOR.PATCH`. `semver` accepts SemVer 2.0.0, including prerelease and build identifiers; build metadata alone is not a bump. `calver` accepts `YYYY.MM.PATCH` with months `01`–`12`. Capture the entire version in each `version_files` pattern (for a file containing only the version, `^(\S+)$` works with any scheme). `sw` validates the syntax independently of the capture. Tags and batch notes keep the exact version spelling. This setting does not affect the installed Specwright version.
 
 ## bump
 

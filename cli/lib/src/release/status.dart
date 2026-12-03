@@ -100,9 +100,7 @@ Future<Map<String, Object?>> statusDocument(
   if (v == null || v.isEmpty) {
     throw ReleaseStop('usage', '$command needs --version', code: 2);
   }
-  if (settings.batch && parseSemver(v)?.join('.') != v) {
-    throw ReleaseStop('bad_target', '$v is not a MAJOR.MINOR.PATCH version');
-  }
+  settings.versionScheme.validateTarget(v, batch: settings.batch);
   final main =
       loaded ??
       await loadMain(
@@ -154,7 +152,13 @@ Future<Map<String, Object?>> statusDocument(
   }
   // a clone that never fetched tags still sees origin's
   final tags = {...await git.localTags(), ...await git.publishedTags()};
-  final prev = previousRelease(settings.tag, main.rel, v, tags);
+  final prev = previousRelease(
+    settings.tag,
+    main.rel,
+    v,
+    tags,
+    scheme: settings.versionScheme,
+  );
   final range = await rangeCommits(git, prev?.sha, sha);
   final ChangeSet set;
   if (args.store != null) {

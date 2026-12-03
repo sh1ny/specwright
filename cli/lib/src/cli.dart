@@ -135,6 +135,7 @@ Future<int> runCli(
   if (args.isNotEmpty && args.first == 'commit') {
     return runCommitCommand(
       args.sublist(1),
+      project: projectRoot(choice.dir),
       writeOut: outBytes ?? io.stdout.add,
       writeErr: errBytes ?? io.stderr.add,
       handlers: commitHandlers,

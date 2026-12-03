@@ -1,4 +1,5 @@
 import '../vcs/args.dart';
+import '../vcs/change_branch.dart';
 import '../vcs/document.dart';
 import '../vcs/git_backend.dart';
 import '../vcs/gitbutler_backend.dart';
@@ -121,8 +122,9 @@ VcsHandler _operation(String command) => probed((VcsSession s) async {
 final Map<String, VcsHandler> vcsHandlers = {
   'probe': probed(probeDocument),
   'state': probed(stateDocument),
+  'change-branch': probed(changeBranchDocument),
   for (final command in knownCommands)
-    if (command != 'probe' && command != 'state')
+    if (command != 'probe' && command != 'state' && command != 'change-branch')
       command: command == 'plan' ? probed(planDocument) : _operation(command),
 };
 

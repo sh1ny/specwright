@@ -12,6 +12,7 @@ import 'scripts.dart';
 import 'stop.dart';
 import 'tool_runner.dart';
 import 'walk.dart';
+import 'workflow_trailers.dart';
 
 /// The jj backend of `vcs.sh` (`jj_state` and `run_jj_operation` with the
 /// functions they call), one function per Python function. Every stop keeps
@@ -576,8 +577,31 @@ Future<Map<String, Object?>> jjAdvance(VcsSession s) async {
     '^[A-Za-z][A-Za-z0-9-]*\\(${RegExp.escape(scope)}\\): ',
   );
   final truncated = state['behind_truncated'] == true;
+  final scopes = <String, String>{};
+  if (!truncated) {
+    final log = await gitChecked(s.scripts, s.repo, [
+      '--no-replace-objects',
+      '-c',
+      'log.showSignature=false',
+      'log',
+      '--no-walk',
+      '-z',
+      '--format=%H%x00${workflowTrailer(changeTrailer)}',
+      for (final item in behind) item['commit'] as String,
+    ]);
+    final fields = log.stdout.split('\x00');
+    for (var i = 0; i + 1 < fields.length; i += 2) {
+      scopes[fields[i]] = fields[i + 1];
+    }
+  }
   if (truncated ||
-      !behind.every((i) => pattern.hasMatch((i['subject'] ?? '') as String))) {
+      !behind.every((item) {
+        final marker = scopes[item['commit']];
+        if (marker == null) return false;
+        return marker.isEmpty
+            ? pattern.hasMatch((item['subject'] ?? '') as String)
+            : singleWorkflowTrailer(marker) == scope;
+      })) {
     final listing = behind
         .map((i) => '${i['commit']} ${i['subject'] ?? ''}')
         .join('; ');

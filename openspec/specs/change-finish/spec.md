@@ -6,11 +6,11 @@ Lets `specwright-finish` complete a change that an earlier finish run left partl
 ## Requirements
 
 ### Requirement: Finish resumes from git evidence
-When finish runs again for a change it already archived, it SHALL derive what is done from git in each repo of the change: an archive commit on the change branch, a `merge: <change-name>` commit on main's first-parent history (which counts for an existing change branch only when that branch's tip is on main), and whether the change branch still exists. It SHALL continue from the first step not done and SHALL NOT repeat a done step.
+When finish runs again for an archived change, it SHALL derive completed steps from the archive commit, the change's first-parent local merge evidence on main, and whether the branch exists. An existing branch counts as merged only when its tip is on main. Finish SHALL continue from the first step not done and SHALL NOT repeat a done step.
 
 #### Scenario: Interrupted after the archive commit, local mode
 - **WHEN** a repo-local change in `finish: local` has its archive commit on the change branch, the branch is not merged, and finish runs again
-- **THEN** no second archive commit is made, main gets one `merge: <change-name>` commit, and the change branch is deleted
+- **THEN** no second archive commit is made, main gets one merge commit for the change, and the change branch is deleted
 
 #### Scenario: Interrupted after the merge, before the branch deletion
 - **WHEN** main already has `merge: <change-name>` and the change branch still exists, fully merged
@@ -1191,3 +1191,15 @@ In every undo, on any main-spec path the steps or after-rerun steps may write or
 #### Scenario: A network command added to the sw finish source
 - **WHEN** a non-comment line of a Dart file under `cli/lib/src/finish/` names `fetch`, `pull`, `push`, `ls-remote` or `gh` as a command word
 - **THEN** the eval that scans those files fails, naming the file and the line
+
+### Requirement: Archive and local merge evidence survive subject changes
+
+Custom archive and local merge commits SHALL name the exact change in `Specwright-Archive` and `Specwright-Merge` Git trailers, respectively. Finish SHALL recognize that evidence independently of the current subject settings and keep reading legacy evidence. A custom merge counts only on a first-parent merge commit.
+
+#### Scenario: Format changes after a local merge
+- **WHEN** finish is interrupted after a custom local merge and the project then removes its subject format
+- **THEN** finish recognizes the existing merge and completes only the remaining cleanup
+
+#### Scenario: Marker on a non-merge
+- **WHEN** a one-parent commit on main has a `Specwright-Merge` trailer for the change
+- **THEN** finish does not count it as a local merge

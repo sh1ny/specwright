@@ -470,9 +470,9 @@ Step 6 - Settings (openspec/specwright.yaml in the code checkout)
     user data (one per reviewer login): never compared, added or listed as
     removed.
   - Every key under `packs.` and every entry under `release.version_files.`
-    is user data too: never compared, added or listed as removed, never merged
-    into an existing mapping, and kept in order. The template holds only a
-    commented `packs:` example.
+    or `branch.prefixes.` is user data: never compared, added or listed as
+    removed. Keep existing mappings in order. The template holds only
+    commented examples for `packs` and `branch.prefixes`.
   - `release.version_files` itself is compared like any key. When the user's
     file lacks it and the template sets it, offer the template's whole
     mapping, in order, as one default, and list it as added when the user
@@ -534,9 +534,9 @@ Step 7 - Verify, stamp the version, finish, clean up
   downloaded `templates/openspec/specwright.yaml` (commented-out paths are
   optional), unless the user chose otherwise in Step 6: a template default the
   user declined is not added, and the check passes without it. Skip every entry
-  under `pr.reviewers.`, `planning_store.reviewers.`, `packs.` and
-  `release.version_files.`: those are user data. Check `release.version_files`
-  itself like any other key.
+  under `pr.reviewers.`, `planning_store.reviewers.`, `packs.`,
+  `branch.prefixes.` and `release.version_files.`: those are user data.
+  Check `release.version_files` itself like any other key.
 - If every check passes, copy `VERSION` to `openspec/.specwright/VERSION` (the
   stamp), then run `sw update` `finish`: it removes the previous copies, the
   staging directories and the journal (run it again if it was interrupted).
@@ -803,6 +803,7 @@ cheap_tier:
 release:
   enabled: false                # true = opt in
   mode: per-change               # default; batch ignores auto
+  version_scheme: numeric       # numeric | semver | calver
   # Per-change bump and publish refuse pr.merge_method: rebase; batch does not.
   auto: false                   # per-change only: finish / watch publish without asking, never after a local merge
   github_release: true          # also create the GitHub release from the tag's message
@@ -811,6 +812,22 @@ release:
     VERSION: '^(\d+\.\d+\.\d+)$'
     package.json: '^  "version": "(\d+\.\d+\.\d+)",$'
 ```
+
+| `release.version_scheme` | Versions | Ordering |
+|---|---|---|
+| `numeric` (default) | `1.4.0` | Compare the three numbers. |
+| `semver` | `1.4.0-rc.2`, `1.4.0+build.8` | Apply SemVer 2.0.0 precedence. Build metadata alone is not a bump. |
+| `calver` | `2031.01.0` | Compare year, month (`01`–`12`), then patch. |
+
+Use patterns that capture the entire version, including any SemVer suffix.
+For a version-only file, `^(\S+)$` works with all three schemes. Tags and
+batch release-note paths keep the exact spelling. This setting does not
+change the installed Specwright version.
+
+When the current version is incompatible with a new scheme, use your normal
+Git workflow to update the version files, their capture patterns, and the
+scheme together on the default branch. Specwright's release commands require
+a valid starting version; they do not migrate it.
 
 **Jujutsu (`vcs: jj`).** Set `vcs: jj` in `openspec/specwright.yaml` to have the skills read the branch and write commits, branches, merges and deletes through [Jujutsu](https://github.com/jj-vcs/jj) instead of Git. Unset (or `git`) keeps the Git commands unchanged.
 
@@ -1012,14 +1029,46 @@ The second counts consecutive `REVISE` results for roadmap baseline reviews. A p
 | `chore`, `bump`, `deps`, `ci`, `build` | `chore/` |
 | anything else | `feat/` |
 
+These are the defaults. To replace the map, give `branch.prefixes` a map
+from branch prefixes to lists of keywords and set `branch.default_prefix`
+to one of those prefixes. Specwright matches the first part of the change
+name before `-`. A prefix can have more than one path segment.
+
+```yaml
+branch:
+  prefixes:
+    feature: [add, feature]
+    fix: [fix, patch]
+    teams/core: []
+  default_prefix: teams/core
+```
+
+Changing the map does not rename a branch already in use. Specwright
+records a nondefault branch in the change's first planning commit.
+
 | When | Message |
 |---|---|
-| Apply start | `<type>(<change>): add planning artifacts` (`<type>` = branch prefix, `bugfix` → `fix`) |
+| Apply start | `<type>(<change>): add planning artifacts` (`<type>` = first prefix component, with `bugfix` written as `fix`) |
 | Each task | `<type>(<change>): task X.Y <task text>` (≤ 72 chars) |
-| Each task group (`commit_granularity: group`) | `<type>(<change>): group N <group heading>` (≤ 72 chars), plus one `Specwright-Task: X.Y` trailer per covered task, in the final trailer block before `Co-authored-by` |
+| Each task group (`commit_granularity: group`) | `<type>(<change>): group N <group heading>` (≤ 72 chars), plus one `Specwright-Task: X.Y` trailer per covered task, before any user trailers |
 | User ticks with no agent work pending | `<type>(<change>): record user checks <ids>` (≤ 72 chars); every commit that stages `tasks.md` carries a `Specwright-User-Task: X.Y` trailer per user tick it brings in |
 | After archive | `<type>(<change>): archive change` |
 | Local merge | `merge: <change>` |
+
+The table gives the default subjects. `commit.subject_limit` sets a positive
+character limit; it defaults to 72. `commit.subject_format` replaces the
+displayed subject for OpenSpec change commits. Use a single line ending in
+`{summary}`, with optional `{type}` and `{change}` fields. For example:
+
+```yaml
+commit:
+  subject_limit: 88
+  subject_format: '[PROJ-42] {type}: {summary}'
+```
+
+Specwright keeps the fixed part and cuts only the summary at word boundaries.
+If the first word does not fit, it stops without committing. With a custom
+format, Git trailers preserve task, archive, and local merge evidence.
 
 Files are always staged by name — never `git add -A`, never all of `openspec/` — and pre-existing untracked files are left alone.
 </details>

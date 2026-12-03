@@ -292,9 +292,7 @@ class GitButler {
           '/',
         ),
       );
-      final name = branch.contains('/')
-          ? branch.substring(branch.indexOf('/') + 1)
-          : branch;
+      final name = branch.substring(branch.lastIndexOf('/') + 1);
       changeDir = '$prefix/changes/$name/';
     }
     final changePaths = <String>[];

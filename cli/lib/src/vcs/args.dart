@@ -79,6 +79,7 @@ const knownCommands = {
   'probe',
   'state',
   'branch-create',
+  'change-branch',
   'switch',
   'commit',
   'merge',

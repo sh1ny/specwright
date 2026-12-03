@@ -747,12 +747,20 @@ def resume_row(s, facts):
 
 
 class ChangeFinishResume(unittest.TestCase):
+    def test_archive_checks_recorded_branch_before_moving(self):
+        context = read(ROOT / "templates" / "openspec" / "config.yaml")
+        self.assertRegex(context, r"Branch record gate before moving an active change")
+        gate = find_block(read(FINISH), r"Branch record gate[.]", r"Before OpenSpec archive") or ""
+        self.assertIn("specwright-branch.txt", gate)
+        self.assertRegex(gate, r"record is absent.+active branch differs from `legacy_branch`, stop")
+        self.assertIn("or syncing its specs", context)
+
     def test_finish_resume_deletes_a_merged_branch_without_merging(self):
         text, s = read(FINISH), resume_section()
         self.assertLess(text.index("## Resume"), text.index("1. **Branch:**"), "Resume does not sit before the normal steps")
         for fact in ("A", "M", "B"):
             self.assertRegex(s, r"\*\*%s\*\*" % fact, f"Resume does not define fact {fact}")
-        self.assertRegex(s, r"git log --first-parent --format=%s <main>", "M is not read from main's first-parent history")
+        self.assertRegex(s, r"git log --first-parent[^\n]+Specwright-Merge", "M is not read from main's first-parent history")
         self.assertRegex(s, r"merge: <change-name>", "M does not name the exact merge subject")
         row = resume_row(s, "M and B")
         self.assertRegex(row, r"(?i)no (new )?merge", "M and B may merge again")
@@ -2356,6 +2364,10 @@ class GroupCommits(unittest.TestCase):
         self.assertRegex(rec, r"(?i)trailers? name exactly.{0,120}ticked", "Reconcile does not require the trailers to name exactly the ticked tasks")
         self.assertRegex(rec, r"(?i)no code commit and no uncommitted code change.{0,80}ask|ask.{0,160}no uncommitted code change",
                          "a group tick with no code commit and a clean code tree is not asked about")
+
+    def test_resume_reuses_full_custom_task_message(self):
+        steps = commit_sec(r"Reconcile \(")
+        self.assertRegex(steps, r"Task mode: gap with a code commit.{0,400}git log -1 --no-show-signature --format=%B <sha>.{0,80}Never format it again")
 
     def test_commit_reconcile_exempts_this_sessions_open_group_ticks(self):
         rec = commit_sec(r"Reconcile \(")

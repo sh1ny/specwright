@@ -3,15 +3,6 @@ import 'options.dart';
 import 'settings.dart';
 import 'text.dart';
 
-/// The branch prefixes a change branch carries (`<prefix>/<name>`).
-const List<String> changePrefixes = [
-  'feat',
-  'bugfix',
-  'refactor',
-  'docs',
-  'chore',
-];
-
 /// Where `sw update` stands in git: the code checkout, the planning root and
 /// whether the root is a planning store, as `scripts/update.sh`'s helper
 /// worked it out (`planning_repo`, `code_top`, `other_worktree`, `is_store`,
@@ -130,19 +121,6 @@ class UpdateRepo {
       }
     }
     return null;
-  }
-
-  /// `(prefix, name)` of a branch `<prefix>/<name>`, else null.
-  static (String, String)? branchParts(String short) {
-    final at = short.indexOf('/');
-    if (at < 0) return null;
-    final prefix = short.substring(0, at);
-    final name = short.substring(at + 1);
-    return changePrefixes.contains(prefix) &&
-            name.isNotEmpty &&
-            !name.contains('/')
-        ? (prefix, name)
-        : null;
   }
 
   /// This project's id: its origin fetch URL as `host/owner/repo`, else

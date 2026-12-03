@@ -411,6 +411,88 @@ class Flow(Base):
         return doc
 
 
+class TestVersionSchemes(Flow):
+    def scheme_repo(self, scheme, version, mode="per-change"):
+        self.repo(version=version, version_files={"VERSION": r"^(\S+)$"},
+                  extra_release=f"  mode: {mode}\n  version_scheme: {scheme}\n")
+
+    def test_semver_release_order_and_spelling(self):
+        self.scheme_repo("semver", "1.4.0-rc.2")
+        previous = self.sha()
+        self.tag("v1.4.0-rc.2")
+        code, doc, raw = self.release("bump", "--to", "1.4.0-rc.10+linux.1")
+        self.assertEqual(code, 0, raw)
+        self.assertEqual(doc["to"], "1.4.0-rc.10+linux.1")
+        fx.squash_merge(self.work, "candidate", doc["to"], 11)
+        self.assertEqual(self.release("bump", "--to", "1.4.0")[0], 0)
+        fx.squash_merge(self.work, "stable", "1.4.0", 12)
+        pending = self.release("untagged", "--local")
+        self.assertEqual(pending[0], 0, pending[2])
+        self.assertEqual([u["version"] for u in pending[1]["untagged"]], ["1.4.0-rc.10+linux.1", "1.4.0"])
+        doc = self.status("1.4.0-rc.10+linux.1")
+        self.assertEqual(doc["tag"], "v1.4.0-rc.10+linux.1")
+        self.assertEqual(doc["previous"], {"basis": "tag", "commit": previous, "version": "1.4.0-rc.2"})
+
+    def test_semver_check_compares_the_branch_with_main(self):
+        self.scheme_repo("semver", "1.4.0-rc.2")
+        branch = "feat/next"
+        fx.git(self.work, "switch", "-qc", branch)
+        fx.squash_merge(self.work, "next", "1.4.0-rc.10", 11)
+        fx.git(self.work, "switch", "main")
+        fx.squash_merge(self.work, "landed", "1.4.0-rc.9", 12)
+        args = ("check", "--main", "main", "--branch", branch)
+        out = self.release(*args)
+        self.assertEqual(out[0], 0, out[2])
+        fx.squash_merge(self.work, "stable", "1.4.0", 13)
+        out = self.release(*args)
+        self.assertEqual(out[0], 1, out[2])
+        self.assertEqual(out[1]["error"], "version_not_ahead_of_main")
+
+    def test_semver_metadata_is_not_a_bump(self):
+        self.scheme_repo("semver", "1.4.0+build.2")
+        before = fx.snapshot(self.work)
+        for value, error in (("1.4.0+build.10", "target_not_greater"), ("1.5.0-rc.01", "bad_target"),
+                             ("01.5.0", "bad_target"), ("1.5.0+a..b", "bad_target")):
+            with self.subTest(value=value):
+                out = self.release("bump", "--to", value)
+                self.assertEqual(out[0], 1, out[2])
+                self.assertEqual(out[1]["error"], error)
+                self.assertEqual(fx.snapshot(self.work), before)
+
+    def test_calver_boundary_and_invalid_months(self):
+        self.scheme_repo("calver", "2030.12.2")
+        stamp = self.work / "openspec/.specwright/VERSION"
+        initial = stamp.read_bytes()
+        before = fx.snapshot(self.work)
+        for value in ("2031.13.0", "2031.1.0", "2031.00.0"):
+            out = self.release("bump", "--to", value)
+            self.assertEqual(out[0], 1, out[2])
+            self.assertEqual(out[1]["error"], "bad_target")
+            self.assertEqual(fx.snapshot(self.work), before)
+        self.assertEqual(self.release("bump", "--to", "2031.01.0")[0], 0)
+        self.assertEqual(self.release("check")[1]["version"], "2031.01.0")
+        self.assertEqual(stamp.read_bytes(), initial)
+
+    def test_unknown_scheme_stops_before_writes(self):
+        self.scheme_repo("calendar", "1.4.0")
+        before = fx.snapshot(self.work)
+        for args in (("bump", "--to", "1.5.0"), ("check",), ("publish", "--version", "1.4.0")):
+            out = self.release(*args)
+            self.assertEqual(out[0], 1, out[2])
+            self.assertEqual(out[1]["error"], "bad_settings")
+        self.assertEqual(fx.snapshot(self.work), before)
+        self.assertEqual(fx.git(self.work, "tag", "-l"), "")
+
+    def test_incompatible_current_version_is_bad_current(self):
+        self.scheme_repo("calver", "1.4.0")
+        before = fx.snapshot(self.work)
+        for args in (("bump", "--to", "2031.01.0"), ("check",)):
+            out = self.release(*args)
+            self.assertEqual(out[0], 1, out[2])
+            self.assertEqual(out[1]["error"], "bad_current")
+        self.assertEqual(fx.snapshot(self.work), before)
+
+
 class TestReleaseCommit(Flow):
     def test_squash(self):
         self.repo(version="0.4.1")
@@ -1376,6 +1458,21 @@ class TestStoreNotes(GhFlow):
         doc = self.store_status(store, "0.4.2")
         self.assertEqual([(c["name"], c["pr"]) for c in doc["changes"]], [("fix-y", 91)])
 
+    def test_recorded_branch_counts_after_prefix_changes(self):
+        self.code()
+        store = fx.make_store(self.tmp, [("add-x", "X reason.", False), ("add-y", "Y reason.", False)])
+        archives = {p.name[-5:]: p for p in (store / "openspec/changes/archive").iterdir()}
+        fx.write(store, str((archives["add-x"] / "specwright-branch.txt").relative_to(store)), "delivery/team/add-x\n")
+        fx.write(store, str((archives["add-y"] / "specwright-branch.txt").relative_to(store)), "../bad\n")
+        fx.git(store, "add", "-A")
+        fx.git(store, "commit", "-qm", "record archived branches")
+        sha = fx.squash_merge(self.work, "add-x", "0.4.2", 90)
+        self.pull(90, "add-x", sha, prefix="delivery/team")
+        self.pull(91, "add-x", sha)
+        self.pull(92, "add-y", sha)
+        doc = self.store_status(store, "0.4.2")
+        self.assertEqual([(c["name"], c["pr"]) for c in doc["changes"]], [("add-x", 90)])
+
     def test_merged_pr_in_range(self):
         self.code()
         store = fx.make_store(self.tmp, [("add-x", "Store reason for x. Extra.", False), ("add-p", "Planning only.", True),
@@ -1449,6 +1546,15 @@ class TestStoreNotes(GhFlow):
         doc = self.store_status(store, "0.4.1")
         self.assertEqual(doc["changes"], [{"name": "add-w", "why": "W reason.", "pr": None}])
         self.assertFalse([c for c in self.gh_calls() if c["argv"][0] == "api"])  # no PR discovery in local mode
+
+    def test_local_merge_marker_outlives_subject_setting(self):
+        self.code(finish="local", version="0.4.0")
+        store = fx.make_store(self.tmp, [("add-w", "W reason.", False), ("add-v", "V reason.", False)])
+        fx.git(self.work, "commit", "--allow-empty", "-qm", "not a merge\n\nSpecwright-Merge: add-v")
+        fx.local_merge(self.work, "add-w", "0.4.1")
+        fx.git(self.work, "commit", "--amend", "-qm", "APP-42 Integrate change\n\nSpecwright-Merge: add-w")
+        doc = self.store_status(store, "0.4.1")
+        self.assertEqual(doc["changes"], [{"name": "add-w", "why": "W reason.", "pr": None}])
 
 
 

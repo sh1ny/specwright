@@ -120,6 +120,26 @@ class TaskCover(unittest.TestCase):
         self.git("commit", "-q", "-F", str(msgfile))
         return self.git("rev-parse", "HEAD").strip()
 
+    def scoped_commit(self, subject, scope, task, group=None):
+        body = f"{subject}\n\nSpecwright-Change: {scope}\nSpecwright-Task: {task}\n"
+        if group is not None:
+            body += f"Specwright-Group: {group}\n"
+        self.git("commit", "-q", "--allow-empty", "-F", "-", input=body.encode("utf-8"))
+        return self.git("rev-parse", "HEAD").strip()
+
+    def test_custom_task_trailers_cover_exact_change(self):
+        sha = self.scoped_commit("PROJ-29 Test display", CHANGE, "1.1")
+        self.assertEqual(self.task(self.cover(), "1.1")["commits"], [{"sha": sha, "form": "trailer"}])
+        self.assertEqual(self.task(self.cover(change="unrelated"), "1.1")["commits"], [])
+
+    def test_custom_scope_ignores_legacy_looking_subject(self):
+        self.scoped_commit(f"feat({CHANGE}): task 1.1 Looks like local work", "other-change", "1.1")
+        sha = self.scoped_commit(f"feat({CHANGE}): task 1.2 Looks like another task", CHANGE, "1.10", "2")
+        doc = self.cover()
+        self.assertEqual(self.task(doc, "1.1")["commits"], [])
+        self.assertEqual(self.task(doc, "1.2")["commits"], [])
+        self.assertEqual(doc["cross_group"], [{"sha": sha, "task": "1.10", "group": 2}])
+
     def repo_tasks(self, text, archived=False):
         """Write tasks.md inside the repo, in the active or archived change folder; returns its path."""
         folder = Path("openspec") / "changes" / ("archive/2026-01-01-" + CHANGE if archived else CHANGE)
