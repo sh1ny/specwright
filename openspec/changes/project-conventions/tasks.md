@@ -5,6 +5,7 @@
 | Requirement | Scenario | Test file | Test name | State |
 |---|---|---|---|---|
 | Project branch prefixes | Nested prefix | evals/update/test_inflight.py | test_nested_prefix_selects_paired_branch | green |
+| Project branch prefixes | GitButler recognizes the active change directory | cli/test/vcs/gitbutler_backend_test.dart | a nested prefix owns the same active change directory | green |
 | Project branch prefixes | Unmatched name | evals/update/test_inflight.py | test_custom_branch_fallback | green |
 | Project branch prefixes | Ambiguous or invalid map | evals/update/test_inflight.py | test_invalid_branch_map_refuses | green |
 | Project branch prefixes | Existing conventional branch | evals/update/test_inflight.py | test_custom_prefixes_keep_legacy_and_recorded_branches | green |
@@ -41,17 +42,19 @@
 | Archive and local merge evidence | Format changes after a local merge | evals/release/test_release.py | test_local_merge_marker_outlives_subject_setting | green |
 | Archive and local merge evidence | Marker on a non-merge | evals/release/test_release.py | test_local_merge_marker_outlives_subject_setting | green |
 | Archive gate | Custom subject on an archive-only commit | evals/review-routes/test_review_run.py | test_gate_accepts_archive_trailer | green |
+| Archive gate | Legacy archive with a scope trailer | evals/review-routes/test_review_run.py | test_gate_accepts_legacy_archive_with_scope_trailer | green |
+| Archive gate | Shorter limit without a subject template | evals/git-workflow/test_fit_subject.py | test_limit_only_preserves_archive_proof | green |
 | Archive gate | Code change in the archive commit | evals/review-routes/test_review_run.py | test_archive_trailer_does_not_bypass_path_checks | green |
 | Archive gate | Trailer names a different change | evals/review-routes/test_review_run.py | test_wrong_archive_trailer_overrides_legacy_subject | green |
-| Store release proof | Code PR merged in the range | evals/release/test_release.py | TestStoreBacked | green |
-| Store release proof | Batch with no supported PR interface | evals/release/test_batch_release.py | TestBatchRelease | green |
-| Store release proof | PR from another prefix | evals/release/test_release.py | TestStoreBacked | green |
+| Store release proof | Code PR merged in the range | evals/release/test_release.py | test_merged_pr_in_range | green |
+| Store release proof | Batch with no supported PR interface | evals/release/test_batch_release.py | test_non_github_pr_mode_prepares_store_notes_for_manual_merge | green |
+| Store release proof | PR from another prefix | evals/release/test_release.py | test_other_prefix_is_not_proof | green |
 | Store release proof | Prefix changed after the code PR merged | evals/release/test_release.py | test_recorded_branch_counts_after_prefix_changes | green |
-| Store release proof | Code still pending | evals/release/test_release.py | TestStoreBacked | green |
-| Store release proof | PR discovery fails | evals/release/test_release.py | TestStoreBacked | green |
-| Store release proof | Batch preparation cannot discover merged PRs | evals/release/test_batch_release.py | TestBatchRelease | green |
-| Store release proof | Store and code use separate named remotes | evals/release/test_release.py | TestStoreBacked | green |
-| Store release proof | Local-store archive has not reached store main | evals/release/test_batch_release.py | TestBatchRelease | green |
+| Store release proof | Code still pending | evals/release/test_release.py | test_pending_left_out | green |
+| Store release proof | PR discovery fails | evals/release/test_release.py | test_discovery_failure_stops | green |
+| Store release proof | Batch preparation cannot discover merged PRs | evals/release/test_batch_release.py | test_store_discovery_failure | green |
+| Store release proof | Store and code use separate named remotes | evals/release/test_release.py | test_release_notes_resolve_independent_named_remotes | green |
+| Store release proof | Local-store archive has not reached store main | evals/release/test_release.py | test_release_notes_exclude_archive_only_on_manual_share_branch | green |
 | Release ordering | Pre-release versions are ordered numerically | evals/release/test_release.py | test_semver_release_order_and_spelling | green |
 | Release ordering | The branch version is compared with main | evals/release/test_release.py | test_semver_check_compares_the_branch_with_main | green |
 | Release ordering | Build metadata is not a bump | evals/release/test_release.py | test_semver_metadata_is_not_a_bump | green |
@@ -99,7 +102,7 @@
 
 ## 6. Workflow verification
 
-- [ ] 6.1 Validate the OpenSpec change and schema, verify the eval suite map and check proposal release notes. Re-run the specific compatibility cases from the test map; leave multiplatform suites to CI.
+- [x] 6.1 Validate the OpenSpec change and schema, verify the eval suite map and check proposal release notes. Re-run the specific compatibility cases from the test map; leave multiplatform suites to CI.
 
 ## Workflow follow-up
 

@@ -92,11 +92,10 @@ Future<List<RangeCommit>> rangeCommits(
 final _legacyMerge = RegExp(r'^merge: (\S+)$');
 
 String? _mergeName(String subject, String parents, String merge, String scope) {
-  if (merge.isEmpty && scope.isEmpty) {
-    return _legacyMerge.firstMatch(subject.trim())?.group(1);
-  }
-  if (!parents.contains(' ')) return null;
-  final name = singleWorkflowTrailer(merge);
+  if (merge.isNotEmpty && !parents.contains(' ')) return null;
+  final name = merge.isEmpty
+      ? _legacyMerge.firstMatch(subject.trim())?.group(1)
+      : singleWorkflowTrailer(merge);
   return scope.isEmpty || singleWorkflowTrailer(scope) == name ? name : null;
 }
 

@@ -77,6 +77,15 @@ class FitSubject(unittest.TestCase):
             b"Specwright-Task: 2.1", b"Specwright-Task: 2.2", b"Co-authored-by: A <a@example.com>",
         ])
 
+    def test_limit_only_preserves_archive_proof(self):
+        self.settings("  subject_limit: 25\n")
+        msg = self.message("fix(fix-export): archive change\n\nCo-authored-by: A <a@example.com>\n")
+        r = self.run_script(msg, "--kind", "archive", "--trailer-line", "3")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(msg.read_bytes(),
+                         b"fix(fix-export): archive\n\nSpecwright-Archive: fix-export\n"
+                         b"Co-authored-by: A <a@example.com>\n")
+
     def test_custom_workflow_subjects(self):
         self.settings("  subject_format: '{type} EXPORT-42 {summary}'\n")
         for kind, seed, subject, evidence in (

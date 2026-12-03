@@ -425,6 +425,23 @@ void main() {
       expect(doc['change_paths'], ['docs/changes/feat/p.md']);
     });
 
+    test('a nested prefix owns the same active change directory', () async {
+      const branch = 'teams/core/fix-export';
+      makeBranch(branch);
+      setStatus(
+        stacks: [stack(branch)],
+        uncommitted: [
+          'openspec/changes/fix-export/proposal.md',
+          'openspec/changes/core/fix-export/proposal.md',
+        ],
+      );
+      final doc = await state(session(branch: branch));
+      expect(doc['change_paths'], ['openspec/changes/fix-export/proposal.md']);
+      expect(doc['unassigned_paths'], [
+        'openspec/changes/core/fix-export/proposal.md',
+      ]);
+    });
+
     test('a sibling stack holding an edit of the settings stops', () async {
       makeBranch('feat');
       setStatus(

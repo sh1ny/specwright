@@ -470,9 +470,9 @@ Step 6 - Settings (openspec/specwright.yaml in the code checkout)
     user data (one per reviewer login): never compared, added or listed as
     removed.
   - Every key under `packs.` and every entry under `release.version_files.`
-    or `branch.prefixes.` is user data: never compare, add or list those
-    entries as removed. Keep existing mappings and their order. The
-    template holds only commented examples for `packs` and `branch.prefixes`.
+    or `branch.prefixes.` is user data: never compared, added or listed as
+    removed. Keep existing mappings and their order. The template holds only
+    commented examples for `packs` and `branch.prefixes`.
   - `release.version_files` itself is compared like any key. When the user's
     file lacks it and the template sets it, offer the template's whole
     mapping, in order, as one default, and list it as added when the user

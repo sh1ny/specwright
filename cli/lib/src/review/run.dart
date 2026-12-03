@@ -1681,10 +1681,11 @@ class _ReviewOperations {
     final subjectPattern = RegExp(
       '^[A-Za-z][\\w-]*!?\\(${RegExp.escape(change)}\\): archive change\$',
     );
-    if (message[1].isNotEmpty || message[2].isNotEmpty) {
-      if (singleWorkflowTrailer(message[1]) != change ||
-          (message[2].isNotEmpty &&
-              singleWorkflowTrailer(message[2]) != change)) {
+    if (message[2].isNotEmpty && singleWorkflowTrailer(message[2]) != change) {
+      return (false, 'commit does not record $changeTrailer: $change');
+    }
+    if (message[1].isNotEmpty) {
+      if (singleWorkflowTrailer(message[1]) != change) {
         return (false, 'commit does not record $archiveTrailer: $change');
       }
     } else if (!subjectPattern.hasMatch(subject)) {

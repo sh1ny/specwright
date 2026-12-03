@@ -120,7 +120,7 @@ Future<int> fitSubject(List<String> args, CommitContext ctx) async {
     }
     prefixLength = legacyPrefix;
   } else if (settings.explicitLimit) {
-    prefixLength = _messageSeed(line, kind!).summary;
+    prefixLength = _messageSeed(line, kind).summary;
   } else {
     ctx.writeOut([...line, 0x0a]);
     return 0;
@@ -137,6 +137,12 @@ Future<int> fitSubject(List<String> args, CommitContext ctx) async {
     ], 1);
   }
 
+  if (kind == 'archive' &&
+      evidence.isEmpty &&
+      fitted.length < original.length) {
+    final seed = _messageSeed(original, 'archive');
+    evidence = ['$archiveTrailer: ${seed.change}'];
+  }
   if (!identical(line, original) || fitted.length != original.length) {
     final tail = evidence.isEmpty
         ? Uint8List.sublistView(content, lineEnd)
@@ -181,8 +187,9 @@ final _typedPrefix = RegExp(r'^([A-Za-z][A-Za-z0-9-]*)\(([a-z0-9-]+)\): ');
   final text = String.fromCharCodes(line);
   if (kind == 'merge' && text.startsWith('merge: ')) {
     final change = text.substring(7);
-    if (isChangeName(change))
+    if (isChangeName(change)) {
       return (type: 'merge', change: change, summary: 7, id: null);
+    }
   } else {
     final m = _typedPrefix.matchAsPrefix(text);
     if (m != null && isChangeName(m[2]!)) {

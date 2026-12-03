@@ -73,8 +73,9 @@ class BranchConventions {
       if (!_safePrefix(e.key) || e.key.length > 200) {
         _bad('prefixes', 'invalid Git branch prefix ${e.key}');
       }
-      if (value is! List)
+      if (value is! List) {
         _bad('prefixes', '${e.key} must be a list of keywords');
+      }
       final keys = <String>[];
       for (final token in value) {
         if (token is! String || !_keyword.hasMatch(token)) {
@@ -83,8 +84,9 @@ class BranchConventions {
             '${e.key} must contain lowercase alphanumeric keywords',
           );
         }
-        if (!seen.add(token))
+        if (!seen.add(token)) {
           _bad('prefixes', 'keyword $token is assigned twice');
+        }
         keys.add(token);
       }
       prefixes[e.key] = keys;

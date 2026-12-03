@@ -1765,6 +1765,11 @@ class RecordGateTests(Base):
         self.assertEqual(out["reviewed_heads"], {"code": reviewed})
         self.assertEqual(out["heads"], {"code": self.head(self.code)})
 
+    def test_gate_accepts_legacy_archive_with_scope_trailer(self):
+        base = self.head(self.code)
+        self.archive(self.code, subject=ARCHIVE_SUBJECT + f"\n\nSpecwright-Change: {CHANGE}")
+        self.assertTrue(self.archive_only(base, self.head(self.code))["archive_only"])
+
     def test_gate_accepts_archive_trailer(self):
         reviewed = self.head(self.code)
         self.record({"summary": "ok", "findings": []})
