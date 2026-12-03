@@ -40,7 +40,7 @@ Each phase has one owning skill; the [workflow guide](docs/workflow.md) lists th
 
 ## Install
 
-You need the OpenSpec CLI at the pinned version with `openspec init` run in your project, `git`, `curl` and a SHA-256 tool. The PR skills also need `gh` 2.48 or later. The [install guide](docs/install.md) lists the prerequisites in full.
+You need the OpenSpec CLI at the pinned version and an OpenSpec root for your project (`openspec init` for a repo-local one, or a registered store), `git`, `curl` and a SHA-256 tool. The PR skills also need `gh` 2.48 or later. The [install guide](docs/install.md) lists the prerequisites in full.
 
 Copy the prompt from the [install guide](docs/install.md) and paste it into your coding agent. The same prompt installs and updates, and you can rerun it to repair an interrupted install. Start a new agent session afterwards: installed skills and agents load only in a session started after the install.
 
@@ -48,7 +48,7 @@ The prompt asks where to put the skills and agents: in the repository or at user
 
 ## Quickstart
 
-1. Start a change with `/opsx:propose <idea>`. `specwright-branch` checks for a clean `main` and creates the change branch first.
+1. Start a change with `/opsx:propose <idea>` (in Antigravity, the syntax its OpenSpec setup prints, such as `/opsx-propose`). `specwright-branch` checks for a clean `main` and creates the change branch first.
 2. Review the proposal, specs and design. A FULL-tier design gets a fresh-context review before tasks can be written.
 3. Apply with `/opsx:apply`. Each task or task group is verified and committed, and a pre-ship review runs before the PR.
 4. With `finish: pr`, `specwright-pr` opens the PR and watches reviews and CI.

@@ -740,6 +740,9 @@ def install_prompt_problem(text):
             return f"the install prompt in docs/install.md has no `Step {n} - ` in its first text block"
     if seen != sorted(seen):
         return f"the install prompt in docs/install.md has its steps out of order: {seen}"
+    # an outline or a second copy above or below would let a reader take the wrong block
+    if text.count("```text\n") > 1:
+        return "docs/install.md has more than one ```text block: the prompt must be the only one"
     return None
 
 
@@ -754,6 +757,13 @@ class InstallGuidePrompt(unittest.TestCase):
         i = text.index("```text\n")
         above = text[:i] + "```text\nsw version --json\n```\n\n" + text[i:]
         self.assertRegex(install_prompt_problem(above) or "", r"is not the whole install prompt")
+
+    def test_outline_above_prompt_is_named(self):
+        text = read(INSTALL)
+        i = text.index("```text\n")
+        outline = "Install/Update Specwright\n" + "".join(f"Step {n} - step {n}\n" for n in range(1, 9))
+        above = text[:i] + "```text\n" + outline + "```\n\n" + text[i:]
+        self.assertRegex(install_prompt_problem(above) or "", r"more than one ```text block")
 
     def test_cut_prompt_is_named(self):
         text = read(INSTALL)

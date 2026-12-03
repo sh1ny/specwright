@@ -6,7 +6,7 @@
 
 > **Releases and interruptions:** the update installs the latest release tag (`v<version>`) unless you name a version or ask for `main`, and reports the ref it installed. It stages the new files, swaps them in with a journal (`openspec/.specwright/update.json`) and stamps `VERSION` last, so an interrupted run is resumed or rolled back by the next one. The staging directories are named `.specwright-update-*/` (next to the skills, agents and schema they replace) and are removed when the update finishes. You may add `.specwright-update-*/` to your `.gitignore` so an interrupted update never shows up in a commit.
 
-Releases published before this page existed carry the same prompt in their own `README.md`.
+Releases published before this page existed carry their own version of the prompt in their `README.md`.
 
 Copy the prompt below and paste it into your coding agent. **The same prompt installs and updates.**
 
