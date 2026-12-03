@@ -71,7 +71,7 @@
 
 ## 1. Convention evidence contract
 
-- [ ] 1.1 Write ADR 0050 and update the architecture index and evidence contracts (C3). Verify the ADR names the branch record and legacy evidence it retains.
+- [x] 1.1 Write ADR 0050 and update the architecture index and evidence contracts (C3). Verify the ADR names the branch record and legacy evidence it retains.
 
 ## 2. Branch conventions
 
