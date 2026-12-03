@@ -46,7 +46,7 @@ An Unreal project can enable a stack pack for its engine, and the six largest co
 
 ## Planned scope
 
-Scope and exit criteria for the planned changes of M10 to M13, written ahead of their splits. This section is input to each milestone's split, not a split: a milestone's changes are set only when the close before it lists them under **Changes**; an entry here becomes a change only through that split.
+Scope and exit criteria for the planned changes of M10 to M13, written ahead of their splits. This section is input to each milestone's split, not a split: a milestone's changes are set only when the close before it lists them under **Changes**; an entry here becomes a change only through that split. The close that splits a milestone reads its entries here and then deletes them, so this section only ever holds milestones not yet split.
 
 ### M10 - Unreal pack and skill loading
 
