@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: The light implementer is a pinned copy of the implementer
-Specwright SHALL ship `specwright-implementer-light` for Claude Code, OMP, Antigravity and Codex, pinned to `haiku`, `pi/smol`, `flash` and `gpt-6-luna`, respectively. The full OMP implementer SHALL use `@default`, the full Antigravity implementer SHALL use `pro`, and the full Codex implementer SHALL inherit Codex's subagent defaults. The twins SHALL differ only in name, description and model settings. Install and update SHALL copy both, preserving model overrides except the exact previous shipped full OMP model line.
+Specwright SHALL ship light implementers for Claude Code, OMP, Antigravity and Codex pinned to `haiku`, `pi/smol`, `flash` and `gpt-6-luna`, respectively. The full OMP role SHALL use `@default`, the full Antigravity role SHALL use `pro`, and the full Codex role SHALL inherit Codex's subagent defaults. Twins SHALL differ only in name, description and model settings. Install and update SHALL copy both, keeping model overrides except the exact previous shipped full OMP model line.
 
 #### Scenario: Light implementer matches the implementer
 - **WHEN** the skill-text tests compare `agents/claude/specwright-implementer-light.md` with `agents/claude/specwright-implementer.md`

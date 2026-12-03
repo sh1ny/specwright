@@ -35,9 +35,9 @@
 | install-update → Codex users can install native implementers in either scope | CODEX_HOME moves the user directory | `evals/git-workflow/test_instructions.py` | `test_codex_install_targets_are_native` | green |
 | install-update → Codex users can install native implementers in either scope | Codex ignores the project role in an untrusted project | `evals/git-workflow/test_instructions.py` | `test_codex_install_targets_are_native` | green |
 | install-update → Codex users can install native implementers in either scope | Installed Codex role is malformed | `evals/update/test_update.py` | `test_malformed_codex_role_stops_before_staging` | green |
-| install-update → Setup examples use portable values | A user configures a reviewer | `evals/git-workflow/test_instructions.py` | `test_reviewer_examples_use_placeholders` | red |
-| install-update → Setup examples use portable values | A reader wants to know the default order | `evals/git-workflow/test_instructions.py` | `test_reviewer_examples_use_placeholders` | red |
-| install-update → Setup examples use portable values | Design triggers are stack-neutral | `evals/git-workflow/test_instructions.py` | `test_design_examples_match_stack_neutral_triggers` | red |
+| install-update → Setup examples use portable values | A user configures a reviewer | `evals/git-workflow/test_instructions.py` | `test_reviewer_examples_use_placeholders` | green |
+| install-update → Setup examples use portable values | A reader wants to know the default order | `evals/git-workflow/test_instructions.py` | `test_reviewer_examples_use_placeholders` | green |
+| install-update → Setup examples use portable values | Design triggers are stack-neutral | `evals/git-workflow/test_instructions.py` | `test_design_examples_match_stack_neutral_triggers` | green |
 
 ## 1. Confirm native APIs and record the boundary
 
@@ -56,8 +56,8 @@
 
 ## 4. Keep shipped examples portable
 
-- [ ] 4.1 Add the failing portable-example checks in `test_instructions.py` and run the module.
-- [ ] 4.2 Substitute the placeholders and stack-neutral wording from D4. Run the instruction module, `openspec schema validate specwright`, `openspec validate agent-defaults --strict` and the suite-map test after the new tracked files are covered.
+- [x] 4.1 Add the failing portable-example checks in `test_instructions.py` and run the module.
+- [x] 4.2 Substitute the placeholders and stack-neutral wording from D4. Run the instruction module, `openspec schema validate specwright`, `openspec validate agent-defaults --strict`, the scratch-archive strict-spec test, and the suite-map test.
 
 ## Workflow follow-up
 

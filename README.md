@@ -767,15 +767,15 @@ github:
   # fence: true                 # default verifies a stored gh login; false uses caller credentials
   login: my-bot-account         # pushes, PRs, replies; empty = the active gh account, resolved once per run and fenced
   review_request:
-    body: "@codex review"       # posted once per new PR; empty = none
+    body: "@tagged-bot review"  # posted once per new PR; empty = none
     login: my-account
     after_fixes: true           # post again after each pushed fix round (reviewers that only run when tagged)
 
 review:
   cross_model: true             # false = design and pre-ship reviews use the specwright-reviewer agent, never another model's CLI
-  order: [codex, claude, omp]   # built-in or registered reviewer names; the current harness is skipped
-  models: { omp: "@slow" }      # per route; omit = the CLI's default (OMP: @default)
-  thinking: { codex: high }     # per route; omp only with a provider/id model
+  order: [codex, claude, omp]   # built-in default; skips the current harness
+  # models: { omp: "provider/model-id" }  # replace with a model or role; default OMP role: @default
+  # thinking: { codex: high }   # example Codex reasoning effort; OMP requires a provider/id model
   timeout: 20m                  # a review still running after this fails
   max_diff_kb: 1024             # pre-ship input bound (code + store diff); over it no review runs
   preship: true                 # false = no pre-ship review and no ship / local-merge gate
@@ -878,10 +878,10 @@ Write patterns in single quotes so backslashes stay as written. Three common sha
 ```yaml
 pr:
   reviewers:
-    sha-bot:                    # posts "**Reviewed commit:** `<sha>`" when done
+    sha-bot:                    # posts "Commit checked: <sha>" when done
       role: required
       report:
-        sha_pattern: 'Reviewed commit:\*\* `([0-9a-f]{7,40})`'
+        sha_pattern: 'Commit checked: ([0-9a-f]{7,40})'
     check-bot:                  # finishes a check run named after itself
       role: advisory
       timeout: 15m
@@ -987,7 +987,7 @@ Specwright works with [OpenSpec stores](https://github.com/Fission-AI/OpenSpec) 
 |---|---|
 | T1 Components | adds a component, or touches 3+ with directed relationships |
 | T2 State | adds or changes persistent state, caches, or a 3+ state machine |
-| T3 Concurrency | adds background work, workers/isolates, async pipelines, retries |
+| T3 Concurrency | adds background work, workers (processes, threads or isolates), async pipelines, timers, retries |
 | T4 Boundaries | touches a data format, migration, shared interface, IPC or external system |
 | T5 Volume | handles data or work that can grow without a fixed bound |
 | T6 Risk | involves security, money, data loss, or unrecoverable user data |

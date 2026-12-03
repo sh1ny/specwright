@@ -202,6 +202,36 @@ class AgentDelegation(unittest.TestCase):
         self.assertRegex(report, r"OMP.*?exact.*?`model: pi/smol`.*?`model: \"@default\"`")
         self.assertRegex(report, r"keep.*?`model: \"pi/smol\"`")
 
+    def test_reviewer_examples_use_placeholders(self):
+        readme = read(README)
+        settings = read(ROOT / "templates" / "openspec" / "specwright.yaml")
+        for label, example in (("README", readme), ("settings template", settings)):
+            with self.subTest(example=label):
+                self.assertIn("@tagged-bot review", example)
+                self.assertIn("Commit checked: ([0-9a-f]{7,40})", example)
+                self.assertNotIn("@codex review", example)
+                self.assertNotIn("Reviewed commit:", example)
+                self.assertRegex(example, r"order: \[codex, claude, omp\]\s+# built-in default")
+                self.assertRegex(example, r"codex: high.*# example Codex reasoning effort")
+        self.assertIn("provider/model-id", readme)
+        self.assertIn("<model-id>", settings)
+        self.assertRegex(section(read(CONTRIBUTING), "Reviews"), r"`review\.order`")
+
+    def test_design_examples_match_stack_neutral_triggers(self):
+        readme = read(README)
+        template = read(ROOT / "schemas" / "specwright" / "templates" / "design.md")
+        design = flat(read(SCHEMA))
+        match = re.search(r"T3 Concurrency: (.+?) - anything that can run", design)
+        self.assertIsNotNone(match)
+        examples = match.group(1)
+        self.assertRegex(examples, r"workers \(processes, threads or isolates\)")
+        self.assertIn(f"T3 Concurrency | adds {examples} |", readme)
+        self.assertIn(f"T3 Concurrency ({examples}) |", template)
+        for start, end in (("T1 Components:", "T2 State"), ("T4 Boundaries:", "T5 Volume"),
+                           ("use typed contracts", "keep each component")):
+            clause = design.split(start, 1)[1].split(end, 1)[0]
+            self.assertRegex(clause, r"processes, threads.*workers")
+
     def test_install_report_requires_new_session_for_agents(self):
         s8 = step(read(README), "Step 8")
         self.assertTrue(s8, "README install prompt has no Step 8")

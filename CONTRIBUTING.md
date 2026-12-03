@@ -96,4 +96,4 @@ Your agent follows the installed copies, not the source. A change that edits a s
 
 PRs are reviewed by the bots listed under `pr.reviewers` in `openspec/specwright.yaml`; `specwright-pr` **watch** waits for them and answers every finding. Reviewers that only run when tagged (Codex) need their request posted again after every pushed round.
 
-Before the first PR, `specwright-commit` runs pre-ship review on the finished change. The [checked-in settings](openspec/specwright.yaml) enable cross-model review and try OMP, Codex, then Claude, skipping the current harness. Watch does not request new reviews for an archive-only commit when `pr.review_after_archive: false`.
+Before the first PR, `specwright-commit` runs pre-ship review on the finished change. The [project settings](openspec/specwright.yaml) list the reviewer routes in `review.order`; selection skips the current harness. Watch does not request new reviews for an archive-only commit when `pr.review_after_archive: false`.

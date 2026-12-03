@@ -270,14 +270,16 @@ artifacts:
 
       1. TRIAGE (first section, always). Check each trigger against the code,
       not memory:
-      - T1 Components: a new component, or 3+ components/modules/processes/
-        isolates with directed relationships
+      - T1 Components: a new component, or 3+ components (modules, processes,
+        threads, workers or isolates) with directed relationships
       - T2 State: new or changed persistent state, caches, or a state machine
         with 3+ states
-      - T3 Concurrency: background work, workers/isolates, async pipelines,
-        timers, retries - anything that can run concurrently or out of order
+      - T3 Concurrency: background work, workers (processes, threads or
+        isolates), async pipelines, timers, retries - anything that can run
+        concurrently or out of order
       - T4 Boundaries: stored data format/schema, migration, public or shared
-        interface, IPC/cross-isolate contract, external system or file format
+        interface, contracts between processes, threads or workers (including
+        IPC), external system or file format
       - T5 Volume: data or work that can grow without a fixed bound (files,
         logs, lists, queues, history)
       - T6 Risk: security, auth, money, data loss, or user data that cannot
@@ -404,9 +406,9 @@ artifacts:
       from query and presentation; give long-running work one owner and keep
       workers disposable instead of long-lived and self-recovering; bound
       every transfer and preview; use explicit backpressure instead of
-      unbounded buffering; use typed contracts across process, isolate and
-      IPC boundaries; keep each component's failure radius small; let the
-      orchestrator, not the worker, own verification and retry.
+      unbounded buffering; use typed contracts between processes, threads or
+      workers, including IPC; keep each component's failure radius small; let
+      the orchestrator, not the worker, own verification and retry.
 
       State each normative rule (cap, threshold, timeout, protocol) once, in
       the section that owns it, and reference it elsewhere.

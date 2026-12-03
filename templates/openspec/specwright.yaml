@@ -46,7 +46,7 @@ review:
   # For a custom reviewer, register its command in operator YAML selected by
   # SPECWRIGHT_REVIEW_CONFIG, then add its name to order here. Use that operator
   # file for codex.user_config and profile, not this project file.
-  order: [codex, claude, omp]
+  order: [codex, claude, omp]    # built-in default; skips the current harness
   # Optional criteria for FULL designs only. Create and commit your own UTF-8
   # rules file, then list its path relative to the code repository root.
   # standing_rules: [rules/review-criteria.md]
@@ -56,16 +56,16 @@ review:
   max_preship_rounds: 2
   # Positive consecutive REVISE limit for roadmap baseline reviews.
   max_revise_rounds: 2
-  # Model per route. Omit = the CLI's default; OMP takes a role (@slow) or a
-  # provider/id, and defaults to @default.
+  # Model per route. Omit for the CLI's default. OMP accepts a role selector
+  # or provider/model-id and defaults to @default.
   # models:
-  #   claude: opus
-  #   omp: "@slow"
-  #   agy: gemini-4-neon-medium
+  #   claude: "<model-id>"
+  #   omp: "provider/model-id"
+  #   agy: "<model-id>"
   # Thinking level per route: codex reasoning effort, claude/agy --effort, omp
   # --thinking (only with a provider/id model).
   # thinking:
-  #   codex: high
+  #   codex: high                # example Codex reasoning effort
   # Optional route controls. Tools replace the safe defaults (empty = none);
   # Codex disables are additive. Extra args never override fixed isolation.
   # Fixed Codex disables: apps, browser_use, browser_use_external, computer_use,
@@ -177,7 +177,7 @@ pr:
   #   sha-bot:
   #     role: required
   #     report:
-  #       sha_pattern: 'Reviewed commit:\*\* `([0-9a-f]{7,40})`'
+  #       sha_pattern: 'Commit checked: ([0-9a-f]{7,40})'
   #   check-bot:
   #     role: advisory
   #     timeout: 15m
@@ -210,7 +210,7 @@ pr:
 # Cheap tier. Off by default. true = apply sends every task
 # group of a TIER: LIGHT change to specwright-implementer-light, a pinned copy
 # of the implementer on the cheaper model (Claude Code: haiku, OMP: pi/smol,
-# Antigravity: flash).
+# Antigravity: flash, Codex: gpt-6-luna).
 # FULL changes, reviews, watch and the orchestrator never change.
 # Backend for this repository's branch state and version-control writes:
 # git (default) | jj | gitbutler. Selection is explicit and never inferred from .jj/

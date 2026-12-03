@@ -69,4 +69,4 @@ Use the full model role in OMP, and delegate to native agents in Codex without s
 
 - Use OMP's default model role for the full implementer. Update replaces the old shipped full pin and preserves other overrides and the light model (#170).
 - Do not use another harness's agents for task groups or as a substitute for a native reviewer (#208).
-- Use generic examples in shipped instructions (#173).
+- Use placeholder reviewer settings and describe design triggers without assuming one runtime (#173).
