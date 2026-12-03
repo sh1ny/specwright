@@ -1734,12 +1734,20 @@ def copy_guides(repo):
 
 
 def copy_checkout(repo):
-    """<repo>/specwright: the tracked files of this checkout, as the install evals' downloaded copy and guide."""
+    """<repo>/specwright: the tracked files of this checkout, as the install evals' downloaded copy and guide.
+
+    The copy is a Git repository with this checkout's origin, as a download from GitHub is: `sw update
+    sw-install --download` finds the release through that origin and stops with `no_github_origin` without one.
+    """
     out = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, check=True, capture_output=True).stdout
     for rel in filter(None, out.decode("utf-8").split("\0")):
         if (ROOT / rel).is_file():
             (repo / "specwright" / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / rel, repo / "specwright" / rel)
+    origin = subprocess.run(["git", "remote", "get-url", "origin"], cwd=ROOT, check=True,
+                            capture_output=True, text=True).stdout.strip()
+    git(repo / "specwright", "init", "-q")
+    git(repo / "specwright", "remote", "add", "origin", origin)
 
 
 def build(name, repo):
