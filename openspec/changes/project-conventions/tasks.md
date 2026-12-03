@@ -1,0 +1,103 @@
+# Tasks
+
+## Test map
+
+| Requirement | Scenario | Test file | Test name | State |
+|---|---|---|---|---|
+| Project branch prefixes | Nested prefix | evals/update/test_inflight.py | test_nested_prefix_selects_paired_branch | red |
+| Project branch prefixes | Unmatched name | evals/update/test_inflight.py | test_custom_branch_fallback | red |
+| Project branch prefixes | Ambiguous or invalid map | evals/update/test_inflight.py | test_invalid_branch_map_refuses | red |
+| Project branch prefixes | Existing conventional branch | evals/update/test_inflight.py | test_custom_prefixes_keep_legacy_and_recorded_branches | red |
+| Project branch prefixes | Branch outside update's configured prefixes | evals/update/test_inflight.py | test_custom_prefixes_keep_legacy_and_recorded_branches | red |
+| Project branch prefixes | Another prefix already holds the change | evals/update/test_inflight.py | test_change_branch_finds_existing_change_at_another_prefix | red |
+| Project branch prefixes | Custom branch has no record at archive | evals/git-workflow/test_instructions.py | test_archive_checks_recorded_branch_before_moving | red |
+| Subject format | Ticket-style commit | evals/git-workflow/test_fit_subject.py | test_custom_task_subject | red |
+| Subject format | Invalid format | evals/git-workflow/test_fit_subject.py | test_invalid_subject_conventions_do_not_edit | red |
+| Subject format | Metadata remains distinct from user content | evals/git-workflow/test_task_cover.py | test_custom_scope_ignores_legacy_looking_subject | red |
+| Subject format | Workflow message fields | evals/git-workflow/test_fit_subject.py | test_custom_workflow_subjects | red |
+| Subject format | Formatted archive and local merge | evals/git-workflow/test_fit_subject.py | test_custom_workflow_subjects | red |
+| Subject limit | Longer subject limit | evals/git-workflow/test_fit_subject.py | test_configured_limit_keeps_longer_subject | red |
+| Subject limit | First word does not fit | evals/git-workflow/test_fit_subject.py | test_custom_prefix_and_first_word_do_not_fit | red |
+| Subject limit | Invalid limit | evals/git-workflow/test_fit_subject.py | test_invalid_subject_conventions_do_not_edit | red |
+| Task evidence | Exact match | evals/git-workflow/test_task_cover.py | test_trailer_match_is_exact | green |
+| Task evidence | Task ID inside other text | evals/git-workflow/test_task_cover.py | test_task_id_inside_text_is_not_evidence | green |
+| Task evidence | Task covered twice | evals/git-workflow/test_task_cover.py | test_task_covered_twice_names_both | green |
+| Task evidence | Trailer outside its group | evals/git-workflow/test_task_cover.py | test_cross_group_trailer_reported | green |
+| Task evidence | Formatted task commit | evals/git-workflow/test_task_cover.py | test_custom_task_trailers_cover_exact_change | red |
+| Task evidence | Formatted commit has the wrong change or group | evals/git-workflow/test_task_cover.py | test_custom_scope_ignores_legacy_looking_subject | red |
+| Custom task trailers | No user trailer | evals/git-workflow/test_fit_subject.py | test_custom_task_subject | red |
+| Custom task trailers | User trailers follow the generated trailers | evals/git-workflow/test_fit_subject.py | test_custom_group_preserves_user_trailers | red |
+| Custom task trailers | Resume after settings changed | evals/git-workflow/test_instructions.py | test_resume_reuses_full_custom_task_message | red |
+| Finish resume | Interrupted after the archive commit, local mode | evals/git-workflow/evals.json | eval-finish-resume-after-archive-commit | green |
+| Finish resume | Interrupted after the merge, before the branch deletion | evals/git-workflow/test_instructions.py | ChangeFinishResume | green |
+| Finish resume | Resumed on the branch it deletes | evals/git-workflow/test_instructions.py | ChangeFinishResume | green |
+| Finish resume | Archive-recovery branch after the change merged | evals/git-workflow/test_instructions.py | ChangeFinishResume | green |
+| Finish resume | Store merged by hand, code PR still open | evals/git-workflow/test_instructions.py | ChangeFinishResume | green |
+| Finish resume | Interrupted after the archive commit, pr mode | evals/git-workflow/test_instructions.py | ChangeFinishResume | green |
+| Finish resume | Every repo already done | evals/git-workflow/evals.json | eval-finish-resume-from-main | green |
+| Finish resume | Archive commit not found | evals/git-workflow/test_instructions.py | ChangeFinishResume | green |
+| Finish resume | Archive committed on the branch but archive paths dirty | evals/git-workflow/test_instructions.py | ChangeFinishResume | green |
+| Archive and local merge evidence | Format changes after a local merge | evals/release/test_release.py | test_local_merge_marker_outlives_subject_setting | red |
+| Archive and local merge evidence | Marker on a non-merge | evals/release/test_release.py | test_local_merge_marker_outlives_subject_setting | red |
+| Archive gate | Custom subject on an archive-only commit | evals/review-routes/test_review_run.py | test_gate_accepts_archive_trailer | red |
+| Archive gate | Code change in the archive commit | evals/review-routes/test_review_run.py | test_archive_trailer_does_not_bypass_path_checks | red |
+| Archive gate | Trailer names a different change | evals/review-routes/test_review_run.py | test_wrong_archive_trailer_overrides_legacy_subject | red |
+| Store release proof | Code PR merged in the range | evals/release/test_release.py | TestStoreBacked | green |
+| Store release proof | Batch with no supported PR interface | evals/release/test_batch_release.py | TestBatchRelease | green |
+| Store release proof | PR from another prefix | evals/release/test_release.py | TestStoreBacked | green |
+| Store release proof | Prefix changed after the code PR merged | evals/release/test_release.py | test_recorded_branch_counts_after_prefix_changes | red |
+| Store release proof | Code still pending | evals/release/test_release.py | TestStoreBacked | green |
+| Store release proof | PR discovery fails | evals/release/test_release.py | TestStoreBacked | green |
+| Store release proof | Batch preparation cannot discover merged PRs | evals/release/test_batch_release.py | TestBatchRelease | green |
+| Store release proof | Store and code use separate named remotes | evals/release/test_release.py | TestStoreBacked | green |
+| Store release proof | Local-store archive has not reached store main | evals/release/test_batch_release.py | TestBatchRelease | green |
+| Release ordering | Pre-release versions are ordered numerically | evals/release/test_release.py | test_semver_release_order_and_spelling | red |
+| Release ordering | Build metadata is not a bump | evals/release/test_release.py | test_semver_metadata_is_not_a_bump | red |
+| Release ordering | Calendar release boundary | evals/release/test_release.py | test_calver_boundary_and_invalid_months | red |
+| Release ordering | Scheme does not change installed version | evals/release/test_release.py | test_calver_boundary_and_invalid_months | red |
+| Release ordering | Unsupported scheme | evals/release/test_release.py | test_unknown_scheme_stops_before_writes | red |
+| Release ordering | Current version is incompatible with the configured scheme | evals/release/test_release.py | test_incompatible_current_version_is_bad_current | red |
+| Release ordering | Earlier tags use an incompatible scheme | evals/release/test_batch_release.py | test_batch_ignores_historical_tags_from_another_scheme | red |
+| Release ordering | Equal SemVer precedence in previous tags | evals/release/test_batch_release.py | test_batch_semver_tag_precedence_breaks_ties_by_history | red |
+| Roadmap merge proof | Both repos merged | evals/git-workflow/evals.json | roadmap store status, local and PR cases | green |
+| Roadmap merge proof | Date-prefixed change merged | evals/git-workflow/evals.json | roadmap store status, local case | green |
+| Roadmap merge proof | Code partly integrated | evals/git-workflow/evals.json | roadmap store status, local and PR cases | green |
+| Roadmap merge proof | Same branch name merged from a fork | evals/git-workflow/evals.json | roadmap store status, PR case | green |
+| Roadmap merge proof | Code PR merged into another branch | evals/git-workflow/evals.json | roadmap store status, PR case | green |
+| Roadmap merge proof | Planning-only change squash-merged | evals/git-workflow/evals.json | roadmap store status, PR case | green |
+| Roadmap merge proof | Store fetch fails | evals/git-workflow/evals.json | roadmap store status, PR case | green |
+| Roadmap merge proof | Custom local merge remains proof | evals/release/test_release.py | test_local_merge_marker_outlives_subject_setting | red |
+| Roadmap merge proof | Same final segment on another prefix | evals/release/test_release.py | test_recorded_branch_counts_after_prefix_changes | red |
+
+## 1. Convention evidence contract
+
+- [ ] 1.1 Write ADR 0050 and update the architecture index and evidence contracts (C3). Verify the ADR names the branch record and legacy evidence it retains.
+
+## 2. Branch conventions
+
+- [ ] 2.1 Write and run the branch settings, duplicate-branch and update scan regressions in `evals/update/test_inflight.py`; record the missing behavior.
+- [ ] 2.2 Resolve and validate branch settings in `sw`, use them before both branch writes, and record custom branch names in the first planning commit. Use the record in update and before archive. Run the new branch and update regressions, and check `openspec schema validate specwright`. Document `branch.prefixes` and `branch.default_prefix` in the matching README section and template.
+
+## 3. Commit subjects and task evidence
+
+- [ ] 3.1 Write and run the custom fit, task coverage and custom message recovery regressions in the test map; record the missing behavior.
+- [ ] 3.2 Render and fit custom subjects without changing the existing defaults. Update task and group commits, planning, amendments and review fixes, and read custom coverage without guessing from subjects. Run the stepped fit, task coverage and skill modules. Document the settings in the README and template, including where project and user trailers go.
+
+## 4. Archive and merge evidence
+
+- [ ] 4.1 Write and run the archive gate and release store proof regressions; record the missing behavior.
+- [ ] 4.2 Render archive and local merge messages, and update their readers in finish, preship review, roadmap and release. Preserve range and path checks (C2) and exact branch/repository proof (C1, C6). Run the affected gate and store notes cases. Document archive and merge messages in the README table.
+
+## 5. Release version ordering
+
+- [ ] 5.1 Write and run the custom scheme cases for bump, check, batch preparation and release history in the test map; record the missing behavior.
+- [ ] 5.2 Share order and validation across release operations without changing the install version or default release behavior (C4, C5). Run the affected version, branch checks, history and batch tests. Document the scheme and version patterns in the README, template and release skill.
+
+## 6. Workflow verification
+
+- [ ] 6.1 Validate the OpenSpec change and schema, verify the eval suite map and check proposal release notes. Re-run the specific compatibility cases from the test map; leave multiplatform suites to CI.
+
+## Workflow follow-up
+
+- Pass Claude pre-ship review. Ship and watch the PR until code CI and both GitHub reviews settle.
+- Archive on the PR branch, validate the synced specs, and leave the merge to the owner.
