@@ -356,8 +356,9 @@ described in Step 8.
     take `store_written` from `recovered.store_written` in `plan`'s document,
     in place of `swap`'s.
   - A refusal (exit 1, `"error": "refused"`, listed in `refusals`): a change
-    in flight that fails validation against the new schema, a store another
-    project owns, a busy store, and so on. Tell the user each refusal as
+    in flight that fails validation against the new schema or has an unsafe
+    path on its branch, a store that another project owns, a busy store,
+    and so on. Tell the user each refusal as
     `sw update` words it and STOP. Pack refusals are `pack_unknown`,
     `pack_requires`, `pack_cycle`, `packs_on_store`, `packs_user_level`,
     `unmanaged_skill`, `pack_doc_path` and the pack-check codes: report each

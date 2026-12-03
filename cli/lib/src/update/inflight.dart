@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:path/path.dart' as p;
+
 import '../entry/regular_file.dart';
 import '../settings/branch_conventions.dart';
 import '../settings/values.dart' show pyStr, pyTruthy;
@@ -179,11 +181,43 @@ class _CannotRead implements Exception {
   String toString() => message;
 }
 
+final _windowsUnsafe = RegExp(r'[<>:"\\|?*\x00-\x1f]|[. ]$');
+final _windowsDevice = RegExp(
+  r'^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[0-9¹²³]) *(?:\.|$)',
+  caseSensitive: false,
+);
+
+String? _containedBranchPath(String root, String path) {
+  final parts = path.split('/');
+  for (final part in parts) {
+    if (part.isEmpty || part == '.' || part == '..') return null;
+    if (Platform.isWindows &&
+        (_windowsUnsafe.hasMatch(part) || _windowsDevice.hasMatch(part))) {
+      return null;
+    }
+  }
+  final resolved = resolvePosix('$root/$path');
+  if (!p.isWithin(root, resolved)) return null;
+
+  // Non-strict resolution can leave a dangling link in the unresolved tail.
+  var prefix = root;
+  for (final part in parts) {
+    prefix = '$prefix/$part';
+    final type = FileSystemEntity.typeSync(prefix, followLinks: false);
+    if (type == FileSystemEntityType.link) return null;
+    if (type == FileSystemEntityType.notFound) break;
+  }
+  return resolved;
+}
+
 /// Puts the change of branch [item] and the branch's `specs` into
 /// `<scratch>/openspec/`: the branch's own specs, as validated. The files are
 /// read from git object by object (`ls-tree`, then one `cat-file --batch`),
 /// so no archive format is needed; a symlink or a submodule is left out, as
 /// the archive reader left out everything that is not a file or a directory.
+///
+/// An unsafe destination invalidates the branch; never extract a partial tree
+/// by skipping a rejected file.
 Future<void> extractBranch(
   UpdateRepo repo,
   UpdateFileOps ops,
@@ -202,7 +236,9 @@ Future<void> extractBranch(
     '$base/specs',
   ]);
   if (!tree.ok) throw _CannotRead('git archive ${item.ref} failed');
-  final files = <(String sha, String path)>[];
+  final root = resolvePosix('$scratch/openspec');
+  final prefix = '$base/';
+  final files = <(String sha, String dest)>[];
   for (final entry in decodeLossy(tree.stdout).split('\x00')) {
     final tab = entry.indexOf('\t');
     if (tab < 0) continue;
@@ -212,8 +248,12 @@ Future<void> extractBranch(
     if (fields.length != 3 || fields[1] != 'blob' || fields[0] == '120000') {
       continue;
     }
-    if (!path.startsWith('$base/') || path.split('/').contains('..')) continue;
-    files.add((fields[2], path));
+    if (!path.startsWith(prefix)) continue;
+    final dest = _containedBranchPath(root, path.substring(prefix.length));
+    if (dest == null) {
+      throw _CannotRead('unsafe Git tree path ${jsonEncode(path)}');
+    }
+    files.add((fields[2], dest));
   }
   if (files.isEmpty) return;
   final batch = await repo.git(planning.top, [
@@ -223,7 +263,7 @@ Future<void> extractBranch(
   if (!batch.ok) throw _CannotRead('git archive ${item.ref} failed');
   final out = batch.stdout;
   var at = 0;
-  for (final (_, path) in files) {
+  for (final (_, dest) in files) {
     final newline = out.indexOf(10, at);
     if (newline < 0) throw _CannotRead('git archive ${item.ref} failed');
     final header = ascii
@@ -233,7 +273,6 @@ Future<void> extractBranch(
     if (size == null || newline + 1 + size > out.length) {
       throw _CannotRead('git archive ${item.ref} failed');
     }
-    final dest = '$scratch/openspec/${path.substring(base.length + 1)}';
     final parent = dest.substring(0, dest.lastIndexOf('/'));
     if (!Directory(parent).existsSync()) ops.mkdir(parent);
     File(dest).writeAsBytesSync(
