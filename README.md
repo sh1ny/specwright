@@ -51,7 +51,7 @@ The prompt asks where to put the skills and agents: in the repository or at user
 1. Start a change with `/opsx:propose <idea>` (in Antigravity, the syntax its OpenSpec setup prints, such as `/opsx-propose`). `specwright-branch` checks for a clean `main` and creates the change branch first.
 2. Review the proposal, specs and design. A FULL-tier design gets a fresh-context review before tasks can be written.
 3. Apply with `/opsx:apply`. Each task or task group is verified and committed, and a pre-ship review runs before the PR.
-4. With `finish: pr`, `specwright-pr` opens the PR and watches reviews and CI.
+4. With `finish: pr`, `specwright-pr` opens the PR and offers watch; accept it, or run watch later, to follow reviews and CI.
 5. Archive with `/opsx:archive`. `specwright-finish` merges locally or pushes the archive commit to the PR.
 
 For a project too big for one change, give the idea to `specwright-roadmap` **init**, then use **next** and **close**. The [workflow guide](docs/workflow.md#first-steps-after-install) has the full first steps.

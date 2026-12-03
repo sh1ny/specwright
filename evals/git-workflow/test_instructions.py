@@ -731,6 +731,9 @@ def install_prompt_problem(text):
     block = first_text_block(text)
     if block is None:
         return "docs/install.md has no ```text block"
+    opened = text.index("```text\n") + len("```text\n")
+    if text.find("\n```", opened) < 0:
+        return "the first ```text block of docs/install.md is not closed"
     if not block.startswith("Install/Update Specwright"):
         head = block.splitlines()[0] if block else ""
         return f"the first ```text block of docs/install.md is not the whole install prompt: it starts {head!r}"
@@ -740,9 +743,11 @@ def install_prompt_problem(text):
             return f"the install prompt in docs/install.md has no `Step {n} - ` in its first text block"
     if seen != sorted(seen):
         return f"the install prompt in docs/install.md has its steps out of order: {seen}"
-    # an outline or a second copy above or below would let a reader take the wrong block
-    if text.count("```text\n") > 1:
-        return "docs/install.md has more than one ```text block: the prompt must be the only one"
+    # an outline above the prompt, or a second copy, would let a reader take the wrong block
+    rest = text[text.index("\n```", opened) + 4:]
+    for later in re.findall(r"```text\n(.*?)\n```", rest, re.S):
+        if later.startswith("Install/Update Specwright") or re.search(r"^Step \d+ - ", later, re.M):
+            return "a second ```text block holds install steps: docs/install.md must hold the prompt once"
     return None
 
 
@@ -763,7 +768,17 @@ class InstallGuidePrompt(unittest.TestCase):
         i = text.index("```text\n")
         outline = "Install/Update Specwright\n" + "".join(f"Step {n} - step {n}\n" for n in range(1, 9))
         above = text[:i] + "```text\n" + outline + "```\n\n" + text[i:]
-        self.assertRegex(install_prompt_problem(above) or "", r"more than one ```text block")
+        self.assertRegex(install_prompt_problem(above) or "", r"second ```text block holds install steps")
+
+    def test_unrelated_text_block_below_prompt_passes(self):
+        text = read(INSTALL) + "\n```text\nsw version --json\n```\n"
+        self.assertIsNone(install_prompt_problem(text))
+
+    def test_unclosed_prompt_fence_is_named(self):
+        text = read(INSTALL)
+        start = text.index("```text\n")
+        end = text.index("\n```", start + len("```text\n"))
+        self.assertRegex(install_prompt_problem(text[:end] + "\n") or "", r"not closed")
 
     def test_cut_prompt_is_named(self):
         text = read(INSTALL)

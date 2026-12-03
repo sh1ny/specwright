@@ -63,7 +63,7 @@ def command_problems(text, doc):
     if doc:
         # the docs may name a retired script when they say what replaced it; never as a command to run
         names = [n for n in names
-                 if any(re.search(r"(?:bash|sh)\s+\S*" + re.escape(n), s) for s in spans(text))]
+                 if any(re.search(r"(?:bash|sh)(?:\s+-\S+)*\s+\S*" + re.escape(n), s) for s in spans(text))]
     bad = []
     for span in spans(text):
         first = re.sub(r"^(?:bash|sh)\s+", "", span).split()
@@ -105,6 +105,10 @@ class SkillCommands(unittest.TestCase):
 
     def test_docs_page_bash_retired_script_fails(self):
         out = doc_problems("docs/workflow.md", "Run `bash vcs.sh state` first.\n")
+        self.assertEqual(out, ["docs/workflow.md: runs vcs.sh"])
+
+    def test_docs_page_retired_script_after_shell_option_fails(self):
+        out = doc_problems("docs/workflow.md", "Run `bash -e vcs.sh state` first.\n")
         self.assertEqual(out, ["docs/workflow.md: runs vcs.sh"])
 
     def test_docs_page_bare_vcs_fails(self):

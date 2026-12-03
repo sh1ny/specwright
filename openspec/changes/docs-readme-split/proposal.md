@@ -79,4 +79,4 @@ The README is now a short introduction. The install and update prompt, the setti
 
 ### Changed
 
-- The install and update prompt now lives in `docs/install.md`; settings, workflow, reference, packs, stores, evals and uninstall have their own pages under `docs/`. Releases published before this change carry the prompt in their own `README.md`. (#328)
+- The install and update prompt now lives in `docs/install.md`; settings, workflow, reference, packs, stores, evals and uninstall have their own pages under `docs/`. Releases published before this change carry the prompt in their own `README.md`. Links to the old README sections, such as `README.md#-install--update`, no longer resolve: use the pages under `docs/`. (#328)
