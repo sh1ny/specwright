@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:specwright_cli/src/update/file_ops.dart';
+import 'package:specwright_cli/src/update/git.dart';
 import 'package:specwright_cli/src/update/inflight.dart';
 import 'package:specwright_cli/src/update/openspec.dart';
 import 'package:specwright_cli/src/update/repo.dart';
@@ -199,11 +201,17 @@ void main() {
         List<Map<String, Object?>> warnings,
       })
     >
-    run(Fake fake, {String role = 'none', String to = '0.38.0'}) {
+    run(
+      Fake fake, {
+      String role = 'none',
+      String to = '0.38.0',
+      GitRunner? git,
+    }) {
       final repo = UpdateRepo(
         code: code,
         root: code,
         settings: loadUpdateSettings(code),
+        git: git,
       );
       return inflightEntries(
         repo: repo,
@@ -254,6 +262,104 @@ void main() {
       expect(found.entries.single['name'], 'on-branch');
       expect(found.entries.single['source'], 'feat/on-branch');
       expect(found.entries.single['status'], 'validated');
+    });
+
+    Future<void> expectUnsafe(
+      String path, {
+      void Function(String)? prepare,
+    }) async {
+      const source = 'feat/on-branch';
+      final fake = Fake({});
+      final scratch = '$download/$scratchName/1-on-branch/openspec';
+      var requestedBlobs = false;
+      GitResult result(String text, {int code = 0}) =>
+          GitResult(code, Uint8List.fromList(utf8.encode(text)), Uint8List(0));
+
+      final found = await run(
+        fake,
+        git: (dir, args, {input}) async {
+          if (args.first == 'for-each-ref' && args.last == 'refs/heads/') {
+            return result('refs/heads/$source\n');
+          }
+          if (args.first == 'cat-file' && args[1] == '-t') {
+            return result('tree\n');
+          }
+          if (args.first == 'ls-tree' && args.contains('-z')) {
+            prepare?.call(scratch);
+            return result(
+              '100644 blob 1\topenspec/changes/on-branch/proposal.md\x00'
+              '100644 blob 2\t$path\x00',
+            );
+          }
+          if (args.first == 'cat-file' && args[1] == '--batch') {
+            requestedBlobs = true;
+            // The rejection tests never supply bytes to the old extractor.
+            return result('', code: 1);
+          }
+          return runUpdateGit(dir, args, input: input);
+        },
+      );
+      final entry = found.entries.single;
+      expect(entry['name'], 'on-branch');
+      expect(entry['source'], source);
+      expect(entry['status'], 'invalid');
+      expect(
+        entry['error'],
+        contains('unsafe Git tree path ${jsonEncode(path)}'),
+      );
+      expect(requestedBlobs, isFalse);
+      expect(fake.calls, isEmpty);
+      expect(Directory('$download/$scratchName').existsSync(), isFalse);
+    }
+
+    for (final (label, name) in [
+      ('backslash', r'plans\notes.md'),
+      ('drive designator', 'C:notes.md'),
+      ('stream colon', 'notes.md:meta'),
+      ('device', 'NUL'),
+      ('device with extension', 'aUx.md'),
+      ('space-padded device stem', 'PRN .md'),
+      ('device directory with a superscript digit', 'lPt²/notes.md'),
+      ('console device', r'CONOUT$.md'),
+      ('trailing period in a directory', 'plans./notes.md'),
+      ('trailing space', 'notes.md '),
+      ('forbidden character', 'draft?.md'),
+    ]) {
+      test(
+        'refuses Windows tree names: $label',
+        () => expectUnsafe('openspec/changes/on-branch/$name'),
+        skip: !Platform.isWindows,
+      );
+    }
+
+    test(
+      'refuses parent components',
+      () => expectUnsafe('openspec/changes/on-branch/../notes.md'),
+    );
+
+    test('refuses a destination outside the scratch directory', () async {
+      final outside = Directory('${tmp.path}/outside')..createSync();
+      await expectUnsafe(
+        'openspec/specs/linked/notes.md',
+        prepare: (scratch) {
+          Directory('$scratch/specs').createSync();
+          Link('$scratch/specs/linked').createSync(outside.path);
+        },
+      );
+      expect(outside.listSync(), isEmpty);
+    });
+
+    test('refuses dangling destination links', () async {
+      final missing = Directory('${tmp.path}/missing')..createSync();
+      await expectUnsafe(
+        'openspec/specs/linked/notes.md',
+        prepare: (scratch) {
+          Directory('$scratch/specs').createSync();
+          Link('$scratch/specs/linked').createSync(missing.path);
+          missing.deleteSync();
+        },
+      );
+      expect(missing.existsSync(), isFalse);
     });
 
     test(
