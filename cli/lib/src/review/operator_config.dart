@@ -195,16 +195,26 @@ class OperatorReviewConfig {
         _bad(key, 'must not use a Windows batch file');
       }
       for (final arg in route.command.skip(1)) {
-        if (p.isAbsolute(arg)) {
-          paths.check(arg, key);
-        }
+        _checkArgumentPath(paths, arg, key);
         final eq = arg.indexOf('=');
         if (eq >= 0) {
-          final value = arg.substring(eq + 1);
-          if (p.isAbsolute(value)) paths.check(value, key);
+          _checkArgumentPath(paths, arg.substring(eq + 1), key);
         }
       }
     }
+  }
+}
+
+void _checkArgumentPath(ReviewerPaths paths, String value, String key) {
+  if (!p.isAbsolute(value)) return;
+  if (Platform.isWindows && p.rootPrefix(value).length == 1) {
+    // `/quiet` may be a switch, but `/repo/script.py` may be an operand.
+    // Check where it would resolve on the child cwd's drive, without
+    // changing the argument passed to the child.
+    final childDrive = p.rootPrefix(Directory.systemTemp.absolute.path);
+    paths.check('$childDrive${value.substring(1)}', key);
+  } else {
+    paths.check(value, key);
   }
 }
 

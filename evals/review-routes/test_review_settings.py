@@ -259,7 +259,8 @@ class OperatorSettingsTests(Base):
             f"print(json.dumps({{'result': answer}}) if {output == 'json'!r} else answer, end='')\n"
         )
         log = self.tmp / "custom.log"
-        self.register([sys.executable, str(self.put("custom adapter.py", source)), str(log), "literal $TOKEN;&"], output)
+        self.register([sys.executable, str(self.put("custom adapter.py", source)), str(log),
+                       "literal $TOKEN;&", "/quiet", "--endpoint=/v1"], output)
         return log
 
     def test_custom_route_selection_and_design(self):
@@ -283,7 +284,7 @@ class OperatorSettingsTests(Base):
                 self.assertNotIn(self.store, Path(got["cwd"]).parents)
                 self.assertIn("CODE_MARKER_LINE", got["source"])
                 self.assertEqual(got["stdin"], "Review the design.\n")
-                self.assertEqual(got["argv"], ["literal $TOKEN;&"])
+                self.assertEqual(got["argv"], ["literal $TOKEN;&", "/quiet", "--endpoint=/v1"])
                 self.assertEqual(self.calls("claude"), [])
 
     def test_custom_preship_result_records_exact_heads(self):
@@ -390,7 +391,11 @@ class OperatorSettingsTests(Base):
             executable.write_bytes(b"not an executable")
             script = root / "adapter.py"
             script.write_text("raise SystemExit(99)\n", encoding="utf-8")
-            for command in ([str(executable)], [sys.executable, str(script)], [sys.executable, f"--script={script}"]):
+            commands = [[str(executable)], [sys.executable, str(script)], [sys.executable, f"--script={script}"]]
+            if os.name == "nt":
+                root_relative = str(script)[len(script.drive):]
+                commands.append([sys.executable, f"--script={root_relative}"])
+            for command in commands:
                 with self.subTest(command=command):
                     self.register(command)
                     self.refuses("review.routes.internal.command", route="internal", store=store)
