@@ -29,7 +29,7 @@ Specwright already exists (0.1.8), so M1 is not a walking skeleton: it closes th
 
 ## Next: M10 - Pack reach
 
-Packs work in more places and inform reviews: packs on planning stores and user-level installs (#177), pre-ship reviews that see pack and project-skill knowledge (#189), the Unity, Unreal and Defold stack packs (#192, #193, #194), and spike changes for exploratory work (#178). Split into PR-sized changes at M9 close.
+Packs work in more places and inform reviews: packs on planning stores and user-level installs (#177), pre-ship reviews that see pack and project-skill knowledge (#189), the Unity, Unreal and Defold stack packs (#192, #193, #194), game design guidance that runs the gamedev design skills before player-visible changes and keeps creative calls the user's in every decision mode (#322), and spike changes for exploratory work (#178). Split into PR-sized changes at M9 close.
 
 ## Later
 
