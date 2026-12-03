@@ -1733,6 +1733,15 @@ def copy_guides(repo):
         shutil.copyfile(ROOT / rel, repo / rel)
 
 
+def copy_checkout(repo):
+    """<repo>/specwright: the tracked files of this checkout, as the install evals' downloaded copy and guide."""
+    out = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, check=True, capture_output=True).stdout
+    for rel in filter(None, out.decode("utf-8").split("\0")):
+        if (ROOT / rel).is_file():
+            (repo / "specwright" / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / rel, repo / "specwright" / rel)
+
+
 def build(name, repo):
     if name.startswith("eval-publish-local-"):
         return build_local_publish_gate(name, repo)
@@ -1758,11 +1767,14 @@ def build(name, repo):
         return build_finish_resume_stale_main(repo)
     if name in ("eval-install-openspec-mismatch", "eval-install-openspec-override"):
         install_base(repo, "store")
+        copy_checkout(repo)
         return install_fake_openspec(repo, "1.15.0")
     if name == "eval-install-latest-tag-predates-script":
         install_base(repo, "store")
+        copy_guides(repo)
         return specwright_source(repo)
     if name.startswith("eval-install-"):
+        copy_checkout(repo)
         return install_base(repo, {"eval-install-store": "store", "eval-install-store-other-schema": "other-schema",
                                    "eval-install-nested-store": "nested"}[name])
     if name in ("eval-references-apply", "eval-references-unregistered"):
