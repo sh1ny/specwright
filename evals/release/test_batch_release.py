@@ -562,6 +562,39 @@ else:
 
 
 class TestRange(BatchRepo):
+    def test_batch_ignores_historical_tags_from_another_scheme(self):
+        self.batch_repo(version='9000.1.0', version_files={'VERSION': r'^(\S+)$'},
+                        extra_release='  version_scheme: calver\n')
+        self.archive('before-change-of-scheme')
+        self.tag('v9000.1.0')
+        fx.squash_merge(self.work, 'adopt-calendar', '2030.12.2', 17)
+        doc = self.prepared('2031.01.0')
+        self.assertIn('- before-change-of-scheme', doc['notes'])
+        self.assertEqual(doc['tag'], 'v2031.01.0')
+
+    def test_batch_semver_tag_precedence_breaks_ties_by_history(self):
+        self.batch_repo(version='1.4.0+build.1', version_files={'VERSION': r'^(\S+)$'},
+                        extra_release='  version_scheme: semver\n')
+        self.tag('v1.4.0+build.1')
+        fx.squash_merge(self.work, 'older-tag', '1.4.0+build.2', 17)
+        self.tag('v1.4.0+build.2')
+        self.archive('after-latest-tag')
+        doc = self.prepared('1.5.0-rc.1+build.3')
+        self.assertNotIn('- older-tag', doc['notes'])
+        self.assertIn('- after-latest-tag', doc['notes'])
+        self.assertEqual(doc['tag'], 'v1.5.0-rc.1+build.3')
+        self.assertEqual(doc['notes_path'], 'release-notes/v1.5.0-rc.1+build.3.md')
+
+    def test_incompatible_current_version_stops_batch_prepare(self):
+        self.batch_repo(version='1.4.0', version_files={'VERSION': r'^(\S+)$'},
+                        extra_release='  version_scheme: calver\n')
+        before = fx.snapshot(self.work)
+        out = self.prepare('2031.01.0')
+        self.assertEqual(out[0], 1, out[2])
+        self.assertEqual(out[1]['error'], 'bad_current')
+        self.no_branch('2031.01.0')
+        self.assertEqual(fx.snapshot(self.work), before)
+
     def test_crosses_untagged_versions(self):
         self.batch_repo()
         self.archive('old')

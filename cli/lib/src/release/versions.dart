@@ -10,6 +10,7 @@ import '../process/launch.dart';
 import 'glob.dart';
 import 'settings.dart';
 import 'stop.dart';
+import 'version_scheme.dart';
 
 /// Where version files are read: the working tree or one commit.
 abstract class VersionTree {
@@ -287,20 +288,6 @@ Future<({String version, List<String> files})> agree(
   return (version: by.keys.first, files: files);
 }
 
-/// `MAJOR.MINOR.PATCH` as numbers, or null.
-List<int>? parseSemver(String version) {
-  final m = RegExp(r'^(\d+)\.(\d+)\.(\d+)$').firstMatch(version);
-  return m == null ? null : [for (var i = 1; i <= 3; i++) int.parse(m[i]!)];
-}
-
-/// Negative, zero or positive as [a] is before, equal to or after [b].
-int compareSemver(List<int> a, List<int> b) {
-  for (var i = 0; i < 3; i++) {
-    if (a[i] != b[i]) return a[i].compareTo(b[i]);
-  }
-  return 0;
-}
-
 /// What a bump changed.
 class BumpResult {
   BumpResult(this.from, this.to, this.changed, this.files);
@@ -329,14 +316,17 @@ class BumpResult {
 Future<BumpResult> bump(
   String root,
   List<VersionEntry> entries,
-  String target,
-) async {
-  final goal = parseSemver(target);
+  String target, {
+  VersionScheme scheme = VersionScheme.numeric,
+}) async {
+  final goal = scheme.parse(target);
   if (goal == null) {
     throw ReleaseStop(
       'bad_target',
-      'the target version must be MAJOR.MINOR.PATCH (digits only, e.g. 0.5.0), '
-          "got '$target'",
+      scheme == VersionScheme.numeric
+          ? 'the target version must be MAJOR.MINOR.PATCH (digits only, e.g. 0.5.0), '
+                "got '$target'"
+          : "the target version must be ${scheme.syntax}, got '$target'",
     );
   }
   final tree = WorkTree(root);
@@ -344,19 +334,25 @@ Future<BumpResult> bump(
   if (read.problems.isNotEmpty) throw invalidVersions(read);
   final by = groupVersions(read);
   final files = readFiles(read);
+  if (scheme != VersionScheme.numeric) {
+    for (final version in by.keys) {
+      scheme.readCurrent(version);
+    }
+  }
   final present = by.keys.toList()
     ..sort((a, b) {
-      final x = parseSemver(a), y = parseSemver(b);
+      final x = scheme.parse(a), y = scheme.parse(b);
       if (x == null || y == null) {
         return x == y ? a.compareTo(b) : (x == null ? 1 : -1);
       }
-      final c = compareSemver(x, y);
+      final c = x.compareTo(y);
       return c != 0 ? c : a.compareTo(b);
     });
+  final prior = present.length == 2 ? scheme.parse(present.first) : null;
   final String current;
   if (present.length == 1) {
     current = present.first;
-    final now = parseSemver(current);
+    final now = scheme.readCurrent(current);
     if (now == null) {
       throw ReleaseStop(
         'bad_current',
@@ -364,16 +360,15 @@ Future<BumpResult> bump(
             'cannot be compared',
       );
     }
-    if (compareSemver(goal, now) <= 0) {
+    if (goal.compareTo(now) <= 0) {
       throw ReleaseStop(
         'target_not_greater',
         'the target $target must be greater than the current version $current',
       );
     }
-  } else if (present.length == 2 &&
+  } else if (prior != null &&
       present[1] == target &&
-      parseSemver(present[0]) != null &&
-      compareSemver(parseSemver(present[0])!, goal) < 0) {
+      prior.compareTo(goal) < 0) {
     current = present[0]; // an interrupted bump to this same target
   } else {
     throw disagreeStop(tree, by, files);

@@ -250,6 +250,9 @@ release:
   enabled: false
   # per-change = bump in each change; batch = prepare and publish separately.
   mode: per-change
+  # numeric = MAJOR.MINOR.PATCH; semver = SemVer 2.0.0; calver = YYYY.MM.PATCH.
+  # For semver, capture prerelease and build suffixes in version_files too.
+  version_scheme: numeric
   # Per-change only. true = finish and watch publish without asking, never
   # after a local merge. false = they ask first.
   auto: false

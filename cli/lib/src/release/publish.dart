@@ -7,6 +7,7 @@ import 'history.dart';
 import 'settings.dart';
 import 'status.dart';
 import 'stop.dart';
+import 'version_scheme.dart';
 
 /// `publish --version V`: tags the release commit and publishes the tag and
 /// the GitHub release. Each step reads its state first and does only what is
@@ -22,6 +23,9 @@ Future<Map<String, Object?>> publishDocument(
   final v = args.version;
   if (v == null || v.isEmpty) {
     throw ReleaseStop('usage', 'publish needs --version', code: 2);
+  }
+  if (settings.versionScheme != VersionScheme.numeric) {
+    settings.versionScheme.validateTarget(v, batch: settings.batch);
   }
   final remoteName = git.remote;
   final branch = await releaseMainBranch(git, settings, args.base);
@@ -47,6 +51,7 @@ Future<Map<String, Object?>> publishDocument(
       await git.localTags(),
       v,
       remote: remoteName,
+      scheme: settings.versionScheme,
     );
   }
   final doc = await statusDocument(

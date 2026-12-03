@@ -411,6 +411,88 @@ class Flow(Base):
         return doc
 
 
+class TestVersionSchemes(Flow):
+    def scheme_repo(self, scheme, version, mode="per-change"):
+        self.repo(version=version, version_files={"VERSION": r"^(\S+)$"},
+                  extra_release=f"  mode: {mode}\n  version_scheme: {scheme}\n")
+
+    def test_semver_release_order_and_spelling(self):
+        self.scheme_repo("semver", "1.4.0-rc.2")
+        previous = self.sha()
+        self.tag("v1.4.0-rc.2")
+        code, doc, raw = self.release("bump", "--to", "1.4.0-rc.10+linux.1")
+        self.assertEqual(code, 0, raw)
+        self.assertEqual(doc["to"], "1.4.0-rc.10+linux.1")
+        fx.squash_merge(self.work, "candidate", doc["to"], 11)
+        self.assertEqual(self.release("bump", "--to", "1.4.0")[0], 0)
+        fx.squash_merge(self.work, "stable", "1.4.0", 12)
+        pending = self.release("untagged", "--local")
+        self.assertEqual(pending[0], 0, pending[2])
+        self.assertEqual([u["version"] for u in pending[1]["untagged"]], ["1.4.0-rc.10+linux.1", "1.4.0"])
+        doc = self.status("1.4.0-rc.10+linux.1")
+        self.assertEqual(doc["tag"], "v1.4.0-rc.10+linux.1")
+        self.assertEqual(doc["previous"], {"basis": "tag", "commit": previous, "version": "1.4.0-rc.2"})
+
+    def test_semver_check_compares_the_branch_with_main(self):
+        self.scheme_repo("semver", "1.4.0-rc.2")
+        branch = "feat/next"
+        fx.git(self.work, "switch", "-qc", branch)
+        fx.squash_merge(self.work, "next", "1.4.0-rc.10", 11)
+        fx.git(self.work, "switch", "main")
+        fx.squash_merge(self.work, "landed", "1.4.0-rc.9", 12)
+        args = ("check", "--main", "main", "--branch", branch)
+        out = self.release(*args)
+        self.assertEqual(out[0], 0, out[2])
+        fx.squash_merge(self.work, "stable", "1.4.0", 13)
+        out = self.release(*args)
+        self.assertEqual(out[0], 1, out[2])
+        self.assertEqual(out[1]["error"], "version_not_ahead_of_main")
+
+    def test_semver_metadata_is_not_a_bump(self):
+        self.scheme_repo("semver", "1.4.0+build.2")
+        before = fx.snapshot(self.work)
+        for value, error in (("1.4.0+build.10", "target_not_greater"), ("1.5.0-rc.01", "bad_target"),
+                             ("01.5.0", "bad_target"), ("1.5.0+a..b", "bad_target")):
+            with self.subTest(value=value):
+                out = self.release("bump", "--to", value)
+                self.assertEqual(out[0], 1, out[2])
+                self.assertEqual(out[1]["error"], error)
+                self.assertEqual(fx.snapshot(self.work), before)
+
+    def test_calver_boundary_and_invalid_months(self):
+        self.scheme_repo("calver", "2030.12.2")
+        stamp = self.work / "openspec/.specwright/VERSION"
+        initial = stamp.read_bytes()
+        before = fx.snapshot(self.work)
+        for value in ("2031.13.0", "2031.1.0", "2031.00.0"):
+            out = self.release("bump", "--to", value)
+            self.assertEqual(out[0], 1, out[2])
+            self.assertEqual(out[1]["error"], "bad_target")
+            self.assertEqual(fx.snapshot(self.work), before)
+        self.assertEqual(self.release("bump", "--to", "2031.01.0")[0], 0)
+        self.assertEqual(self.release("check")[1]["version"], "2031.01.0")
+        self.assertEqual(stamp.read_bytes(), initial)
+
+    def test_unknown_scheme_stops_before_writes(self):
+        self.scheme_repo("calendar", "1.4.0")
+        before = fx.snapshot(self.work)
+        for args in (("bump", "--to", "1.5.0"), ("check",), ("publish", "--version", "1.4.0")):
+            out = self.release(*args)
+            self.assertEqual(out[0], 1, out[2])
+            self.assertEqual(out[1]["error"], "bad_settings")
+        self.assertEqual(fx.snapshot(self.work), before)
+        self.assertEqual(fx.git(self.work, "tag", "-l"), "")
+
+    def test_incompatible_current_version_is_bad_current(self):
+        self.scheme_repo("calver", "1.4.0")
+        before = fx.snapshot(self.work)
+        for args in (("bump", "--to", "2031.01.0"), ("check",)):
+            out = self.release(*args)
+            self.assertEqual(out[0], 1, out[2])
+            self.assertEqual(out[1]["error"], "bad_current")
+        self.assertEqual(fx.snapshot(self.work), before)
+
+
 class TestReleaseCommit(Flow):
     def test_squash(self):
         self.repo(version="0.4.1")

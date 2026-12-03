@@ -11,6 +11,7 @@ import '../settings/rules.dart'
 import '../settings/values.dart' show pyStr;
 import 'pattern.dart';
 import 'stop.dart';
+import 'version_scheme.dart';
 
 /// One `release.version_files` entry: the path or glob, its pattern as
 /// written and the compiled pattern (JavaScript dialect, Unicode and multiline
@@ -59,6 +60,16 @@ class ReleaseSettings {
         'release.mode is $value: use per-change or batch',
       ),
     };
+    versionScheme = switch (release['version_scheme']) {
+      null when !release.containsKey('version_scheme') => VersionScheme.numeric,
+      'numeric' => VersionScheme.numeric,
+      'semver' => VersionScheme.semver,
+      'calver' => VersionScheme.calver,
+      final value => throw ReleaseStop(
+        'bad_settings',
+        'release.version_scheme is $value: use numeric, semver or calver',
+      ),
+    };
     versionFiles = release['version_files'];
     final template = release['tag'];
     tag = template is String && template.isNotEmpty ? template : 'v{version}';
@@ -79,6 +90,8 @@ class ReleaseSettings {
 
   /// True when preparation and publication are explicit batch operations.
   late final bool batch;
+
+  late final VersionScheme versionScheme;
 
   /// The configured pre-push command for the code repository.
   late final String validate;

@@ -5,6 +5,7 @@ import 'git.dart';
 import 'glob.dart';
 import 'settings.dart';
 import 'stop.dart';
+import 'version_scheme.dart';
 import 'versions.dart';
 
 /// A primary file that exists but does not read exactly one version (or whose
@@ -242,28 +243,22 @@ String tagFor(String template, String version) =>
   String template,
   Releases rel,
   String version,
-  Set<String> tags,
-) {
-  final me = parseSemver(version);
-  final lower = [
-    for (final v in rel.order)
-      if (me != null &&
-          parseSemver(v) != null &&
-          compareSemver(parseSemver(v)!, me) < 0 &&
-          tags.contains(tagFor(template, v)))
-        v,
-  ];
-  if (lower.isNotEmpty) {
-    final v = _highest(lower);
-    return (version: v, sha: rel.first[v]!, basis: 'tag');
+  Set<String> tags, {
+  VersionScheme scheme = VersionScheme.numeric,
+}) {
+  final me = scheme.parse(version);
+  final previous = me == null
+      ? null
+      : scheme.highest(
+          rel.order.where((v) => tags.contains(tagFor(template, v))),
+          below: me,
+        );
+  if (previous != null) {
+    return (version: previous, sha: rel.first[previous]!, basis: 'tag');
   }
   final b = rel.before[version];
   return b == null ? null : (version: b, sha: rel.first[b]!, basis: 'history');
 }
-
-String _highest(List<String> versions) => versions.reduce(
-  (a, b) => compareSemver(parseSemver(b)!, parseSemver(a)!) > 0 ? b : a,
-);
 
 /// The versions after the latest tagged one (the highest semver with a tag)
 /// in first-appearance order that have no tag; with no tag at all, only the
@@ -275,25 +270,27 @@ String _highest(List<String> versions) => versions.reduce(
   Releases rel,
   Set<String> tags, {
   Set<String> local = const {},
+  VersionScheme scheme = VersionScheme.numeric,
 }) {
   bool tagged(String v) => tags.contains(tagFor(template, v));
-  final taggedVersions = [
-    for (final v in rel.order)
-      if (parseSemver(v) != null && tagged(v)) v,
-  ];
-  final latest = taggedVersions.isEmpty ? null : _highest(taggedVersions);
+  final latest = scheme.highest(rel.order.where(tagged));
   final Set<String> want;
   if (latest == null) {
-    want = {if (rel.current != null) rel.current!};
+    final current = rel.current;
+    want = {
+      if (current != null &&
+          (scheme == VersionScheme.numeric || scheme.parse(current) != null))
+        current,
+    };
   } else {
     want = {
       for (final v in rel.order.skip(rel.order.indexOf(latest) + 1))
-        if (parseSemver(v) != null) v,
+        if (scheme.parse(v) != null) v,
     };
   }
   want.addAll([
     for (final v in rel.order)
-      if (parseSemver(v) != null && local.contains(tagFor(template, v))) v,
+      if (local.contains(tagFor(template, v)) && scheme.parse(v) != null) v,
   ]);
   return (
     versions: [
@@ -314,20 +311,22 @@ void refuseOlderUntagged(
   Set<String> local,
   String version, {
   String remote = 'origin',
+  VersionScheme scheme = VersionScheme.numeric,
 }) {
-  final me = parseSemver(version);
-  final older = [
+  final me = scheme.parse(version);
+  final older = <String>[];
+  if (me != null) {
     for (final u in untaggedSinceLatest(
       template,
       rel,
       published,
       local: local,
-    ).versions)
-      if (me != null &&
-          parseSemver(u) != null &&
-          compareSemver(parseSemver(u)!, me) < 0)
-        u,
-  ];
+      scheme: scheme,
+    ).versions) {
+      final candidate = scheme.parse(u);
+      if (candidate != null && candidate.compareTo(me) < 0) older.add(u);
+    }
+  }
   if (older.isEmpty) return;
   throw ReleaseStop(
     'older_untagged',
@@ -449,10 +448,6 @@ Future<Object?> primaryAt(
   return once && values.length == 1 ? values.first : Unreadable(values);
 }
 
-List<int>? _sv(String v) => parseSemver(v);
-
-bool _greater(String a, String b) => compareSemver(_sv(a)!, _sv(b)!) > 0;
-
 /// The version [commit] is judged against: its parent's, or, while that is
 /// unreadable and not on [ref], the version of the nearest first-parent
 /// ancestor that is readable or on [ref].
@@ -498,7 +493,10 @@ Future<bool> ownBump(
   List<VersionEntry> entries,
   List<String> commits,
   String ref,
+  VersionScheme scheme,
 ) async {
+  final parse = scheme.parse;
+  bool greater(String a, String b) => parse(a)!.compareTo(parse(b)!) > 0;
   for (final c in commits) {
     final mine = await primaryAt(git, entries, c);
     final parent = await judgedParent(git, entries, c, ref);
@@ -511,16 +509,12 @@ Future<bool> ownBump(
             : {if (mine != null) mine as String};
         if (matched.difference(direct.versions).isNotEmpty) {
           final seen = parent is Unreadable
-              ? [for (final v in parent.versions) ?_sv(v)]
-              : [
-                  if (parent != null && _sv(parent as String) != null)
-                    _sv(parent)!,
-                ];
-          return matched.every(
-            (v) =>
-                _sv(v) != null &&
-                seen.every((s) => compareSemver(_sv(v)!, s) > 0),
-          );
+              ? [for (final v in parent.versions) ?parse(v)]
+              : [if (parent != null) ?parse(parent as String)];
+          return matched.every((v) {
+            final value = parse(v);
+            return value != null && seen.every((s) => value.compareTo(s) > 0);
+          });
         }
       }
     }
@@ -530,36 +524,32 @@ Future<bool> ownBump(
         continue;
       }
       if (mine.versions.isEmpty) return false;
-      if (parent == null || _sv(parent as String) == null) return true;
-      return mine.versions.every((v) => _sv(v) != null && _greater(v, parent));
+      if (parent == null || parse(parent as String) == null) return true;
+      return mine.versions.every((v) => parse(v) != null && greater(v, parent));
     }
     if (mine == parent) continue;
     if (mine == null) return false;
     final version = mine as String;
+    final value = parse(version);
     if (parent is Unreadable) {
-      final seen = [for (final v in parent.versions) ?_sv(v)];
+      final seen = [for (final v in parent.versions) ?parse(v)];
       if (parent.versions.contains(version)) {
-        if (_sv(version) != null &&
-            seen.isNotEmpty &&
-            compareSemver(_sv(version)!, _maxSemver(seen)) < 0) {
+        if (value != null && seen.any((s) => value.compareTo(s) < 0)) {
           return false; // it kept a lower one of its parent's versions: the higher one, a bump, is dropped
         }
         continue; // it kept the highest of its parent's versions, which is on ref: no change
       }
       return seen.isEmpty ||
-          _sv(version) == null ||
-          seen.every((s) => compareSemver(_sv(version)!, s) > 0);
+          value == null ||
+          seen.every((s) => value.compareTo(s) > 0);
     }
     return parent == null ||
-        _sv(version) == null ||
-        _sv(parent as String) == null ||
-        _greater(version, parent);
+        value == null ||
+        parse(parent as String) == null ||
+        greater(version, parent);
   }
   return false;
 }
-
-List<int> _maxSemver(List<List<int>> all) =>
-    all.reduce((a, b) => compareSemver(b, a) > 0 ? b : a);
 
 /// A branch that bumped must be greater than [ref]'s version: stops with
 /// `version_not_ahead_of_main` otherwise. [version] is the branch's, read at
@@ -573,6 +563,7 @@ Future<void> checkAheadOf(
   String version, {
   String tip = 'HEAD',
   bool batch = false,
+  VersionScheme scheme = VersionScheme.numeric,
 }) async {
   if (!await git.refExists(ref)) {
     throw ReleaseStop('no_main', "main ref '$ref' does not exist");
@@ -612,11 +603,16 @@ Future<void> checkAheadOf(
           .where((s) => s.isNotEmpty)
           .toList(),
       ref,
+      scheme,
     );
   }
   final main = theirs as String;
-  if (bumped &&
-      !(_sv(version) != null && _sv(main) != null && _greater(version, main))) {
+  if (!bumped) return;
+  final branchVersion = scheme.parse(version);
+  final mainVersion = scheme.readCurrent(main);
+  if (branchVersion == null ||
+      mainVersion == null ||
+      branchVersion.compareTo(mainVersion) <= 0) {
     final advice = batch
         ? 'Remove the bump from this change; use sw release prepare for a batch'
         : 'Rerun bump --to with a version greater than $main';

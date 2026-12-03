@@ -32,11 +32,12 @@ Future<Map<String, Object?>> prepareBatch(
       'set release.mode: batch to prepare a batch release',
     );
   }
-  final target = parseSemver(version);
-  if (target == null || target.join('.') != version) {
+  final scheme = settings.versionScheme;
+  final target = scheme.parse(version, batchTarget: true);
+  if (target == null) {
     throw ReleaseStop(
       'bad_target',
-      '$version is not a MAJOR.MINOR.PATCH version',
+      '$version is not a ${scheme.syntax} version',
     );
   }
   _checkPrefix(prefix);
@@ -119,6 +120,7 @@ Future<Map<String, Object?>> prepareBatch(
   await _checkNotesPath(git, path);
   final entries = settings.entries();
   final current = await agree(CommitTree(git.root, main.commit), entries);
+  final currentOrder = scheme.readCurrent(current.version);
   final published = await _previousBatch(
     git,
     settings,
@@ -127,9 +129,11 @@ Future<Map<String, Object?>> prepareBatch(
     version,
     tag,
   );
-  for (final prior in [current.version, ?published?.version]) {
-    final semver = parseSemver(prior);
-    if (semver == null || compareSemver(target, semver) <= 0) {
+  for (final (prior, order) in [
+    (current.version, currentOrder),
+    if (published != null) (published.version, scheme.parse(published.version)),
+  ]) {
+    if (order == null || target.compareTo(order) <= 0) {
       throw ReleaseStop(
         'target_not_greater',
         'target $version must be greater than $prior',
@@ -498,17 +502,9 @@ _previousBatch(
       'target must be greater than current main and unused: $targetVersion already appeared on main',
     );
   }
-  String? version;
-  List<int>? highest;
-  for (final candidate in releases.first.keys) {
-    final semver = parseSemver(candidate);
-    if (semver != null &&
-        published.contains(tagFor(settings.tag, candidate)) &&
-        (highest == null || compareSemver(semver, highest) > 0)) {
-      version = candidate;
-      highest = semver;
-    }
-  }
+  final version = settings.versionScheme.highest(
+    releases.order.where((v) => published.contains(tagFor(settings.tag, v))),
+  );
   if (version == null) return null;
   final tag = tagFor(settings.tag, version);
   final commit = releases.first[version]!;

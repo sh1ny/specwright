@@ -803,6 +803,7 @@ cheap_tier:
 release:
   enabled: false                # true = opt in
   mode: per-change               # default; batch ignores auto
+  version_scheme: numeric       # numeric | semver | calver
   # Per-change bump and publish refuse pr.merge_method: rebase; batch does not.
   auto: false                   # per-change only: finish / watch publish without asking, never after a local merge
   github_release: true          # also create the GitHub release from the tag's message
@@ -811,6 +812,17 @@ release:
     VERSION: '^(\d+\.\d+\.\d+)$'
     package.json: '^  "version": "(\d+\.\d+\.\d+)",$'
 ```
+
+| `release.version_scheme` | Versions | Ordering |
+|---|---|---|
+| `numeric` (default) | `1.4.0` | Compare the three numbers. |
+| `semver` | `1.4.0-rc.2`, `1.4.0+build.8` | Apply SemVer 2.0.0 precedence. Build metadata alone is not a bump. |
+| `calver` | `2031.01.0` | Compare year, month (`01`–`12`), then patch. |
+
+Use patterns that capture the entire version, including any SemVer suffix.
+For a version-only file, `^(\S+)$` works with all three schemes. Tags and
+batch release-note paths keep the exact spelling. This setting does not
+change the installed Specwright version.
 
 **Jujutsu (`vcs: jj`).** Set `vcs: jj` in `openspec/specwright.yaml` to have the skills read the branch and write commits, branches, merges and deletes through [Jujutsu](https://github.com/jj-vcs/jj) instead of Git. Unset (or `git`) keeps the Git commands unchanged.
 

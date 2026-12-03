@@ -17,8 +17,8 @@ class TestHandoff(BatchRepo, legacy.GhFlow):
 
     def setup_batch(self, *, validate=None, github=True, finish='pr',
                     backend='git', fenced=False, files=None, signed=False, submodule=None,
-                    prepare=True):
-        self.batch_repo(remote=True, finish=finish)
+                    prepare=True, **repo_options):
+        self.batch_repo(remote=True, finish=finish, **repo_options)
         if github:
             self.connect()
         if fenced:
@@ -90,7 +90,7 @@ sys.exit(subprocess.call([{real_git!r}, '-c', rule, *args]))
 
     def ship(self, *, env=None, login=None, main=None, commit=None):
         handoff = self.candidate['handoff']
-        return self.release('ship', '--version', '0.6.0', '--commit', commit or self.candidate['commit'],
+        return self.release('ship', '--version', self.candidate['version'], '--commit', commit or self.candidate['commit'],
                             '--main', main or self.candidate['main'], '--destination', handoff['destination'],
                             '--binding', handoff['binding'],
                             *(['--login', login] if login else []), env=env or self.backend_env)
@@ -116,6 +116,22 @@ sys.exit(subprocess.call([{real_git!r}, '-c', rule, *args]))
         self.setup_batch()
         fx.git(self.work, 'config', 'push.recurseSubmodules', 'only')
         self.assert_created()
+
+    def test_calendar_ship_checks_the_current_main_version(self):
+        self.setup_batch(prepare=False, version='2030.12.2', version_files={'VERSION': r'^(\S+)$'},
+                         extra_release='  version_scheme: calver\n')
+        self.candidate = self.prepared('2031.01.0', env=self.backend_env)
+        self.branch = self.candidate['branch']
+        self.ref = 'refs/heads/' + self.branch
+        fx.git(self.work, 'switch', 'main')
+        fx.squash_merge(self.work, 'malformed-current', '2030.13.2', 17)
+        fx.push(self.work)
+        fx.git(self.work, 'switch', self.branch)
+        code, doc, raw = self.ship()
+        self.assertEqual(code, 1, raw)
+        self.assertEqual(doc['error'], 'bad_current')
+        self.assertFalse(self.remote_tip())
+        self.assertEqual(fx.git(self.tmp / 'origin.git', 'tag', '-l'), '')
 
     def test_edited_draft_handoff_pins_commit(self):
         self.setup_batch(prepare=False)

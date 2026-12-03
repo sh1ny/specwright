@@ -52,14 +52,17 @@
 | Store release proof | Batch preparation cannot discover merged PRs | evals/release/test_batch_release.py | TestBatchRelease | green |
 | Store release proof | Store and code use separate named remotes | evals/release/test_release.py | TestStoreBacked | green |
 | Store release proof | Local-store archive has not reached store main | evals/release/test_batch_release.py | TestBatchRelease | green |
-| Release ordering | Pre-release versions are ordered numerically | evals/release/test_release.py | test_semver_release_order_and_spelling | red |
-| Release ordering | Build metadata is not a bump | evals/release/test_release.py | test_semver_metadata_is_not_a_bump | red |
-| Release ordering | Calendar release boundary | evals/release/test_release.py | test_calver_boundary_and_invalid_months | red |
-| Release ordering | Scheme does not change installed version | evals/release/test_release.py | test_calver_boundary_and_invalid_months | red |
-| Release ordering | Unsupported scheme | evals/release/test_release.py | test_unknown_scheme_stops_before_writes | red |
-| Release ordering | Current version is incompatible with the configured scheme | evals/release/test_release.py | test_incompatible_current_version_is_bad_current | red |
-| Release ordering | Earlier tags use an incompatible scheme | evals/release/test_batch_release.py | test_batch_ignores_historical_tags_from_another_scheme | red |
-| Release ordering | Equal SemVer precedence in previous tags | evals/release/test_batch_release.py | test_batch_semver_tag_precedence_breaks_ties_by_history | red |
+| Release ordering | Pre-release versions are ordered numerically | evals/release/test_release.py | test_semver_release_order_and_spelling | green |
+| Release ordering | The branch version is compared with main | evals/release/test_release.py | test_semver_check_compares_the_branch_with_main | green |
+| Release ordering | Build metadata is not a bump | evals/release/test_release.py | test_semver_metadata_is_not_a_bump | green |
+| Release ordering | Calendar release boundary | evals/release/test_release.py | test_calver_boundary_and_invalid_months | green |
+| Release ordering | Scheme does not change installed version | evals/release/test_release.py | test_calver_boundary_and_invalid_months | green |
+| Release ordering | Unsupported scheme | evals/release/test_release.py | test_unknown_scheme_stops_before_writes | green |
+| Release ordering | Current version is incompatible with the configured scheme | evals/release/test_release.py | test_incompatible_current_version_is_bad_current | green |
+| Release ordering | Batch prepare refuses incompatible main | evals/release/test_batch_release.py | test_incompatible_current_version_stops_batch_prepare | green |
+| Release ordering | Batch ship refuses incompatible main | evals/release/test_batch_handoff.py | test_calendar_ship_checks_the_current_main_version | green |
+| Release ordering | Earlier tags use an incompatible scheme | evals/release/test_batch_release.py | test_batch_ignores_historical_tags_from_another_scheme | green |
+| Release ordering | Equal SemVer precedence in previous tags | evals/release/test_batch_release.py | test_batch_semver_tag_precedence_breaks_ties_by_history | green |
 | Roadmap merge proof | Both repos merged | evals/git-workflow/evals.json | roadmap store status, local and PR cases | green |
 | Roadmap merge proof | Date-prefixed change merged | evals/git-workflow/evals.json | roadmap store status, local case | green |
 | Roadmap merge proof | Code partly integrated | evals/git-workflow/evals.json | roadmap store status, local and PR cases | green |
@@ -91,8 +94,8 @@
 
 ## 5. Release version ordering
 
-- [ ] 5.1 Write and run the custom scheme cases for bump, check, batch preparation and release history in the test map; record the missing behavior.
-- [ ] 5.2 Share order and validation across release operations without changing the install version or default release behavior (C4, C5). Run the affected version, branch checks, history and batch tests. Document the scheme and version patterns in the README, template and release skill.
+- [x] 5.1 Write and run the custom scheme cases for bump, check, batch preparation and release history in the test map; record the missing behavior.
+- [x] 5.2 Share order and validation across release operations without changing the install version or default release behavior (C4, C5). Run the affected version, branch checks, history and batch tests. Document the scheme and version patterns in the README, template and release skill.
 
 ## 6. Workflow verification
 

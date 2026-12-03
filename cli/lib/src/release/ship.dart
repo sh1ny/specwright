@@ -34,10 +34,9 @@ Future<Map<String, Object?>> shipBatch(
   final destination = need('destination');
   final binding = need('binding');
   final login = git.runLogin;
-  final semver = parseSemver(version);
-  if (semver == null ||
-      semver.join('.') != version ||
-      !gitOid.hasMatch(commit)) {
+  final scheme = settings.versionScheme;
+  final targetVersion = scheme.parse(version, batchTarget: true);
+  if (targetVersion == null || !gitOid.hasMatch(commit)) {
     throw ReleaseStop(
       'usage',
       'ship needs the version and full commit from prepare',
@@ -154,6 +153,7 @@ Future<Map<String, Object?>> shipBatch(
 
     final entries = settings.entries();
     final candidate = await agree(CommitTree(git.root, commit), entries);
+    scheme.validateCurrent(candidate.version);
     if (candidate.version != version) {
       throw ReleaseStop(
         'candidate_mismatch',
@@ -162,8 +162,8 @@ Future<Map<String, Object?>> shipBatch(
     }
     final observed = await git.proveMain(baseBranch);
     final current = await agree(CommitTree(git.root, observed.commit), entries);
-    final mainVersion = parseSemver(current.version);
-    if (mainVersion == null || compareSemver(semver, mainVersion) <= 0) {
+    final mainVersion = scheme.readCurrent(current.version);
+    if (mainVersion == null || targetVersion.compareTo(mainVersion) <= 0) {
       throw ReleaseStop(
         'version_not_ahead_of_main',
         '$branch carries $version but current $baseBranch carries '
