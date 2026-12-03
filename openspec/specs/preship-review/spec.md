@@ -33,8 +33,8 @@ A pre-ship review SHALL pass when it validates and every P0 or P1 finding in it 
 - **THEN** a pass is recorded for `abc123`
 
 #### Scenario: Blocking finding
-- **WHEN** a pre-ship review returns a P1 finding
-- **THEN** no pass is recorded, and the P1 finding is shown to the user with the options fix or waive
+- **WHEN** a pre-ship review returns a routine P1 finding below the cap
+- **THEN** no pass is recorded, and the agent starts the fix round without asking whether to fix or waive
 
 #### Scenario: Fix after a blocking finding
 - **WHEN** the agent commits a fix for a P1 finding on top of the reviewed head
@@ -86,26 +86,42 @@ When the pre-ship review fails (invalid output, timeout, or the reviewer could n
 - **THEN** nothing is pushed or merged, and the report names the route and the validation error
 
 ### Requirement: Repeated blocking reviews escalate
-Pre-ship fix rounds SHALL be counted from the `Preship-Round:` trailers on the change branch, in either repo. When a pre-ship review still has an unwaived P0 or P1 after round 2, Specwright SHALL stop fixing and ask the user how to proceed, listing the open findings.
+Count pre-ship fix rounds from `Preship-Round:` trailers in either repo. Before starting a round, compare that count with `review.max_preship_rounds`. At or above the cap with any unwaived P0/P1, list open blockers and ask the user to authorize another round, waive or stop. Every fix or amendment commit in the same round, in either repo, SHALL carry `Preship-Round: <n+1>`, with `n` read once before the first commit. A malformed cap MUST stop the review workflow.
 
 #### Scenario: Blocked after the second round
-- **WHEN** the branch has a commit with `Preship-Round: 2` and the next pre-ship review still returns a P1 finding
+- **WHEN** the cap is unset, the branch has a commit with `Preship-Round: 2` and the next review returns a P1 finding
 - **THEN** no further fix is committed and the user is asked, with the open findings listed
 
 #### Scenario: New session after two rounds
-- **WHEN** the review records are missing (another machine), the branch has `Preship-Round: 2`, and a new review returns a P1 finding
-- **THEN** the user is asked, as after the second round, and no third round is committed
+- **WHEN** the default cap is active, local review records were lost, the branch has `Preship-Round: 2`, and a fresh review returns a P1
+- **THEN** the user is asked and no third round is committed without their approval
+
+#### Scenario: New session after reaching the configured cap
+- **WHEN** `review.max_preship_rounds` is 4, local records were lost, the branch has `Preship-Round: 4`, and a fresh review returns a P1
+- **THEN** the user is asked and no fifth round is committed without their approval
+
+#### Scenario: Spec-only fix round
+- **WHEN** a P1 is resolved solely by amending spec wording
+- **THEN** the amendment commit's `Preship-Round:` trailer counts toward the next cap check
+
+#### Scenario: Code and spec commits in the same round
+- **WHEN** one round commits a code fix and a clarification amendment
+- **THEN** both commits carry the same `Preship-Round:` value and `sw review rounds` afterwards returns that value
+
+#### Scenario: Bad cap configuration
+- **WHEN** `review.max_preship_rounds` is `0`, negative, fractional or not an integer
+- **THEN** the workflow stops and names `review.max_preship_rounds` without substituting the default
 
 ### Requirement: Spec findings are clarifications or behaviour changes
-A finding that concerns a requirement or scenario SHALL be classed as a clarification (one reading fits every other scenario, and the code and tests already match it) or a behaviour change (after the edit the requirement or scenario would allow something different). The agent MAY amend a clarification itself. A behaviour change SHALL need the user's approval before any amendment.
+A finding concerning a requirement or scenario SHALL be classed as a clarification (one reading fits every other scenario, and the code and tests already match it) or a behaviour change (the edit permits different behaviour). The agent MAY amend a clarification itself. It SHALL obtain the user's decision on every behaviour-change finding it is addressing before committing any fix or amendment for that round.
 
 #### Scenario: Contradictory wording
 - **WHEN** a finding says a scenario's THEN contradicts another scenario, and the tests already assert the reading that fits both
 - **THEN** the agent commits the edit as `<type>(<change>): amend specs` and runs a new pre-ship review
 
 #### Scenario: Edit would change behaviour
-- **WHEN** a finding proposes rewording a requirement so that the current code, which does something different, would satisfy it
-- **THEN** the agent does not edit the spec, and asks the user whether to change the behaviour or the code
+- **WHEN** a round has both a code finding and a proposed behaviour change
+- **THEN** the agent asks the user whether to change the behaviour or the code, and does not commit the code fix or change the spec before the answer
 
 #### Scenario: Approved behaviour change
 - **WHEN** the user approves a behaviour change to a spec in a FULL-tier change
@@ -171,3 +187,19 @@ The pre-ship brief SHALL ask the reviewer to check every `## Carried constraints
 #### Scenario: No carried constraints
 - **WHEN** the design's `## Carried constraints` reads `None`
 - **THEN** no carried-constraint finding is returned
+
+### Requirement: The reviewer workflow reads the configured round limits
+
+`sw review limits` SHALL read `review.max_preship_rounds` and `review.max_revise_rounds` and return them under `max_preship_rounds` and `max_revise_rounds` in one JSON response. A missing setting SHALL default to 2. A value that is not a positive YAML integer SHALL return exit 1 with `bad_settings` naming the key.
+
+#### Scenario: Round limits unset
+- **WHEN** neither setting is present
+- **THEN** `sw review limits` returns 2 for both limits
+
+#### Scenario: Round limits customized
+- **WHEN** `review.max_preship_rounds` is 4 and `review.max_revise_rounds` is 1
+- **THEN** `sw review limits` returns 4 and 1, respectively
+
+#### Scenario: Round limit has the wrong type or value
+- **WHEN** either setting is null, a boolean, a float, a quoted string, zero or negative
+- **THEN** `sw review limits` exits 1 with `bad_settings` naming that setting
