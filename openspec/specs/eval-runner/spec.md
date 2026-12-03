@@ -110,7 +110,7 @@ Every tracked file SHALL match a rule of `evals/suites.json` or its no-eval list
 - **THEN** that job fails as timed out and the other jobs still report their own results
 
 ### Requirement: The instructions say which suites to run when
-`AGENTS.md` (which `CLAUDE.md` imports) and `CONTRIBUTING.md` SHALL tell contributors to rely on the CI workflow for every suite during a change, to run locally only the test module being written and the `evals/runner` map test after adding files, and at a milestone close to rely on a green manual run of the workflow on `main`. Neither they nor `README.md` SHALL tell the reader to run a whole suite locally. A test in `evals/runner` SHALL check this.
+`AGENTS.md` (which `CLAUDE.md` imports) and `CONTRIBUTING.md` SHALL tell contributors to rely on the CI workflow for every suite during a change, to run locally only the test module being written and the `evals/runner` map test after adding files, and at a milestone close to rely on a green manual run of the workflow on `main`. Neither they nor `README.md` nor the Markdown pages directly under `docs/` SHALL tell the reader to run a whole suite locally. A test in `evals/runner` SHALL check this.
 
 #### Scenario: Both files carry the rule
 - **WHEN** the runner tests run
@@ -121,7 +121,7 @@ Every tracked file SHALL match a rule of `evals/suites.json` or its no-eval list
 - **THEN** the instructions test fails naming that file
 
 #### Scenario: A file brings back a local suite run
-- **WHEN** `AGENTS.md`, `CONTRIBUTING.md` or `README.md` holds `python evals/run.py --changed main` or `python -m unittest discover evals/` (for example `python -m unittest discover evals/pr-pair`)
+- **WHEN** `AGENTS.md`, `CONTRIBUTING.md`, `README.md` or a Markdown page directly under `docs/` holds `python evals/run.py --changed main` or `python -m unittest discover evals/` (for example `python -m unittest discover evals/pr-pair`)
 - **THEN** the instructions test fails naming that file and the command
 
 ### Requirement: Suites that need jj run with a pinned jj in CI

@@ -68,7 +68,7 @@ The install/update completion report and the contributor setup SHALL say that in
 
 #### Scenario: Old session after update
 - **WHEN** the user checks the delegated agents' tools in a session that was already running before the update
-- **THEN** the README's guidance identifies that check as invalid and asks for a new session
+- **THEN** the evals guide (`docs/evals.md`) identifies that check as invalid and asks for a new session
 
 ### Requirement: Apply delegates only within the running harness
 Apply SHALL use only named Specwright subagents available through the running harness's native delegation tool. A definition on disk, a generic worker, another CLI or an external worker SHALL NOT count. If the full implementer is unavailable before dispatch, apply SHALL report that once and work inline. A failed or unconfirmed Codex invocation SHALL stop the group, not start another implementer or continue inline.

@@ -66,12 +66,12 @@ Before it writes any file, the install prompt SHALL compare the version that `op
 - **THEN** the install stops before Step 4, says the downloaded copy names no pinned OpenSpec version, and writes no file
 
 #### Scenario: Root check fails on an unpinned OpenSpec
-- **WHEN** `openspec --version` prints `1.13.0`, the README's pin is `1.14.1`, and `openspec list --json` reports no root
+- **WHEN** `openspec --version` prints `1.13.0`, the install guide's pin is `1.14.1`, and `openspec list --json` reports no root
 - **THEN** the install stops in Step 1, names `1.13.0` and `npm i -g @fission-ai/openspec@1.14.1`, does not suggest `openspec init`, and writes no file
 
 #### Scenario: OpenSpec missing
 - **WHEN** `openspec --version` fails
-- **THEN** the install stops in Step 1 and tells the user to run `npm i -g @fission-ai/openspec@<pin>`, with the pin from the README's own install command
+- **THEN** the install stops in Step 1 and tells the user to run `npm i -g @fission-ai/openspec@<pin>`, with the pin from the install guide's own install command
 
 ### Requirement: Explicit override of the OpenSpec pin
 On a version mismatch the install SHALL continue only when the user has said in their own words to continue with the found version, naming that version (for example `continue with OpenSpec 1.15.0`), in the request or in a reply. The install SHALL NOT offer the override as a default or a recommendation, and SHALL NOT infer it from a general confirmation.
@@ -89,15 +89,15 @@ On a version mismatch the install SHALL continue only when the user has said in 
 - **THEN** the install stops before Step 4 as on a mismatch, and the message names `1.15.0` as the version found
 
 ### Requirement: Public install commands name the pinned version
-Every OpenSpec install command in the README (the prerequisites and install Step 1) and in `CONTRIBUTING.md` SHALL install `@fission-ai/openspec@<pin>`, and the README's OpenSpec badge SHALL show `<pin>`, where `<pin>` is the content of `OPENSPEC_VERSION`. The README SHALL NOT describe a later OpenSpec version as supported.
+Every OpenSpec install command in the install guide `docs/install.md` (the prerequisites and install Step 1) and in `CONTRIBUTING.md` SHALL install `@fission-ai/openspec@<pin>`, and the README's OpenSpec badge SHALL show `<pin>`, where `<pin>` is the content of `OPENSPEC_VERSION`. Neither the README nor the install guide SHALL describe a later OpenSpec version as supported.
 
 #### Scenario: Commands match the pin
 - **WHEN** `OPENSPEC_VERSION` holds `1.14.1`
-- **THEN** the README prerequisites, install Step 1 and `CONTRIBUTING.md` each contain `npm i -g @fission-ai/openspec@1.14.1`, no unversioned `npm i -g @fission-ai/openspec` remains, and the badge reads `OpenSpec-1.14.1`
+- **THEN** the install guide's prerequisites, install Step 1 and `CONTRIBUTING.md` each contain `npm i -g @fission-ai/openspec@1.14.1`, no unversioned `npm i -g @fission-ai/openspec` remains, and the badge reads `OpenSpec-1.14.1`
 
 #### Scenario: Pin bumped in one place only
-- **WHEN** `OPENSPEC_VERSION` is changed to `1.15.0` while the README still names `@1.14.1`
-- **THEN** the regression test in `evals/git-workflow` fails and names the README line that disagrees
+- **WHEN** `OPENSPEC_VERSION` is changed to `1.15.0` while the install guide still names `@1.14.1`
+- **THEN** the regression test in `evals/git-workflow` fails and names the install guide line that disagrees
 
 ### Requirement: Update stages the new version before it swaps it in
 The install/update SHALL copy every new skill directory, agent file and the schema into a staging location and verify the staged copy before it changes any installed file. Until the swap starts, every installed `specwright-*` skill directory, agent file and the schema SHALL keep its previous content, so the previous version stays runnable.
@@ -993,3 +993,18 @@ Setup examples SHALL use placeholder accounts, repositories, reviewer requests, 
 #### Scenario: Design triggers are stack-neutral
 - **WHEN** a reader checks T1, T3 and T4 and the typed-contract idiom in the design schema, and the T3 rows in the README and design template
 - **THEN** each names processes, threads or workers, isolates appear only alongside those terms, and the README and template use the same T3 examples as the schema
+
+### Requirement: The install guide holds the whole prompt
+The first ```` ```text ```` block of the install guide `docs/install.md` SHALL be the whole install and update prompt: it SHALL start with the line `Install/Update Specwright` and hold install Steps 1 to 8 in order. No other ```` ```text ```` block SHALL come before it.
+
+#### Scenario: Prompt is the guide's first text block
+- **WHEN** `docs/install.md` is read
+- **THEN** its first ```` ```text ```` block starts with `Install/Update Specwright` and holds `Step 1` to `Step 8` in order
+
+#### Scenario: Another text block above the prompt
+- **WHEN** a ```` ```text ```` block that is not the prompt is placed above the prompt in `docs/install.md`
+- **THEN** the install-guide test in `evals/git-workflow` fails, saying the first text block is not the whole install prompt
+
+#### Scenario: Prompt split or cut short
+- **WHEN** the prompt's fence is closed after Step 4 and the rest follows outside it, or Steps 5 to 8 are missing
+- **THEN** the install-guide test fails, naming the first step missing from the first text block
