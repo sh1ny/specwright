@@ -1,0 +1,11 @@
+# Uninstall
+
+1. Finish active installer sessions and do not start another during removal. If `openspec/.specwright/update.lock` is active or you cannot identify its owner, stop even if there is no `update.json`.
+2. Check for `openspec/.specwright/update.json` and for packs enabled in settings or still listed in `openspec/.specwright/packs.json`.
+   - Repo-local: finish or roll back a pending update using the [install prompt](install.md). Disable any remaining packs in `openspec/specwright.yaml` and rerun the prompt to remove their managed skills and config entries. Keep pack documents and unrelated config. If recovery or pack removal fails, report the error and do not remove anything as part of uninstall. Leave recovery state to the updater.
+   - Store-backed: if an update or pack cleanup is pending, stop before removal. Complete maintenance separately using the existing install instructions. Do not run recovery or an update as part of store-backed uninstall.
+3. In each chosen project skills directory, remove the installed `specwright-*` directories. In each chosen project agents directory, remove `specwright-implementer.md`, `specwright-implementer-light.md` and `specwright-reviewer.md` if installed. Step 2 of the [install prompt](install.md) lists the project and user paths. For a user-level install, remove those same files and directories from the chosen user targets only if no other project uses them. Remove a versioned binary under `<home>/.specwright/bin/` only if no project uses that version.
+4. In the code checkout, remove `openspec/specwright.yaml` and its `openspec/.specwright/` install state.
+   - Repo-local: remove `<root>/openspec/schemas/specwright/`. In `<root>/openspec/config.yaml`, remove only the managed context lines listed in Step 5 of the install prompt. If `schema:` is `specwright`, restore your previous schema, normally `spec-driven`. Keep OpenSpec and its project files.
+   - Store-backed: leave the code checkout's `store:` pointer and the store's schema, config and `openspec/.specwright/STORE` untouched. If the installed project owns the store and is leaving, arrange [ownership transfer](stores.md) separately before removing the project install.
+5. Restart your agent.

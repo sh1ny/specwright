@@ -19,7 +19,10 @@
     {"paths": ["evals/packs/**"], "suites": ["packs"]},
     {"paths": ["agents/**"], "suites": ["git-workflow", "update"]},
     {"paths": ["agents/*/specwright-reviewer.md"], "suites": ["review-routes"]},
-    {"paths": ["README.md"], "suites": ["git-workflow", "release", "update/test_bootstrap.py"]},
+    {"paths": ["README.md"], "suites": ["git-workflow", "release", "runner", "update/test_bootstrap.py"]},
+    {"paths": ["docs/install.md"], "suites": ["git-workflow", "runner", "update/test_bootstrap.py"]},
+    {"paths": ["docs/settings.md"], "suites": ["git-workflow", "pr-pair", "release", "runner"]},
+    {"paths": ["docs/workflow.md", "docs/reference.md", "docs/packs.md", "docs/stores.md", "docs/evals.md", "docs/uninstall.md"], "suites": ["git-workflow", "runner"]},
     {"paths": ["evals/git-workflow/test_install_prompt_242.py"], "suites": ["git-workflow/test_install_prompt_242.py"]},
     {"paths": ["CONTRIBUTING.md"], "suites": ["git-workflow", "runner"]},
     {"paths": ["VERSION"], "suites": ["release", "review-routes"]},
@@ -63,6 +66,7 @@
     ".gitattributes",
     "LICENSE",
     "SECURITY.md",
-    "docs/**"
+    "docs/adr/**",
+    "docs/assets/**"
   ]
 }

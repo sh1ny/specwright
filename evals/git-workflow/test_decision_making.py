@@ -322,14 +322,34 @@ class SettingDocumented(unittest.TestCase):
             self.assertIn(mode, comment, f"the comment above decision_making does not name {mode}")
 
     def test_readme_documents_setting_default(self):
-        text = read(ROOT / "README.md")
-        m = re.search(r"^\s*#?\s*decision_making:.*$", text, re.M)
-        self.assertIsNotNone(m, "the README settings block has no decision_making line")
-        self.assertRegex(m.group(0), r"autonomous")
-        p = find_block(text, r"decision_making", r"unset|not set|missing|no setting", r"autonomous")
-        self.assertIsNotNone(p, "the README does not say an unset decision_making means autonomous")
-        for mode in MODES:
-            self.assertIn(mode, text[m.start():])
+        self.assertIsNone(setting_default_problem(read(SETTINGS_GUIDE)))
+
+    def test_missing_top_level_key_fails(self):
+        text = read(SETTINGS_GUIDE)
+        m = re.search(r"^decision_making:.*\n", text, re.M)
+        self.assertIsNotNone(m, "the settings guide has no top-level decision_making line")
+        cut = text[:m.start()] + text[m.end():]
+        self.assertRegex(cut, r"(?m)^\s+#\s*decision_making:", "the nested, commented decision_making line must stay")
+        self.assertEqual(setting_default_problem(cut), "the settings guide's settings block has no top-level decision_making line")
+
+
+SETTINGS_GUIDE = ROOT / "docs" / "settings.md"
+
+
+def setting_default_problem(text):
+    """Why the settings guide does not document the top-level setting and its default, or None."""
+    # an uncommented top-level key: the commented `decision_making` under `project:` does not count
+    m = re.search(r"^decision_making:.*$", text, re.M)
+    if not m:
+        return "the settings guide's settings block has no top-level decision_making line"
+    if "autonomous" not in m.group(0):
+        return "the settings guide's decision_making line does not name autonomous"
+    if not find_block(text, r"decision_making", r"unset|not set|missing|no setting", r"autonomous"):
+        return "the settings guide does not say an unset decision_making means autonomous"
+    for mode in MODES:
+        if mode not in text[m.start():]:
+            return f"the settings guide does not name {mode} after the decision_making line"
+    return None
 
 
 if __name__ == "__main__":

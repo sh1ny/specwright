@@ -1,4 +1,4 @@
-"""The README install prompt's Steps 4, 6, 7 and 8 say what the spec-wording-sweep scenarios say (issue #242).
+"""The install prompt in docs/install.md's Steps 4, 6, 7 and 8 say what the spec-wording-sweep scenarios say (issue #242).
 
 The prompt is run by an agent, so these are mechanical checks of the load-bearing wording of Steps 4, 6 and 7 on
 normalised whitespace, in the style of test_instructions.py: where a rule sits and its key terms, not whole sentences.
@@ -9,14 +9,14 @@ import re
 import unittest
 from pathlib import Path
 
-README = Path(__file__).resolve().parents[2] / "README.md"
+INSTALL = Path(__file__).resolve().parents[2] / "docs" / "install.md"
 
 
 def step(label):
-    """`Step N - ...` paragraph of the README install prompt up to the next step, whitespace normalised."""
-    text = README.read_text(encoding="utf-8")
+    """`Step N - ...` paragraph of the install prompt in docs/install.md up to the next step, whitespace normalised."""
+    text = INSTALL.read_text(encoding="utf-8")
     m = re.search(r"^" + label + r"\b.*?(?=^Step \d+ |^```)", text, re.M | re.S)
-    assert m, f"README install prompt has no {label}"
+    assert m, f"install prompt in docs/install.md has no {label}"
     return " ".join(m.group(0).split())
 
 

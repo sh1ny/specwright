@@ -26,7 +26,8 @@ RULES = (
     (MAP_TEST, "the map test"),
     (MILESTONE, "the milestone close"),
 )
-LOCAL_RUN_FILES = ("AGENTS.md", "CONTRIBUTING.md", "README.md")
+LOCAL_RUN_FILES = ("AGENTS.md", "CONTRIBUTING.md", "README.md", "docs/install.md", "docs/workflow.md", "docs/settings.md",
+                   "docs/reference.md", "docs/packs.md", "docs/stores.md", "docs/evals.md", "docs/uninstall.md")
 LOCAL_RUNS = ("python evals/run.py --changed main", "python -m unittest discover evals/")
 DART_RULE = "mise exec -- dart test <file>"
 DART_CI = "three OSes"
@@ -147,6 +148,7 @@ class TestAgentInstructions(unittest.TestCase):
             for command in LOCAL_RUNS:
                 with self.subTest(file=name, command=command), tempfile.TemporaryDirectory() as tmp:
                     for f in LOCAL_RUN_FILES:
+                        (Path(tmp) / f).parent.mkdir(parents=True, exist_ok=True)
                         shutil.copy(ROOT / f, Path(tmp) / f)
                     path = Path(tmp) / name
                     path.write_text(path.read_text(encoding="utf-8") + f"\nRun `{command}pr-pair`.\n", encoding="utf-8")

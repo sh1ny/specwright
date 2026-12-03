@@ -1,4 +1,4 @@
-"""The README install prompt's Step 8 warns about a `sw` that cannot serve the installed skills (native-cli-retire-scripts D13, native-cli-update D10).
+"""The install prompt in docs/install.md's Step 8 warns about a `sw` that cannot serve the installed skills (native-cli-retire-scripts D13, native-cli-update D10).
 
 The prompt is run by an agent, so these are mechanical checks of the conditional check and warning wording in Step 8, not
 runs of an install, in the style of test_instructions.py. The check needs exit 0 within 10 seconds, the installed
@@ -11,11 +11,11 @@ import re
 import unittest
 from pathlib import Path
 
-README = Path(__file__).resolve().parents[2] / "README.md"
+INSTALL = Path(__file__).resolve().parents[2] / "docs" / "install.md"
 
 
 def step8():
-    text = README.read_text(encoding="utf-8")
+    text = INSTALL.read_text(encoding="utf-8")
     start = text.index("Step 8 - Report briefly")
     return " ".join(text[start:text.index("\n```", start)].split())
 

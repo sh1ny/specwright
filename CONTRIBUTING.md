@@ -19,7 +19,7 @@ By contributing, you agree that your contribution is licensed under the project'
 
 1. Install the OpenSpec CLI at the version in the README badge (`npm i -g @fission-ai/openspec@1.16.0`, which needs Node.js 22.12 or later), plus `git` and `gh` 2.48 or later. Running the evals also needs Python 3.8 or later; the skills and `sw` need neither Python nor bash.
 2. Clone the repository and run `openspec init` in it.
-3. Run the [install prompt](README.md#-install--update) from the README in the clone. It installs Specwright into the repo's own `openspec/` and asks for this repo's settings; `finish: pr` fits here.
+3. Run the [install prompt](docs/install.md) from the install guide in the clone. It installs Specwright into the repo's own `openspec/` and asks for this repo's settings; `finish: pr` fits here.
 4. Start a new agent session: installed skills and agent definitions load only in a session started after the install.
 
 ## Bootstrap a checkout from its own tree
@@ -60,9 +60,9 @@ Your agent follows the installed copies, not the source. A change that edits a s
 
 - **Commits:** `<type>(<scope>): <summary>`, at most 72 characters, where `<scope>` is the change name or the skill touched (`fix(specwright-pr): ...`). Stage files by name, never `git add -A`.
 - **Skills and schema text are instructions for agents.** Keep them terse and imperative: every step checkable, every stop condition explicit, no explanatory padding. Say what to do when a check fails, not just what to check.
-- **README follows behaviour.** A change to a skill's triggers, settings, modes or messages updates the matching README table or section in the same change.
+- **README follows behaviour.** A change to a skill's triggers, settings, modes or messages updates the matching table or section of the README or its guide pages under `docs/` in the same change.
 - **Implementer twins:** The full and light implementers in each `agents/<harness>/` share their instructions and tools. Only name, description and model settings differ. Codex roles are TOML; the other roles are Markdown. Copy instruction or tool edits to the light twin in the same change; `TestCheapTier` in `evals/git-workflow/test_instructions.py` checks the pair.
-- **Settings:** a new `specwright.yaml` key goes into `templates/openspec/specwright.yaml` with a comment and a safe default, and into the README settings example.
+- **Settings:** a new `specwright.yaml` key goes into `templates/openspec/specwright.yaml` with a comment and a safe default, and into the settings example in `docs/settings.md`.
 
 ## Testing
 
@@ -72,7 +72,7 @@ Your agent follows the installed copies, not the source. A change that edits a s
 - Adding an `sw` target: add its row to the matrix in `.github/workflows/sw-build.yml`, its asset name to `BINARIES` in `cli/tool/attach_release.py`, and its host mapping to the host list in `cli/lib/src/update/sw_install.dart`. The asset names and the `SHA256SUMS` format are a contract every install reads, so a new target is a workflow change (minor version).
 - The suite map: [`evals/suites.json`](evals/suites.json) maps each tracked path to the suites that cover it. When you add a tracked file, add a rule or a `no_eval` entry to it, then run `python -m unittest evals/runner/test_suite_map.py`; the test fails on an uncovered file. `python evals/run.py --list-suites` prints the suites as JSON.
 - Runner: `evals/run.py` runs the suites in parallel, one process per test file, and CI uses it. A test file whose tests assert deadlines of a few seconds goes in `SERIAL` in `evals/run.py`, with the reason as a comment.
-- Git-skill changes: run the [`evals/git-workflow`](evals/git-workflow/) cases (see the README's Evals section) and add a case when the change adds a stop condition or branch-state rule.
+- Git-skill changes: run the [`evals/git-workflow`](evals/git-workflow/) cases (see [Evals](docs/evals.md)) and add a case when the change adds a stop condition or branch-state rule.
 - Stress tier: when a change rewords the instructions a stress-marked eval exercises (`"stress"` in `evals.json`), re-run those evals through skill-creator with the executor on the default model (`base`) and on Haiku (`haiku`), grade them, and run `python evals/git-workflow/tiers.py <iteration-dir> --base base --cheap haiku`. Fix each wording gap a difference shows and re-run; record the run and any difference that is a model limit, with its evidence, in a dated section of `evals/git-workflow/stress.md`. It is a wording diagnostic, not a shipped configuration and not a CI gate. `evals/git-workflow/test_tiers.py` checks the marks and the comparison.
 - Schema or template changes: `openspec schema validate specwright` after re-installing.
 - Reviewer routes (`sw review`): CI runs the `review-routes` suite; locally run only the module you are writing. It uses fake CLIs from `evals/fakes/` and hides any real `codex`, `claude`, `omp` or `agy` on `PATH`. A change to a route's command line needs a new trial against the real CLIs, recorded in `evals/review-routes/trial.md`.
@@ -90,7 +90,7 @@ Your agent follows the installed copies, not the source. A change that edits a s
 - If the published `sw` does not have `release prepare`, [bootstrap the checkout from its own tree](#bootstrap-a-checkout-from-its-own-tree) before preparing the batch. Install the binary and skills from the same tree without changing the version stamp.
 - Before 1.0: bump the minor version (0.x.0) for a new feature, configuration key or workflow change, and the patch version (0.x.y) for a fix. 1.0 is the maintainer's call.
 - An install-prompt change does not require a separate release. The prompt on main must work with the latest published release and be safe to rerun over existing installs. If a prompt needs new release behavior, keep it backward compatible or publish a supporting release before merging it.
-- An OpenSpec upgrade updates `OPENSPEC_VERSION`, the badge, the pinned version above, the versioned install commands in the README (prerequisites and install Step 1), the README's "forked from `spec-driven` (<version>)" note and every other README line that spells out the pinned version (the OpenSpec version note, Step 1's comparison, Step 3's example with its edge-case versions, and the Stores note), the Node.js version the npm package needs next to each install command, and the expected versions in the two OpenSpec-pin evals (`grade.py`, `test_grade.py`, `evals.json` in `evals/git-workflow/`; the fake `openspec` in `fixtures.py` must report a version other than the pin) in the same change. `TestOpenSpecPin` in `evals/git-workflow/test_instructions.py` fails while any of them disagrees with `OPENSPEC_VERSION`.
+- An OpenSpec upgrade updates `OPENSPEC_VERSION`, the badge, the pinned version above, the versioned install commands in the install guide `docs/install.md` (prerequisites and install Step 1), the "forked from `spec-driven` (<version>)" note in `docs/reference.md` and every other line of the README and its guide pages that spells out the pinned version (the OpenSpec version note, Step 1's comparison, Step 3's example with its edge-case versions, and the Stores note in `docs/stores.md`), the Node.js version the npm package needs next to each install command, and the expected versions in the two OpenSpec-pin evals (`grade.py`, `test_grade.py`, `evals.json` in `evals/git-workflow/`; the fake `openspec` in `fixtures.py` must report a version other than the pin) in the same change. `TestOpenSpecPin` in `evals/git-workflow/test_instructions.py` fails while any of them disagrees with `OPENSPEC_VERSION`.
 
 ## Reviews
 

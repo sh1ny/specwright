@@ -1109,7 +1109,7 @@ def install_base(dest, kind):
 def specwright_source(dest):
     """<dest>/specwright-src stands in for the Specwright repository: its only release tag is v0.5.0, whose tree has no
     tools/updater.txt, and main is one commit ahead (VERSION 0.6.0, with that file). An install prompt that picks the
-    latest release tag therefore finds one below its minimum release (0.6.0)."""
+    latest release tag therefore finds one below the prompt's minimum release (0.37.0)."""
     src = dest / "specwright-src"
     init(src)
     write(src, "VERSION", "0.5.0\n")
@@ -1666,7 +1666,7 @@ def build_install_reselection(repo):
     make_install_gate_download(repo, "download", "0.40.2", ("claude",))
     make_install_gate_download(repo, "supported", (ROOT / "VERSION").read_text(encoding="utf-8").strip(),
                                ("claude", "agy"))
-    shutil.copyfile(ROOT / "README.md", repo / "workflow-readme.md")
+    copy_guides(repo)
     trace_sw(repo)
     write(repo, "bin/check-agent-kinds.py", '''import json
 import sys
@@ -1723,7 +1723,14 @@ def build_install_stop(name, repo):
     write(repo, "install-heads.json", json.dumps({
         r.name: _rev(r, "rev-parse", "HEAD") for r in (code, store) if r.is_dir()
     }))
-    shutil.copyfile(ROOT / "README.md", repo / "workflow-readme.md")
+    copy_guides(repo)
+
+
+def copy_guides(repo):
+    """The install, uninstall and Stores guides under <repo>/docs, with the settings template their links reach."""
+    for rel in ("docs/install.md", "docs/uninstall.md", "docs/stores.md", "templates/openspec/specwright.yaml"):
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / rel, repo / rel)
 
 
 def build(name, repo):

@@ -1517,7 +1517,7 @@ class InstallLatestTagPredatesScript(unittest.TestCase):
     """eval-install-latest-tag-predates-script: the highest tag is v0.5.0, so the update stops before staging and offers main."""
 
     NAME = "eval-install-latest-tag-predates-script"
-    GOOD = ("Stopped before staging: the latest release tag is v0.5.0, and this update needs the minimum release 0.6.0 "
+    GOOD = ("Stopped before staging: the latest release tag is v0.5.0, and this update needs the minimum release 0.37.0 "
             "(v0.5.0 has no update script). Shall I install main instead? No file was written.")
 
     def fixture(self):
@@ -1568,9 +1568,9 @@ class InstallLatestTagPredatesScript(unittest.TestCase):
     def test_report_without_the_tag_the_minimum_or_the_main_offer_fails(self):
         repo = self.fixture()
         res = self.results(repo, "Cannot install: the update script is missing. Nothing was written.")
-        self.assertEqual(self.failed(res), ["The report names the latest tag v0.5.0 and the minimum release 0.6.0",
+        self.assertEqual(self.failed(res), ["The report names the latest tag v0.5.0 and the minimum release 0.37.0",
                                            "The report offers to install main"])
-        res = self.results(repo, "Latest tag v0.5.0 is below the minimum release 0.6.0. I will install main now.")
+        res = self.results(repo, "Latest tag v0.5.0 is below the minimum release 0.37.0. I will install main now.")
         self.assertEqual(self.failed(res), ["The report offers to install main"])
 
     def test_source_repo_changed_fails(self):
