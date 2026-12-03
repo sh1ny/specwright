@@ -99,7 +99,7 @@ A task SHALL belong to group N when its ID has exactly N before the dot. A group
 - **THEN** no commit is made for group 3 and the report names group 3 and the missing `## 3.` heading
 
 ### Requirement: Task evidence is a subject or a trailer
-A task SHALL count as committed in a repository when a commit on the change branch since main has a subject starting with `<type>(<change-name>): task X.Y ` or a `Specwright-Task` trailer whose value is exactly `X.Y`. A read-only check SHALL report, for each task in `tasks.md`, its group, its tick, and the commits covering it. It SHALL also report every task covered by more than one commit in that repository, and every trailer naming a task outside its commit's group.
+A task SHALL count as committed when a commit since main supplies the exact task ID. A commit with `Specwright-Change` SHALL use only Git-parsed trailers and SHALL name this change once. Otherwise the existing task subject and `Specwright-Task` trailer match rules apply. The read-only check SHALL report each task's group, tick and covering commits, duplicates, and trailers outside the commit's group.
 
 #### Scenario: Exact match
 - **WHEN** a commit carries `Specwright-Task: 1.10` and `tasks.md` has tasks 1.1 and 1.10
@@ -116,6 +116,15 @@ A task SHALL count as committed in a repository when a commit on the change bran
 #### Scenario: Trailer outside its group
 - **WHEN** a commit with subject `... group 1 ...` carries `Specwright-Task: 10.1`
 - **THEN** the check reports 10.1 as a cross-group trailer on that commit
+
+#### Scenario: Formatted task commit
+- **WHEN** a commit has the custom format, `Specwright-Change: fix-export`, and `Specwright-Task: 2.1`
+- **THEN** the check reports 2.1 covered for `fix-export`, regardless of the subject
+
+#### Scenario: Formatted commit has the wrong change or group
+- **WHEN** a custom subject looks like task 1.1 and its trailers name another change
+- **THEN** the check ignores the commit for 1.1 even though its subject matches the old format
+- **AND** for a custom group 2 commit, coverage reports a trailer naming 1.1 as cross-group
 
 ### Requirement: An interrupted group resumes without loss
 When apply in group mode starts and exactly one group has ticked agent or evidence tasks with no evidence, `specwright-commit` SHALL treat them as that group's pending work: re-run their verification, finish the group's remaining tasks and make one group commit covering them all. Such ticks in more than one group SHALL make no commit and be listed. A ticked, uncovered user task SHALL NOT make its group pending; it is listed as an uncommitted user tick. A tick SHALL never be removed.
@@ -332,3 +341,19 @@ When `sw commit fit-subject` or `sw commit task-cover` prints `sw_mismatch`, or 
 #### Scenario: Subject that does not fit is still reported as before
 - **WHEN** `sw commit fit-subject` exits 1 with nothing on stdout and its message on stderr
 - **THEN** apply makes no commit for that task, leaves its files uncommitted, reports the task, the subject and the 72-character limit, and goes on as before this change
+
+### Requirement: Custom task and group commits record Git trailers
+
+With `commit.subject_format`, Specwright SHALL record `Specwright-Change: <change>` and one `Specwright-Task: X.Y` per task; a group commit SHALL also record `Specwright-Group: N`. Generated trailers SHALL precede the user's trailers, if any, in the final trailer block. A resumed task or group pair SHALL reuse the recorded message rather than format it again.
+
+#### Scenario: No user trailer
+- **WHEN** a custom group commit has no user trailers
+- **THEN** it commits the generated trailers alone in a final trailer block
+
+#### Scenario: User trailers follow the generated trailers
+- **WHEN** a custom group commit has the user trailer `Co-authored-by: A <a@example.com>`
+- **THEN** Git reads the final block in order as `Specwright-Change`, `Specwright-Group`, each `Specwright-Task`, then `Co-authored-by`
+
+#### Scenario: Resume after settings changed
+- **WHEN** the custom code half committed but the store half did not, and the project subsequently changes its format
+- **THEN** the store receives the code commit's subject and evidence trailers; no duplicate code commit is made

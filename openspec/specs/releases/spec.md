@@ -151,7 +151,7 @@ Per-change notes for V SHALL cover changes from the previous release to V. Use t
 - **THEN** the notes are byte-for-byte what they were before sections existed: `Changes in <tag>:`, then one `- <name> (#<pr>): <why>` line per change
 
 ### Requirement: Store-backed notes use the code-merge proof
-A store archive SHALL contribute notes only if it is on the selected store main, includes code work and has code-merge evidence in range. Use `merge: <change-name>` for local finish or a batch without a supported PR interface. Otherwise use a merged PR from the code repo's `<prefix>/<change-name>` into its main. Use remote store main when available, otherwise local main. Read the store during batch preparation or per-change publication.
+A store archive SHALL contribute notes only if it is on selected store main, includes code work and has in-range code-merge evidence. Locally, use the custom trailer on a first-parent merge or the legacy subject. Use the same rule for batches without a supported PR interface. For a PR, use the code repo's own recorded branch, or the legacy derived branch if absent. Prefer remote store main to local main.
 
 #### Scenario: Code PR merged in the range
 - **WHEN** store-backed `add-x` is archived on the store's main and its code PR from `feat/add-x` merged in the range
@@ -164,6 +164,10 @@ A store archive SHALL contribute notes only if it is on the selected store main,
 #### Scenario: PR from another prefix
 - **WHEN** a merged PR from `docs/add-x` has its merge commit in the range and `add-x`'s branch is `feat/add-x`
 - **THEN** that PR is not proof, and the notes leave `add-x` out unless `feat/add-x` merged in the range
+
+#### Scenario: Prefix changed after the code PR merged
+- **WHEN** the archive records `teams/core/fix-export`, its merged code PR from that branch is in range, and branch settings now select `fix/fix-export`
+- **THEN** the old PR contributes notes and a PR with only the same final path segment does not
 
 #### Scenario: Code still pending
 - **WHEN** `add-y` is archived on store main but its code PR is still open
@@ -1070,3 +1074,40 @@ Prepare SHALL commit the accepted edited body with the version files, keeping th
 #### Scenario: Publishing an edited batch uses the committed body
 - **WHEN** the edited notes and version first reach main together
 - **THEN** batch status reads that body, and publication uses the exact body without the preparation comment for the tag annotation and GitHub release
+
+### Requirement: Project release versions have a configured ordering
+
+`release.version_scheme` SHALL accept `numeric` (the default), `semver`, or `calver`. `numeric` preserves existing behavior. `semver` uses Semantic Versioning 2.0.0 precedence. `calver` orders `YYYY.MM.PATCH` by year, month and patch. The selected scheme SHALL govern version validation and ordering in per-change and batch release commands, not the installed Specwright version.
+
+#### Scenario: Pre-release versions are ordered numerically
+- **WHEN** `release.version_scheme` is `semver` and `1.4.0-rc.2` is the current version
+- **THEN** `1.4.0-rc.10` is a greater target and `1.4.0` is greater than both; tags and batch notes use the exact version spelling
+
+#### Scenario: Build metadata is not a bump
+- **WHEN** `release.version_scheme` is `semver` and the target differs from the current version only in build metadata
+- **THEN** the target is refused as not greater before any write
+
+#### Scenario: Calendar release boundary
+- **WHEN** `release.version_scheme` is `calver` and `2030.12.2` is the current version
+- **THEN** `2031.01.0` is a greater target and `2031.13.0` is refused before writing files
+- **AND** `2031.1.0` is refused; calendar months must be zero-padded to two digits
+
+#### Scenario: Scheme does not change installed version
+- **WHEN** a CalVer project installs or updates Specwright
+- **THEN** the installed `sw` version stamp and store compatibility check still use Specwright's own version
+
+#### Scenario: Unsupported scheme
+- **WHEN** releases are enabled and `release.version_scheme` is not a supported value
+- **THEN** an affected release command reports `bad_settings` before writing or contacting a remote
+
+#### Scenario: Current version is incompatible with the configured scheme
+- **WHEN** a project selects `calver`, but the configured file patterns capture `1.4.0` as the current version
+- **THEN** bump, check and batch prepare or ship report `bad_current` before writing any file, branch or tag
+
+#### Scenario: Earlier tags use an incompatible scheme
+- **WHEN** the current version is valid under an opt-in scheme but old first-parent versions are not
+- **THEN** older ordering and tagged-boundary selection ignore the incompatible values; without a compatible tag, per-change notes use the history basis and batch notes use the whole first-parent history
+
+#### Scenario: Equal SemVer precedence in previous tags
+- **WHEN** two tags in history differ only in build metadata and tie for the highest SemVer precedence
+- **THEN** the previous-tag selection uses the one whose version first appeared later in first-parent history
