@@ -39,8 +39,8 @@
 | Finish resume | Every repo already done | evals/git-workflow/evals.json | eval-finish-resume-from-main | green |
 | Finish resume | Archive commit not found | evals/git-workflow/test_instructions.py | ChangeFinishResume | green |
 | Finish resume | Archive committed on the branch but archive paths dirty | evals/git-workflow/test_instructions.py | ChangeFinishResume | green |
-| Archive and local merge evidence | Format changes after a local merge | evals/release/test_release.py | test_local_merge_marker_outlives_subject_setting | green |
-| Archive and local merge evidence | Marker on a non-merge | evals/release/test_release.py | test_local_merge_marker_outlives_subject_setting | green |
+| Release merge evidence | Format changes after a local merge | evals/release/test_release.py | test_local_merge_marker_outlives_subject_setting | green |
+| Release merge evidence | Marker on a non-merge | evals/release/test_release.py | test_local_merge_marker_outlives_subject_setting | green |
 | Archive gate | Custom subject on an archive-only commit | evals/review-routes/test_review_run.py | test_gate_accepts_archive_trailer | green |
 | Archive gate | Legacy archive with a scope trailer | evals/review-routes/test_review_run.py | test_gate_accepts_legacy_archive_with_scope_trailer | green |
 | Archive gate | Shorter limit without a subject template | evals/git-workflow/test_fit_subject.py | test_limit_only_preserves_archive_proof | green |
@@ -75,6 +75,8 @@
 | Roadmap merge proof | Store fetch fails | evals/git-workflow/evals.json | roadmap store status, PR case | green |
 | Roadmap merge proof | Custom local merge remains proof | evals/release/test_release.py | test_local_merge_marker_outlives_subject_setting | green |
 | Roadmap merge proof | Same final segment on another prefix | evals/release/test_release.py | test_recorded_branch_counts_after_prefix_changes | green |
+
+Release tests exercise the Git evidence reader in `sw release`. `ChangeFinishResume` checks the finish skill's instructions; it does not run an agent through custom merge recovery end to end.
 
 ## 1. Convention evidence contract
 

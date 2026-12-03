@@ -824,6 +824,11 @@ For a version-only file, `^(\S+)$` works with all three schemes. Tags and
 batch release-note paths keep the exact spelling. This setting does not
 change the installed Specwright version.
 
+When the current version is incompatible with a new scheme, use your normal
+Git workflow to update the version files, their capture patterns, and the
+scheme together on the default branch. Specwright's release commands require
+a valid starting version; they do not migrate it.
+
 **Jujutsu (`vcs: jj`).** Set `vcs: jj` in `openspec/specwright.yaml` to have the skills read the branch and write commits, branches, merges and deletes through [Jujutsu](https://github.com/jj-vcs/jj) instead of Git. Unset (or `git`) keeps the Git commands unchanged.
 
 - **Setup.** Install jj 0.46 or newer, make the repository a colocated one (`jj git init --colocate`: `.git/` and `.jj/` at the same top level), and set `vcs: jj`. The choice is explicit and per repository; the presence of `.jj/` alone never switches the backend. A Git repository that also holds `.jj/` metadata stays on Git, and the branch gate says so once instead of stopping.
