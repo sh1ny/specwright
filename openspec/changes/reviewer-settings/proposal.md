@@ -51,6 +51,10 @@ Choose a custom local reviewer, use a configured Codex provider for reviews, and
 - Opt Codex reviews into the provider and model settings from your user config without loading its automation settings (#169).
 - Set pre-ship fix rounds with `review.max_preship_rounds` and consecutive roadmap baseline revisions with `review.max_revise_rounds`. Both default to 2 (#172).
 
+### Changed
+
+- Project `review.routes.codex.args` can no longer trust the workspace, select an OSS or local provider, or override the OpenAI, ChatGPT or realtime base URLs. Use the operator config to reuse a supported provider (#169).
+
 ### Fixed
 
 - Below the pre-ship cap, ordinary blocking findings go straight to fixes. If a round needs a behaviour-change decision, Specwright asks before committing any of its fixes (#172).
