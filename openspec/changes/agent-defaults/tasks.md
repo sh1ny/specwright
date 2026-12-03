@@ -59,6 +59,10 @@
 - [x] 4.1 Add the failing portable-example checks in `test_instructions.py` and run the module.
 - [x] 4.2 Substitute the placeholders and stack-neutral wording from D4. Run the instruction module, `openspec schema validate specwright`, `openspec validate agent-defaults --strict`, the scratch-archive strict-spec test, and the suite-map test.
 
+## Workflow decisions
+
+- **Task evidence repair (owner, 2026-12-03):** Reword the four unpublished group commits, rather than add evidence-only commits. The blank line between task and co-author trailers split the trailer block. All four tree hashes stayed the same, Git parsed all eight task trailers, and `sw commit task-cover` found exactly one covering commit for each task.
+
 ## Workflow follow-up
 
 - Run Claude pre-ship review. Ship and watch CI and required reviews. Archive on the PR branch after the code head is green and all review threads are resolved. Leave merge to the owner.
