@@ -1,9 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Store-backed notes use the code-merge proof
-A store archive SHALL contribute notes only if it is on selected store main, includes code work and has in-range code-merge evidence. For `finish: local` or a batch without a supported PR interface, use the local evidence rules below. For a PR, use the code repo's own recorded branch, or the legacy derived branch if absent. Prefer remote store main to local main.
-
-A first-parent commit with a `Specwright-Change`, `Specwright-Archive` or `Specwright-Merge` trailer SHALL count as local evidence only if it has at least two parents and a single `Specwright-Merge` trailer naming the change. Any `Specwright-Change` trailer SHALL be single and agree. With none of those markers, the legacy merge subject SHALL qualify, even with identity trailers.
+A store archive SHALL contribute notes only when on selected store main (prefer remote), with code work and in-range merge proof. For a PR, use the code repo's recorded branch, or the legacy derived branch if absent. Locally or for batches without PR support, use a first-parent merge with one matching `Specwright-Merge`. If present, `Specwright-Change` SHALL be single and match. Use the legacy merge subject only if `Specwright-Change`, `Specwright-Archive` and `Specwright-Merge` are absent.
 
 #### Scenario: Code PR merged in the range
 - **WHEN** store-backed `add-x` is archived on the store's main and its code PR from `feat/add-x` merged in the range
