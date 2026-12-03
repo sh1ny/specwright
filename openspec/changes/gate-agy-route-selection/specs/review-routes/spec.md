@@ -52,7 +52,7 @@ Before any `agy` probe, `select` and `run` SHALL validate the absolute local pat
 
 ### Requirement: Operators register custom reviewer commands outside the checkout
 
-`SPECWRIGHT_REVIEW_CONFIG` SHALL optionally name absolute-path operator YAML, read by the standard settings reader with a 64 KiB limit. It SHALL allow only custom `review.routes.<name>.{command,output}`, `review.routes.codex.{user_config,profile}`, and `review.routes.agy.executable`. Custom names SHALL be lowercase kebab-case and SHALL NOT shadow a built-in, `other` or `subagent`. The project SHALL select custom routes by name only. On Windows, network-path or `.bat`/`.cmd` executables SHALL be refused with `bad_settings`.
+`SPECWRIGHT_REVIEW_CONFIG` MAY name absolute operator YAML (standard settings reader, 64 KiB limit). It SHALL allow only `review.routes.<name>.{command,output}`, `review.routes.codex.{user_config,profile}` and `review.routes.agy.executable`. Custom names SHALL be lowercase kebab-case and SHALL NOT shadow built-ins, `other` or `subagent`. Projects SHALL select custom routes by name only. On Windows, network-path and `.bat`/`.cmd` executables SHALL be refused with `bad_settings`.
 
 #### Scenario: Configured route is selected
 - **WHEN** `review.order` names a registered route with an available executable before an available built-in
