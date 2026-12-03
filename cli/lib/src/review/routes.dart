@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:toml/toml.dart';
 
+import 'codex_config.dart' show codexConfigHome, codexWindowsSandbox;
 import 'omp_policy.dart';
 import 'stop.dart';
 
@@ -145,6 +146,9 @@ const Map<String, Set<String>> _unsafeFlags = {
     '--enable',
     '-p',
     '--profile',
+    '--trust-workspace',
+    '--oss',
+    '--local-provider',
     '--add-dir',
     '-C',
     '--cd',
@@ -420,6 +424,9 @@ bool _protectedCodexKey(String assignment) {
     'model',
     'model_provider',
     'model_providers',
+    'openai_base_url',
+    'chatgpt_base_url',
+    'experimental_realtime_ws_base_url',
     'model_reasoning_effort',
     'profile',
     'profiles',
@@ -499,29 +506,13 @@ String? readWindowsSandbox({bool? windows, Map<String, String>? environment}) {
   if (!(windows ?? Platform.isWindows)) return null;
 
   final env = environment ?? Platform.environment;
-  var home = env['CODEX_HOME'];
-  if (home == null || home.isEmpty) {
-    home = env['USERPROFILE'];
-    if (home == null || home.isEmpty) home = env['HOME'];
-    if ((home == null || home.isEmpty) &&
-        (env['HOMEDRIVE']?.isNotEmpty ?? false) &&
-        (env['HOMEPATH']?.isNotEmpty ?? false)) {
-      home = '${env['HOMEDRIVE']}${env['HOMEPATH']}';
-    }
-    if (home != null && home.isNotEmpty) home = p.join(home, '.codex');
-  }
+  final home = codexConfigHome(env, windows: true);
   if (home == null || home.isEmpty) return null;
 
   try {
     final text = File(p.join(home, 'config.toml')).readAsStringSync();
     final data = TomlDocument.parse(text).toMap();
-    final windowsTable = data['windows'];
-    if (windowsTable is! Map) return null;
-    final sandbox = windowsTable['sandbox'];
-    if (sandbox is! String || !RegExp(r'^[a-z][a-z0-9-]*$').hasMatch(sandbox)) {
-      return null;
-    }
-    return sandbox;
+    return codexWindowsSandbox(data.cast<String, Object?>());
   } on Object {
     return null;
   }
@@ -540,7 +531,18 @@ class ReviewCommand {
   }) : argv = List.unmodifiable(argv),
        overlay = Map.unmodifiable(overlay);
 
-  /// Full child argv, with the prompt sentinel or `@prompt` as the last value.
+  factory ReviewCommand.custom(List<String> argv, String promptPath) =>
+      ReviewCommand._(
+        argv: argv,
+        stdinPath: promptPath,
+        overlay: const {},
+        policyPath: null,
+        policyId: null,
+        policySha256: null,
+        sessionDir: null,
+      );
+
+  /// Full child argv.
   final List<String> argv;
 
   /// Prompt file forwarded through stdin, or null for OMP's `@prompt` form.
@@ -576,6 +578,7 @@ ReviewCommand buildReviewCommand({
   String? thinking,
   String? schemaPath,
   String? windowsSandbox,
+  List<String> codexProviderArgs = const [],
   List<String> allowedDirs = const [],
 }) {
   if (!_routeNames.contains(route)) {
@@ -608,8 +611,9 @@ ReviewCommand buildReviewCommand({
       }
       copied.add('--json');
       if (model != null && model.isNotEmpty) copied.addAll(['-m', model]);
+      copied.addAll(codexProviderArgs);
       if (thinking != null && thinking.isNotEmpty) {
-        copied.addAll(['-c', 'model_reasoning_effort="$thinking"']);
+        copied.addAll(['-c', 'model_reasoning_effort=${jsonEncode(thinking)}']);
       }
       if (windowsSandbox != null &&
           RegExp(r'^[a-z][a-z0-9-]*$').hasMatch(windowsSandbox)) {

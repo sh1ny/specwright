@@ -9,11 +9,12 @@ import 'routes.dart';
 import 'stop.dart';
 
 class ReviewSettings {
-  const ReviewSettings(this.values, this.review, this.routes);
+  const ReviewSettings(this.values, this.review, this.routes, this.limits);
 
   final Map<String, Object?> values;
   final Map<String, Object?> review;
   final Map<String, RouteConfig> routes;
+  final Map<String, int> limits;
 }
 
 /// Reads cwd then toplevel settings; validates the whole routes block before a
@@ -48,8 +49,18 @@ ReviewSettings readReviewSettings({
   try {
     final values = loadSettings(text);
     final review = settingSection(values, 'review', 'review');
-    return ReviewSettings(values, review, parseReviewRoutes(review['routes']));
+    return ReviewSettings(values, review, parseReviewRoutes(review['routes']), {
+      for (final name in ['max_preship_rounds', 'max_revise_rounds'])
+        name: _roundLimit(review, name),
+    });
   } on SettingsStop catch (e) {
     throw ReviewStop('bad_settings', e.message);
   }
+}
+
+int _roundLimit(Map<String, Object?> review, String name) {
+  if (!review.containsKey(name)) return 2;
+  final value = review[name];
+  if (value is int && value > 0) return value;
+  throw ReviewStop('bad_settings', 'review.$name must be a positive integer');
 }

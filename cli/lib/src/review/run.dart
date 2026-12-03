@@ -18,6 +18,8 @@ import '../process/platform_tree.dart';
 import '../process/resolve.dart';
 import '../settings/reviewer_config.dart' show reviewerHome;
 import '../settings/rules.dart' show SettingsStop;
+import 'codex_config.dart';
+import 'operator_config.dart';
 import 'records.dart';
 import 'references.g.dart';
 import 'routes.dart';
@@ -65,10 +67,11 @@ class ReviewConfig {
       models = _mapValue(review['models']),
       thinking = _mapValue(review['thinking']),
       timeoutSeconds = _durationSeconds(review['timeout'], 1200),
-      maxDiffKb = _positiveInt(review['max_diff_kb'], 1024) {
-    final rawOrder = review.containsKey('order')
-        ? review['order']
-        : _defaultOrder;
+      maxDiffKb = _positiveInt(review['max_diff_kb'], 1024),
+      _rawOrder = review.containsKey('order') ? review['order'] : _defaultOrder;
+
+  List<String> order([Iterable<String> customRoutes = const []]) {
+    final rawOrder = _rawOrder;
     if (rawOrder is! List) {
       throw ReviewStop(
         'bad_order',
@@ -76,17 +79,16 @@ class ReviewConfig {
       );
     }
     final order = rawOrder.map(_pyString).toList();
-    final bad = order
-        .where((route) => !_acceptedRoutes.contains(route))
-        .toList();
+    final accepted = [..._acceptedRoutes, ...customRoutes];
+    final bad = order.where((route) => !accepted.contains(route)).toList();
     if (bad.isNotEmpty) {
       throw ReviewStop(
         'unknown_route',
-        'review.order names unknown route ${bad.map(_pyRepr).join(', ')}; accepted names: ${_acceptedRoutes.join(', ')}',
-        extra: {'unknown': bad, 'accepted': _acceptedRoutes},
+        'review.order names unknown route ${bad.map(_pyRepr).join(', ')}; accepted names: ${accepted.join(', ')}',
+        extra: {'unknown': bad, 'accepted': accepted},
       );
     }
-    this.order = List.unmodifiable(order.toSet());
+    return List.unmodifiable(order.toSet());
   }
 
   final bool crossModel;
@@ -94,7 +96,7 @@ class ReviewConfig {
   final Map<String, Object?> thinking;
   final int timeoutSeconds;
   final int maxDiffKb;
-  late final List<String> order;
+  final Object? _rawOrder;
 
   String? model(String route) {
     final raw = models[route];
@@ -167,6 +169,14 @@ List<String>? _helperOverride;
 Map<String, String> get _environment =>
     _environmentOverride ?? Platform.environment;
 
+bool get _reviewOnWindows =>
+    (_environment['REVIEW_RUN_TEST_OS_NAME'] ??
+        (Platform.isWindows ? 'nt' : 'posix')) ==
+    'nt';
+
+const _reviewSubcommands =
+    'select | preflight | run | record | design-step | waive | gate | archive-only | rounds | limits';
+
 /// Whether an old-check refusal is a length refusal: the only kind route
 /// selection skips a route for (C13).
 bool _isLengthRefusal(Object e) =>
@@ -178,11 +188,7 @@ class _ReviewOperations {
 
   Future<Map<String, Object?>> dispatch(List<String> argv) async {
     if (argv.isEmpty || argv.first.isEmpty) {
-      throw ReviewStop(
-        'usage',
-        'subcommand: select | preflight | run | record | design-step | waive | gate | archive-only | rounds',
-        code: 2,
-      );
+      throw ReviewStop('usage', 'subcommand: $_reviewSubcommands', code: 2);
     }
     final subcommand = argv.first;
     final rest = argv.sublist(1);
@@ -196,9 +202,10 @@ class _ReviewOperations {
       'gate' => _gate(rest),
       'archive-only' => _archiveOnly(rest),
       'rounds' => _rounds(rest),
+      'limits' => _limits(rest),
       _ => throw ReviewStop(
         'usage',
-        'subcommand: select | preflight | run | record | design-step | waive | gate | archive-only | rounds',
+        'subcommand: $_reviewSubcommands',
         code: 2,
       ),
     };
@@ -232,19 +239,89 @@ class _ReviewOperations {
     );
   }
 
+  Future<(OperatorReviewConfig, ReviewerPaths?)> _operator(
+    String? store,
+  ) async {
+    final path = _nonEmpty(_environment[operatorConfigKey]);
+    if (path == null) return (OperatorReviewConfig.empty, null);
+    final cwd = Directory.current.path;
+    final paths = ReviewerPaths([
+      await git.toplevel(cwd) ?? cwd,
+      if (store != null) await git.toplevel(store) ?? store,
+    ]);
+    return (
+      OperatorReviewConfig.read(path, paths, {
+        ..._acceptedRoutes,
+        'other',
+        'subagent',
+      }),
+      paths,
+    );
+  }
+
+  void _checkCustomModelSettings(ReviewConfig cfg, Iterable<String> routes) {
+    for (final route in routes) {
+      if (cfg.models.containsKey(route)) {
+        throw ReviewStop(
+          'bad_settings',
+          'review.models.$route cannot configure a custom reviewer',
+        );
+      }
+      if (cfg.thinking.containsKey(route)) {
+        throw ReviewStop(
+          'bad_settings',
+          'review.thinking.$route cannot configure a custom reviewer',
+        );
+      }
+    }
+  }
+
+  CodexReviewConfig? _codexConfig(
+    String route,
+    OperatorReviewConfig local,
+    ReviewerPaths? paths,
+  ) => route == 'codex' && local.codexUserConfig
+      ? CodexReviewConfig.read(
+          paths!,
+          _environment,
+          windows: _reviewOnWindows,
+          profile: local.codexProfile,
+        )
+      : null;
+
+  String? _storeArg(Map<String, String> args) {
+    final value = _nonEmpty(args['store']);
+    if (value == null) return null;
+    if (Directory(value).existsSync()) return value;
+    throw ReviewStop('usage', '--store $value is not a directory', code: 2);
+  }
+
+  Future<Map<String, Object?>> _limits(List<String> argv) async {
+    final args = await _parseArgs(argv, const {'--settings'});
+    final settings = await _settings(args.values['settings']);
+    return {'ok': true, ...settings.limits};
+  }
+
   Future<Map<String, Object?>> _select(List<String> argv) async {
-    final args = await _parseArgs(argv, const {'--runtime', '--settings'});
+    final args = await _parseArgs(argv, const {
+      '--runtime',
+      '--settings',
+      '--store',
+    });
     _need(args.values, const ['runtime']);
+    final settings = await _settings(args.values['settings']);
+    final (local, paths) = await _operator(_storeArg(args.values));
     final runtime = args.values['runtime']!;
-    if (!_runtimes.contains(runtime)) {
+    if (!_runtimes.contains(runtime) && !local.routes.containsKey(runtime)) {
       throw ReviewStop(
         'usage',
-        '--runtime is one of ${_runtimes.join(', ')}',
+        '--runtime is one of ${[..._runtimes, ...local.routes.keys].join(', ')}',
         code: 2,
       );
     }
-    final settings = await _settings(args.values['settings']);
     final cfg = ReviewConfig(settings.review);
+    final order = cfg.order(local.routes.keys);
+    _checkCustomModelSettings(cfg, local.routes.keys);
     if (!cfg.crossModel) {
       return {
         'ok': true,
@@ -258,11 +335,22 @@ class _ReviewOperations {
 
     final skipped = <Map<String, Object?>>[];
     String? chosen;
-    for (final route in cfg.order) {
+    CodexReviewConfig? codex;
+    for (final route in order) {
       if (route == runtime) {
         skipped.add({'route': route, 'reason': 'current runtime'});
         continue;
       }
+      final custom = local.routes[route];
+      if (custom != null) {
+        if (_resolve(custom.command.first, _environment) == null) {
+          skipped.add({'route': route, 'reason': 'not installed'});
+          continue;
+        }
+        chosen = route;
+        break;
+      }
+      if (route == 'codex') codex = _codexConfig(route, local, paths);
       final probe = await _probe(route, selection: true);
       var reason = probe.reason;
       if (reason == null && route == 'omp') {
@@ -304,26 +392,28 @@ class _ReviewOperations {
       chosen = route;
       break;
     }
-    if (cfg.order.contains(runtime) &&
+    if (order.contains(runtime) &&
         !skipped.any((item) => item['route'] == runtime)) {
       skipped.add({'route': runtime, 'reason': 'current runtime'});
     }
-    final indices = {
-      for (var i = 0; i < cfg.order.length; i++) cfg.order[i]: i,
-    };
+    final indices = {for (var i = 0; i < order.length; i++) order[i]: i};
     skipped.sort(
       (a, b) => indices[a['route'] as String]!.compareTo(
         indices[b['route'] as String]!,
       ),
     );
-    final selectedModel = chosen == null ? null : cfg.model(chosen);
+    final selectedModel = chosen == null
+        ? null
+        : cfg.model(chosen) ?? (chosen == 'codex' ? codex?.model : null);
     final warning = chosen == 'agy' ? agyNonGeminiWarning(selectedModel) : null;
     return {
       'ok': true,
       'route': chosen ?? 'subagent',
       'skipped': skipped,
       'model': selectedModel,
-      'thinking': chosen == null ? null : cfg.level(chosen),
+      'thinking': chosen == null
+          ? null
+          : cfg.level(chosen) ?? (chosen == 'codex' ? codex?.thinking : null),
       'warning': ?warning,
     };
   }
@@ -446,13 +536,6 @@ class _ReviewOperations {
         code: 2,
       );
     }
-    if (!_acceptedRoutes.contains(route)) {
-      throw ReviewStop(
-        'usage',
-        '--route is one of ${_acceptedRoutes.join(', ')}',
-        code: 2,
-      );
-    }
     final promptArg = args.values['prompt_file'];
     if (kind == 'design') {
       _need(args.values, const ['prompt_file']);
@@ -464,14 +547,7 @@ class _ReviewOperations {
         );
       }
     }
-    final storeArg = _nonEmpty(args.values['store']);
-    if (storeArg != null && !Directory(storeArg).existsSync()) {
-      throw ReviewStop(
-        'usage',
-        '--store $storeArg is not a directory',
-        code: 2,
-      );
-    }
+    final storeArg = _storeArg(args.values);
     final skipped = _loadSelection(args.values['selection'], route);
     if (changeReview &&
         (kind != 'design' || args.values.containsKey('settings'))) {
@@ -483,6 +559,17 @@ class _ReviewOperations {
     }
     final settings = await _settings(args.values['settings']);
     final cfg = ReviewConfig(settings.review);
+    final (local, paths) = await _operator(storeArg);
+    final custom = local.routes[route];
+    if (custom == null && !_acceptedRoutes.contains(route)) {
+      throw ReviewStop(
+        'usage',
+        '--route is one of ${[..._acceptedRoutes, ...local.routes.keys].join(', ')}',
+        code: 2,
+      );
+    }
+    cfg.order(local.routes.keys);
+    _checkCustomModelSettings(cfg, local.routes.keys);
     final checkpoint = changeReview
         ? _DesignCheckpoint(args.values['out']!, settings.review)
         : null;
@@ -491,11 +578,10 @@ class _ReviewOperations {
         ? await _standingRequirements(settings, args.values)
         : null;
 
-    final exe = _resolve(route, _environment);
+    final exe = _resolve(custom?.command.first ?? route, _environment);
     if (exe == null) {
       throw ReviewStop('not_installed', '$route is not installed');
     }
-    late final _Probe probe;
 
     final work = Directory.systemTemp.createTempSync('specwright-review-');
     try {
@@ -504,6 +590,7 @@ class _ReviewOperations {
       Map<String, Object?> heads = const {};
       Map<String, Object?> bases = const {};
       String? codeDir;
+      var trustedPaths = paths;
       if (kind == 'preship') {
         codeDir = await _requireCodeRepo(Directory.current.path);
         final codeTip = await _codeTip(args.values, codeDir);
@@ -535,6 +622,10 @@ class _ReviewOperations {
           final destination = Directory(p.join(work.path, 'tip'));
           await snapshotTip(codeDir, codeTip, destination);
           view = destination.path;
+          if (trustedPaths != null) {
+            trustedPaths = trustedPaths.withWorkspace(view);
+            local.checkPaths(trustedPaths);
+          }
         }
         final prompt = await _buildPrompt(
           change: change,
@@ -556,12 +647,15 @@ class _ReviewOperations {
           mode: FileMode.append,
         );
       }
-      probe = await _probe(route, executable: exe);
+      final codex = _codexConfig(route, local, trustedPaths);
+      final probe = custom == null
+          ? await _probe(route, executable: exe)
+          : null;
       if (route == 'omp') {
-        final belowFloor = _ompFloorReason(probe.version);
+        final belowFloor = _ompFloorReason(probe!.version);
         if (belowFloor != null) throw ReviewStop('omp_too_old', belowFloor);
       } else if (route == 'agy') {
-        final belowFloor = _agyFloorReason(probe.version);
+        final belowFloor = _agyFloorReason(probe!.version);
         if (belowFloor != null) throw ReviewStop('agy_too_old', belowFloor);
       }
       final allowedDirs = <String>[
@@ -581,15 +675,15 @@ class _ReviewOperations {
           );
         }
       }
-      final environment = _environment;
-      final windows =
-          (environment['REVIEW_RUN_TEST_OS_NAME'] ??
-              (Platform.isWindows ? 'nt' : 'posix')) ==
-          'nt';
       final sandbox = route == 'codex'
-          ? readWindowsSandbox(windows: windows, environment: environment)
+          ? codex != null
+                ? codex.windowsSandbox
+                : readWindowsSandbox(
+                    windows: _reviewOnWindows,
+                    environment: _environment,
+                  )
           : null;
-      final routeConfig = settings.routes[route]!;
+      final routeConfig = settings.routes[route];
       return await runReviewer(
         route: route,
         kind: kind,
@@ -597,12 +691,14 @@ class _ReviewOperations {
         outPath: args.values['out']!,
         workDir: work,
         routeConfig: routeConfig,
-        model: cfg.model(route),
-        thinking: cfg.level(route),
+        custom: custom,
+        codex: codex,
+        model: cfg.model(route) ?? codex?.model,
+        thinking: cfg.level(route) ?? codex?.thinking,
         timeout: Duration(seconds: cfg.timeoutSeconds),
         skipped: skipped,
         executable: exe,
-        cliVersion: probe.version,
+        cliVersion: probe?.version,
         promptPath: promptPath!,
         cwd: cwd,
         allowedDirs: allowedDirs,
@@ -1668,7 +1764,9 @@ Future<Map<String, Object?>> runReviewer({
   required String change,
   required String outPath,
   required Directory workDir,
-  required RouteConfig routeConfig,
+  required RouteConfig? routeConfig,
+  OperatorRoute? custom,
+  CodexReviewConfig? codex,
   required String? model,
   required String? thinking,
   required Duration timeout,
@@ -1684,26 +1782,32 @@ Future<Map<String, Object?>> runReviewer({
   required Map<String, Object?> bases,
   String Function(String, Never Function(String))? designRecord,
 }) async {
-  final schemaPath = kind == 'preship'
+  final schemaPath = kind == 'preship' && custom == null
       ? p.join(workDir.path, 'schema.json')
       : null;
   if (schemaPath != null) {
     File(schemaPath)
         .writeAsStringSync(findingsSchema, encoding: utf8, flush: true);
   }
-  final command = buildReviewCommand(
-    route: route,
-    executable: executable,
-    config: routeConfig,
-    kind: kind,
-    workDir: workDir,
-    promptPath: promptPath,
-    model: model,
-    thinking: thinking,
-    schemaPath: schemaPath,
-    windowsSandbox: windowsSandbox,
-    allowedDirs: allowedDirs,
-  );
+  final command = custom != null
+      ? ReviewCommand.custom([
+          executable,
+          ...custom.command.skip(1),
+        ], promptPath)
+      : buildReviewCommand(
+          route: route,
+          executable: executable,
+          config: routeConfig!,
+          kind: kind,
+          workDir: workDir,
+          promptPath: promptPath,
+          model: model,
+          thinking: thinking,
+          schemaPath: schemaPath,
+          windowsSandbox: windowsSandbox,
+          codexProviderArgs: codex?.providerArgs ?? const [],
+          allowedDirs: allowedDirs,
+        );
   var sessionDir = command.sessionDir;
   final scanner = route == 'codex' || route == 'omp'
       ? _EventScanner(route)
@@ -1717,12 +1821,25 @@ Future<Map<String, Object?>> runReviewer({
   try {
     run = await _runNative(
       command.argv,
-      cwd: cwd,
+      cwd: custom == null ? cwd : workDir.path,
+      childEnvironment: custom == null
+          ? null
+          : {
+              for (final entry in _environment.entries)
+                if (entry.key.toUpperCase() != 'SPECWRIGHT_REVIEW_STORE')
+                  entry.key: entry.value,
+              'SPECWRIGHT_REVIEW_KIND': kind,
+              'SPECWRIGHT_REVIEW_CODE': cwd,
+              if (allowedDirs.isNotEmpty)
+                'SPECWRIGHT_REVIEW_STORE': allowedDirs.single,
+            },
       input: input,
       limits: RunLimits(
         deadline: timeout,
         maxBytes: _maxStderr,
-        stdoutCap: route == 'claude' ? _maxAnswer : _maxStdout,
+        stdoutCap: route == 'claude' || custom != null
+            ? _maxAnswer
+            : _maxStdout,
       ),
       stdoutSink: scanner != null
           ? (bytes) async => scanner.add(bytes)
@@ -1787,6 +1904,8 @@ Future<Map<String, Object?>> runReviewer({
     policyId: command.policyId,
     policySha256: command.policySha256,
     deniedAttempts: route == 'agy' ? agyScanner!.deniedAttempts : null,
+    customOutput: custom?.output,
+    codexUserConfig: codex != null,
   );
   Never fail(
     String status,
@@ -1841,7 +1960,40 @@ Future<Map<String, Object?>> runReviewer({
 
     String? text;
     Object? parsed;
-    if (route == 'codex') {
+    if (custom != null) {
+      final String answer;
+      try {
+        answer = utf8.decode(run.stdout);
+      } on FormatException {
+        fail('invalid', 'invalid_output', '$route did not print UTF-8');
+      }
+      Object? result = answer;
+      if (custom.output == 'json' || kind == 'preship') {
+        try {
+          result = jsonDecode(answer);
+        } on FormatException {
+          fail(
+            'invalid',
+            'invalid_output',
+            '$route did not print a JSON result',
+          );
+        }
+        if (custom.output == 'json') {
+          result = result is Map ? result['result'] : null;
+        }
+      }
+      if (kind == 'design' && result is String) {
+        text = result;
+      } else if (kind == 'preship' && result is Map) {
+        parsed = result;
+      } else {
+        fail(
+          'invalid',
+          'invalid_output',
+          '$route returned the wrong result type',
+        );
+      }
+    } else if (route == 'codex') {
       if (scanner!.tooLarge) {
         fail('invalid', 'invalid_output', 'output too large');
       }
@@ -2106,6 +2258,8 @@ Map<String, Object?> _makeReceipt({
   String? policyId,
   String? policySha256,
   int? deniedAttempts,
+  String? customOutput,
+  bool codexUserConfig = false,
 }) {
   final effectiveTools = switch (route) {
     'codex' => null,
@@ -2140,6 +2294,8 @@ Map<String, Object?> _makeReceipt({
     'policy_id': ?policyId,
     'policy_sha256': ?policySha256,
     'denied_attempts': ?deniedAttempts,
+    'custom_output': ?customOutput,
+    if (codexUserConfig) 'codex_user_config': true,
   };
 }
 
@@ -2174,8 +2330,9 @@ Future<_NativeRun> _runNative(
   List<int>? input,
   required RunLimits limits,
   Future<void> Function(List<int>)? stdoutSink,
+  Map<String, String>? childEnvironment,
 }) async {
-  final environment = _environment;
+  final environment = childEnvironment ?? _environment;
   final name = command.first;
   checkLaunchInput(command, cwd: cwd, environment: environment);
   final path = _resolve(name, environment, workingDirectory: cwd);
@@ -2207,6 +2364,7 @@ Future<_NativeRun> _runNative(
     stdinBytes: stdinBytes,
     limits: limits,
     treeFor: () => platformTree(environment),
+    environment: childEnvironment,
     workingDirectory: cwd,
     stdoutSink: stdoutSink,
     note: (line) {
