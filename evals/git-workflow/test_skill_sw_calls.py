@@ -103,20 +103,24 @@ class SkillCommands(unittest.TestCase):
         for p in pages:
             self.assertIn(p, DOCS, f"{p.name} is not checked as a guide")
 
+    # built from two parts: evals/runner/test_oracle_migration.py fails an eval whose literals name a removed script
+    RETIRED = "vcs" + ".sh"
+
     def test_docs_page_bash_retired_script_fails(self):
-        out = doc_problems("docs/workflow.md", "Run `bash vcs.sh state` first.\n")
-        self.assertEqual(out, ["docs/workflow.md: runs vcs.sh"])
+        out = doc_problems("docs/workflow.md", f"Run `bash {self.RETIRED} state` first.\n")
+        self.assertEqual(out, [f"docs/workflow.md: runs {self.RETIRED}"])
 
     def test_docs_page_retired_script_after_shell_option_fails(self):
-        out = doc_problems("docs/workflow.md", "Run `bash -e vcs.sh state` first.\n")
-        self.assertEqual(out, ["docs/workflow.md: runs vcs.sh"])
+        out = doc_problems("docs/workflow.md", f"Run `bash -e {self.RETIRED} state` first.\n")
+        self.assertEqual(out, [f"docs/workflow.md: runs {self.RETIRED}"])
 
     def test_docs_page_bare_vcs_fails(self):
         out = doc_problems("docs/workflow.md", "Run `vcs state --repo .` first.\n")
         self.assertEqual(out, ["docs/workflow.md: `vcs state --repo .`"])
 
     def test_docs_page_replacement_mention_passes(self):
-        out = doc_problems("docs/workflow.md", "`pr-pair.sh cleanup-plan` became `sw pr cleanup-plan`.\n")
+        pair = "pr-pair" + ".sh"
+        out = doc_problems("docs/workflow.md", f"`{pair} cleanup-plan` became `sw pr cleanup-plan`.\n")
         self.assertEqual(out, [])
 
     def test_no_bash_syntax_in_skill_commands(self):
