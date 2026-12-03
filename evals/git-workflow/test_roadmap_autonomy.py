@@ -152,7 +152,7 @@ class AllMode(unittest.TestCase):
 
 def init_step(n):
     s = section(read(SKILL), "init")
-    m = re.search(r"^" + str(n) + r"\. .*$", s, re.M)
+    m = re.search(rf"^{n}\. .*?(?=^\d+\. |\Z)", s, re.M | re.S)
     assert m, f"init has no step {n}"
     return m.group(0)
 
@@ -300,9 +300,9 @@ class Escalation(unittest.TestCase):
 
     def test_autonomous_escalation_stops(self):
         s5 = init_step(5)
-        self.assertRegex(s5, r"(?is)`autonomous`.{0,400}(2|two) consecutive.{0,40}REVISE.{0,200}stop without asking")
+        self.assertRegex(s5, r"(?is)`autonomous`.{0,400}at the cap.{0,120}stop without asking")
         self.assertRegex(s5, r"(?is)stop without asking.{0,400}no roadmap.{0,200}`Status: proposed`.{0,200}no `VERDICT: USER_OVERRIDE`")
-        self.assertRegex(s5, r"(?is)`pending` escalation row.{0,200}round 1.{0,120}severity.{0,80}one line")
+        self.assertRegex(s5, r"(?is)`pending` escalation row.{0,200}findings.{0,120}severity.{0,80}one line")
         self.assertRegex(s5, r"(?is)autonomous run never writes.{0,80}architecture-review\.md")
         self.assertRegex(s5, r"(?i)stop and ask the user", "the non-autonomous path must still stop and ask")
 

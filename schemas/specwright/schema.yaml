@@ -460,6 +460,7 @@ artifacts:
       proposal, specs or design. Choose the reviewer with the
       `specwright-review` skill's routes (its Routes and Design reviews
       sections): `<sw> review select --runtime <the harness you run in>`,
+      adding `--store <store toplevel>` for store-backed changes,
       its output saved to a file (the select output below), walks
       `review.order` in openspec/specwright.yaml (default codex,
       claude, omp), skips your own harness and takes the first reviewer CLI

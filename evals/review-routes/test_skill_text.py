@@ -245,13 +245,14 @@ class ReviewSkill(unittest.TestCase):
                           self.text[fix:])
         self.assertTrue(rerun, "a fix round is not followed by a new pre-ship review")
 
-    def test_escalate_after_round_2(self):
-        r = positions(sub("rounds"), self.text)
-        self.assertTrue(r, "the skill never runs `<sw> review rounds`")
-        fix = self.text.find("address pre-ship review")
-        self.assertLess(r[0], fix, "rounds is read after the fix commit, not before it")
-        self.assertRegex(self.text, r"(?is)rounds.{0,400}\b2\b.{0,300}(ask|stop)",
-                         "escalation after round 2 is not stated")
+    def test_escalate_at_configured_cap(self):
+        step = self.section("pre-ship review")
+        for command in ("limits", "rounds"):
+            calls = positions(sub(command), step)
+            self.assertTrue(calls, f"pre-ship does not read {command}")
+            self.assertLess(calls[0], step.index("address pre-ship review"))
+        self.assertRegex(step, r"(?is)`max_preship_rounds`.{0,400}at or above.{0,120}ask the user")
+        self.assertRegex(step, r"(?is)below the cap.{0,160}without asking.{0,80}fix or waive")
 
     def test_clarification_amend_commit_and_rereview(self):
         self.assertRegex(self.text, r"(?i)clarification")
@@ -268,6 +269,8 @@ class ReviewSkill(unittest.TestCase):
         self.assertTrue(m)
         self.assertRegex(self.text, r"(?is)behaviour[ _-]change.{0,500}(ask|approv)",
                          "a behaviour change does not need the user's approval")
+        self.assertRegex(self.text, r"(?is)behaviour[ _-]change.{0,500}before any fix or amendment commit",
+                         "the behaviour decision must precede all round commits")
         self.assertRegex(self.text, r"(?i)(never|do not|don't) (edit|amend|change) the spec",
                          "the skill does not forbid editing the spec for a behaviour change before approval")
         self.assertRegex(self.text, r"(?i)never the other way",

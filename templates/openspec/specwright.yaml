@@ -43,12 +43,19 @@ review:
   # Reviewer CLIs tried in order; the current harness is skipped, and the
   # first one installed (OMP/agy: whose probe passes) runs the review.
   # Antigravity (agy) is an accepted opt-in route; add it to order to use it.
+  # For a custom reviewer, register its command in operator YAML selected by
+  # SPECWRIGHT_REVIEW_CONFIG, then add its name to order here. Use that operator
+  # file for codex.user_config and profile, not this project file.
   order: [codex, claude, omp]
   # Optional criteria for FULL designs only. Create and commit your own UTF-8
   # rules file, then list its path relative to the code repository root.
   # standing_rules: [rules/review-criteria.md]
   # Positive round count before the design owner checkpoint. Not a pass or PR limit.
   # design_max_rounds: 3
+  # Positive fix-round count before pre-ship asks whether to continue.
+  max_preship_rounds: 2
+  # Positive consecutive REVISE limit for roadmap baseline reviews.
+  max_revise_rounds: 2
   # Model per route. Omit = the CLI's default; OMP takes a role (@slow) or a
   # provider/id, and defaults to @default.
   # models:

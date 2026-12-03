@@ -40,25 +40,25 @@
 | Limits command | Round limits customized | settings | `test_round_limits_default_and_custom` | green |
 | Limits command | Round limit has the wrong type or value | settings | `test_round_limits_refuse_invalid_values` | green |
 | Pass per head | Clean review | run | Existing pre-ship record and gate cases | green |
-| Pass per head | Blocking finding | skill | `test_escalate_at_configured_cap` | red |
+| Pass per head | Blocking finding | skill | `test_escalate_at_configured_cap` | green |
 | Pass per head | Fix after a blocking finding | skill | `test_fix_subject_and_preship_round_trailer` | green |
 | Pass per head | Pre-ship fixes do not use up PR fix rounds | `evals/pr-pair/test_pr_pair.py` | Existing feedback-round tests | green |
-| Pre-ship cap | Blocked after the second round | settings, skill | `test_round_limits_default_and_custom`, `test_escalate_at_configured_cap` | red |
+| Pre-ship cap | Blocked after the second round | settings, skill | `test_round_limits_default_and_custom`, `test_escalate_at_configured_cap` | green |
 | Pre-ship cap | New session after two rounds | run | `test_rounds_without_records_from_git` | green |
-| Pre-ship cap | New session after reaching the configured cap | settings, skill | `test_round_limits_default_and_custom`, `test_escalate_at_configured_cap` | red |
-| Pre-ship cap | Spec-only fix round | run, skill | `test_rounds_groups_spec_and_code_commits`, `test_clarification_amend_commit_and_rereview` | red |
+| Pre-ship cap | New session after reaching the configured cap | settings, skill | `test_round_limits_default_and_custom`, `test_escalate_at_configured_cap` | green |
+| Pre-ship cap | Spec-only fix round | run, skill | `test_rounds_groups_spec_and_code_commits`, `test_clarification_amend_commit_and_rereview` | green |
 | Pre-ship cap | Code and spec commits in the same round | run | `test_rounds_groups_spec_and_code_commits` | green |
 | Pre-ship cap | Bad cap configuration | settings | `test_round_limits_refuse_invalid_values` | green |
 | Spec clarifications | Contradictory wording | skill | `test_clarification_amend_commit_and_rereview` | green |
-| Spec clarifications | Edit would change behaviour | skill | `test_behaviour_change_asks_user` | red |
+| Spec clarifications | Edit would change behaviour | skill | `test_behaviour_change_asks_user` | green |
 | Spec clarifications | Approved behaviour change | skill | `test_behaviour_change_follows_drift_rule` | green |
-| Baseline cap | Two consecutive revise verdicts | settings, roadmap | `test_round_limits_default_and_custom`, `test_roadmap_review_escalates_at_configured_cap` | red |
-| Baseline cap | Configured consecutive revise cap | settings, roadmap | `test_round_limits_default_and_custom`, `test_roadmap_review_escalates_at_configured_cap` | red |
+| Baseline cap | Two consecutive revise verdicts | settings, roadmap | `test_round_limits_default_and_custom`, `test_roadmap_review_escalates_at_configured_cap` | green |
+| Baseline cap | Configured consecutive revise cap | settings, roadmap | `test_round_limits_default_and_custom`, `test_roadmap_review_escalates_at_configured_cap` | green |
 | Baseline cap | Bad baseline cap configuration | settings | `test_round_limits_refuse_invalid_values` | green |
 | Baseline cap | Edit after a passing verdict | roadmap | `test_baseline_edit_after_pass_reruns_review` | green |
 | Autonomous baseline | Round 1 findings kept when round 2 replaces the file | autonomy | `test_findings_copied_before_next_round` | green |
-| Autonomous baseline | Two consecutive revise verdicts in autonomous mode | autonomy | Existing cap assertion updated to use the setting | red |
-| Autonomous baseline | Configured cap reached in autonomous mode | settings, autonomy | `test_round_limits_default_and_custom` and updated cap assertion | red |
+| Autonomous baseline | Two consecutive revise verdicts in autonomous mode | autonomy | `test_autonomous_escalation_stops` | green |
+| Autonomous baseline | Configured cap reached in autonomous mode | settings, autonomy | `test_round_limits_default_and_custom`, `test_autonomous_escalation_stops` | green |
 
 ## 1. Native review settings and routes
 
@@ -68,6 +68,6 @@
 
 ## 2. Review workflows and documentation
 
-- [ ] 2.1 Update the pre-ship and baseline workflow evals and observe the failure before changing the instructions.
-- [ ] 2.2 Apply the configurable caps and decision order in the skills and schema. Verify the capability deltas, the matching evals, and the schema.
-- [ ] 2.3 Record ADR 0049 and update the architecture, README and settings template. Check the suite map and release notes; leave version and release automation unchanged.
+- [x] 2.1 Update the pre-ship and baseline workflow evals and observe the failure before changing the instructions.
+- [x] 2.2 Apply the configurable caps and decision order in the skills and schema. Verify the capability deltas, the matching evals, and the schema.
+- [x] 2.3 Record ADR 0049 and update the architecture, README and settings template. Check the suite map and release notes; leave version and release automation unchanged.
