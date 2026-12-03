@@ -41,8 +41,8 @@
 
 ## 1. Confirm native APIs and record the boundary
 
-- [ ] 1.1 Verify A1: check Codex's official agent and config guides and the local version's spawn, wait, close or interrupt and status source; check the OMP agent discovery guide and model-role source. Record what each supports before writing the ADR.
-- [ ] 1.2 Write ADR 0051 (C1) and index it in `openspec/architecture.md`. Verify that the ADR preserves the separate CLI review route and that its index link resolves.
+- [x] 1.1 Verify A1: check Codex's official agent and config guides and the local version's spawn, wait, close or interrupt and status source; check the OMP agent discovery guide and model-role source. Record what each supports before writing the ADR.
+- [x] 1.2 Write ADR 0051 (C1) and index it in `openspec/architecture.md`. Verify that the ADR preserves the separate CLI review route and that its index link resolves.
 
 ## 2. Define and use native implementers
 
