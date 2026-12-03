@@ -33,6 +33,9 @@ part 'design_progress.dart';
 
 const List<String> _defaultOrder = ['codex', 'claude', 'omp'];
 const List<String> _acceptedRoutes = ['codex', 'claude', 'omp', 'agy'];
+const _agyNeedsApproval = 'set $agyExecutableKey in $operatorConfigKey';
+const _agyNotInstalled =
+    '$agyExecutableKey does not name an installed executable';
 
 /// Host names supplied by the caller. Selecting from Antigravity skips `agy`
 /// with reason `current runtime` when `agy` appears in `review.order`.
@@ -352,7 +355,20 @@ class _ReviewOperations {
         break;
       }
       if (route == 'codex') codex = _codexConfig(route, local, paths);
-      final probe = await _probe(route, selection: true);
+      if (route == 'agy' && !local.agyApproved) {
+        skipped.add({'route': route, 'reason': _agyNeedsApproval});
+        continue;
+      }
+      final command = route == 'agy' ? local.agyExecutable : route;
+      final exe = command == null ? null : _resolve(command, _environment);
+      if (exe == null) {
+        skipped.add({
+          'route': route,
+          'reason': route == 'agy' ? _agyNotInstalled : 'not installed',
+        });
+        continue;
+      }
+      final probe = await _probe(exe, selection: true);
       var reason = probe.reason;
       if (reason == null && route == 'omp') {
         reason = _ompFloorReason(probe.version);
@@ -579,9 +595,18 @@ class _ReviewOperations {
         ? await _standingRequirements(settings, args.values)
         : null;
 
-    final exe = _resolve(custom?.command.first ?? route, _environment);
+    if (route == 'agy' && !local.agyApproved) {
+      throw ReviewStop('agy_executable_required', _agyNeedsApproval);
+    }
+    final command = route == 'agy'
+        ? local.agyExecutable
+        : custom?.command.first ?? route;
+    final exe = command == null ? null : _resolve(command, _environment);
     if (exe == null) {
-      throw ReviewStop('not_installed', '$route is not installed');
+      throw ReviewStop(
+        'not_installed',
+        route == 'agy' ? _agyNotInstalled : '$route is not installed',
+      );
     }
 
     final temp = Directory.systemTemp;
@@ -658,9 +683,7 @@ class _ReviewOperations {
         );
       }
       final codex = _codexConfig(route, local, trustedPaths);
-      final probe = custom == null
-          ? await _probe(route, executable: exe)
-          : null;
+      final probe = custom == null ? await _probe(exe) : null;
       if (route == 'omp') {
         final belowFloor = _ompFloorReason(probe!.version);
         if (belowFloor != null) throw ReviewStop('omp_too_old', belowFloor);
@@ -2459,13 +2482,7 @@ class _Probe {
   final bool lengthRefused;
 }
 
-Future<_Probe> _probe(
-  String route, {
-  String? executable,
-  bool selection = false,
-}) async {
-  final exe = executable ?? _resolve(route, _environment);
-  if (exe == null) return const _Probe(null, null, 'not installed');
+Future<_Probe> _probe(String exe, {bool selection = false}) async {
   final _NativeRun run;
   try {
     run = await _runNative(
