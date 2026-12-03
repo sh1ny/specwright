@@ -18,6 +18,7 @@ import '../process/platform_tree.dart';
 import '../process/resolve.dart';
 import '../settings/reviewer_config.dart' show reviewerHome;
 import '../settings/rules.dart' show SettingsStop;
+import '../vcs/workflow_trailers.dart';
 import 'codex_config.dart';
 import 'operator_config.dart';
 import 'records.dart';
@@ -1666,11 +1667,27 @@ class _ReviewOperations {
     if (parents.length != 2) {
       return (false, 'the commit is a merge or a root commit');
     }
-    final subject = await _gitOut(dir, ['log', '-1', '--format=%s', sha]);
+    final metadata = await _gitOut(dir, [
+      'log',
+      '-1',
+      '--format=%s%x00${workflowTrailer(archiveTrailer)}%x00${workflowTrailer(changeTrailer)}',
+      sha,
+    ]);
+    final message = metadata.split('\x00');
+    final subject = message.first;
+    if (message.length != 3) {
+      return (false, 'invalid archive commit metadata');
+    }
     final subjectPattern = RegExp(
       '^[A-Za-z][\\w-]*!?\\(${RegExp.escape(change)}\\): archive change\$',
     );
-    if (!subjectPattern.hasMatch(subject)) {
+    if (message[1].isNotEmpty || message[2].isNotEmpty) {
+      if (singleWorkflowTrailer(message[1]) != change ||
+          (message[2].isNotEmpty &&
+              singleWorkflowTrailer(message[2]) != change)) {
+        return (false, 'commit does not record $archiveTrailer: $change');
+      }
+    } else if (!subjectPattern.hasMatch(subject)) {
       return (
         false,
         'subject ${_pyRepr(subject)} is not \'<type>($change): archive change\'',

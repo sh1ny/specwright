@@ -3,7 +3,11 @@ import 'dart:convert';
 import 'package:path/path.dart' as p;
 
 import '../pr/identity.dart' show matchesPull;
+import '../settings/branch_conventions.dart';
 import '../vcs/document.dart' show decodeJson;
+import '../vcs/small_blobs.dart';
+import '../vcs/stop.dart' show VcsStop;
+import '../vcs/workflow_trailers.dart';
 import 'batch_notes.dart' show gitOid;
 import 'git.dart';
 import 'history.dart';
@@ -17,7 +21,7 @@ import 'versions.dart' show catBlobs;
 typedef ArchiveRow = ({String dir, int? pr});
 
 /// One first-parent commit of a release range.
-typedef RangeCommit = ({String sha, String subject});
+typedef RangeCommit = ({String sha, String subject, String? localMerge});
 
 /// The changes of a release range and where their proposals are read.
 class ChangeSet {
@@ -51,7 +55,8 @@ Future<List<RangeCommit>> rangeCommits(
     'log',
     '--first-parent',
     '--reverse',
-    '--format=%H%x02%s',
+    '-z',
+    '--format=%H%x00%s%x00%P%x00${workflowTrailer(mergeTrailer)}%x00${workflowTrailer(changeTrailer)}',
     spec,
   ]);
   if (r.exitCode != 0) {
@@ -61,14 +66,38 @@ Future<List<RangeCommit>> rangeCommits(
       code: 3,
     );
   }
+  final fields = lossy(r.stdout).split('\x00');
+  if (fields.last.isNotEmpty || (fields.length - 1) % 5 != 0) {
+    throw ReleaseStop(
+      'git_failed',
+      'invalid release history from git log',
+      code: 3,
+    );
+  }
   return [
-    for (final line in lossy(r.stdout).split('\n'))
-      if (line.contains('\x02'))
-        (
-          sha: line.substring(0, line.indexOf('\x02')),
-          subject: line.substring(line.indexOf('\x02') + 1),
+    for (var i = 0; i + 4 < fields.length; i += 5)
+      (
+        sha: fields[i],
+        subject: fields[i + 1],
+        localMerge: _mergeName(
+          fields[i + 1],
+          fields[i + 2],
+          fields[i + 3],
+          fields[i + 4],
         ),
+      ),
   ];
+}
+
+final _legacyMerge = RegExp(r'^merge: (\S+)$');
+
+String? _mergeName(String subject, String parents, String merge, String scope) {
+  if (merge.isEmpty && scope.isEmpty) {
+    return _legacyMerge.firstMatch(subject.trim())?.group(1);
+  }
+  if (!parents.contains(' ')) return null;
+  final name = singleWorkflowTrailer(merge);
+  return scope.isEmpty || singleWorkflowTrailer(scope) == name ? name : null;
 }
 
 /// Intersect the verified code range with the reported PR merge commits,
@@ -164,7 +193,7 @@ Future<Set<String>> archiveDirs(
 
 /// The first first-parent commit in (prev, rel] that adds a file under each
 /// archive directory.
-Future<Map<String, RangeCommit>> archiveAdders(
+Future<Map<String, String>> archiveAdders(
   ReleaseGit git,
   String? prev,
   String rel,
@@ -183,7 +212,7 @@ Future<Map<String, RangeCommit>> archiveAdders(
     '--diff-filter=A',
     '--reverse',
     '-z',
-    '--format=%x00%H%x00%s',
+    '--format=%x00%H',
     spec,
     '--',
     ':(literal)$prefix/changes/archive',
@@ -197,24 +226,23 @@ Future<Map<String, RangeCommit>> archiveAdders(
       code: 3,
     );
   }
-  final out = <String, RangeCommit>{};
+  final out = <String, String>{};
   final base = '$prefix/changes/archive/';
   final fields = lossy(r.stdout).split('\x00');
-  RangeCommit? commit;
+  String? commit;
   var firstPath = false;
   for (var i = 0; i < fields.length - 1; i++) {
     final field = fields[i];
     // Empty field marks a header. Git inserts a newline before its first path.
     if (field.isEmpty) {
-      if (i + 2 >= fields.length || !gitOid.hasMatch(fields[i + 1])) {
+      if (i + 1 >= fields.length || !gitOid.hasMatch(fields[i + 1])) {
         throw ReleaseStop(
           'git_failed',
           'invalid archive history from git log',
           code: 3,
         );
       }
-      final sha = fields[++i];
-      commit = (sha: sha, subject: fields[++i]);
+      commit = fields[++i];
       firstPath = true;
       continue;
     }
@@ -249,9 +277,9 @@ Future<ChangeSet> localChanges(
   final rows = [
     for (final d in fresh)
       (
-        position[adders[d]?.sha ?? rel] ?? position.length,
+        position[adders[d] ?? rel] ?? position.length,
         d,
-        subjectPr(subjects[adders[d]?.sha ?? rel] ?? ''),
+        subjectPr(subjects[adders[d] ?? rel] ?? ''),
       ),
   ]..sort((a, b) => a.$1 != b.$1 ? a.$1.compareTo(b.$1) : a.$2.compareTo(b.$2));
   return ChangeSet(
@@ -260,23 +288,6 @@ Future<ChangeSet> localChanges(
     prefix,
     git,
   );
-}
-
-/// The change branch's prefix from the name's first token, as
-/// specwright-branch derives it (anything else: `feat`).
-String branchPrefix(String change) {
-  const prefixes = {
-    'feat': ['add', 'feat', 'feature', 'implement', 'introduce'],
-    'bugfix': ['fix', 'bugfix', 'hotfix', 'patch', 'resolve'],
-    'refactor': ['refactor', 'restructure', 'cleanup'],
-    'docs': ['docs', 'doc', 'document'],
-    'chore': ['chore', 'bump', 'deps', 'ci', 'build'],
-  };
-  final first = change.split('-').first.toLowerCase();
-  for (final e in prefixes.entries) {
-    if (e.value.contains(first)) return e.key;
-  }
-  return 'feat';
 }
 
 /// The closed pull requests into the code main: one `gh api --paginate
@@ -342,12 +353,9 @@ final RegExp _planningOnly = RegExp(
 Map<String, Object?> _map(Object? value) =>
     value is Map ? value.cast<String, Object?>() : const {};
 
-/// The store's archive directories (on its main, not planning-only) whose
-/// code-merge proof lies in the code range (prev, rel]: a `merge: <name>`
-/// subject (finish: local), or a merged pull request from the code
-/// repository's own `<prefix>/<name>` branch (finish: pr, one `gh api
-/// --paginate --slurp` call). The proof is the pull request's merge commit
-/// being in [rel] and not in [prev].
+/// Store archives with code-merge proof in (prev, rel]: a local merge,
+/// or a merged PR from the code repository's own recorded branch (legacy
+/// branch when unrecorded) with a merge commit in the release range.
 Future<ChangeSet> storeChanges(
   ReleaseGit git,
   ReleaseSettings settings, {
@@ -448,12 +456,39 @@ Future<ChangeSet> storeChanges(
   final found = <(int, String, int?)>[];
   if (mode == 'local') {
     for (var i = 0; i < range.length; i++) {
-      final m = RegExp(r'^merge: (\S+)$').firstMatch(range[i].subject.trim());
-      if (m != null && candidates.containsKey(m[1])) {
-        found.add((i, candidates[m[1]]!, null));
-      }
+      final dir = candidates[range[i].localMerge];
+      if (dir != null) found.add((i, dir, null));
     }
   } else if (candidates.isNotEmpty) {
+    String record(String dir) =>
+        '$commit:$prefix/changes/archive/$dir/$branchRecordFile';
+    final Map<String, String?> records;
+    try {
+      records = await smallGitTexts(
+        [for (final dir in candidates.values) record(dir)],
+        maxBranchRecordBytes,
+        (args, input) async {
+          final r = await sg.run(args, input: input);
+          return (
+            ok: r.exitCode == 0 && r.streamError == null,
+            stdout: r.stdout,
+          );
+        },
+      );
+    } on VcsStop catch (e) {
+      throw ReleaseStop(e.error, e.message, code: e.code);
+    }
+    final byBranch = <String, String>{};
+    for (final MapEntry(key: name, value: dir) in candidates.entries) {
+      final key = record(dir);
+      final text = records[key];
+      final branch = text != null
+          ? parseBranchRecord(text, name)
+          : records.containsKey(key)
+          ? null
+          : legacyChangeBranch(name);
+      if (branch != null) byBranch[branch] = dir;
+    }
     final selected = main ?? '';
     final tracking = '${git.remote}/';
     final fullTracking = 'refs/remotes/$tracking';
@@ -492,9 +527,8 @@ Future<ChangeSet> storeChanges(
           !headRef.contains('/')) {
         continue;
       }
-      final name = headRef.substring(headRef.lastIndexOf('/') + 1);
-      final dir = candidates[name];
-      if (dir != null && headRef == '${branchPrefix(name)}/$name') {
+      final dir = byBranch[headRef];
+      if (dir != null) {
         eligible.add((sha, dir, pull['number'] as int?));
       }
     }

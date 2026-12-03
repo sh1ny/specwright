@@ -53,7 +53,7 @@ Future<Map<String, Object?>> changeBranchDocument(VcsSession session) async {
     final listed = await launch([
       'git',
       'for-each-ref',
-      '--format=%(refname:short)',
+      '--format=%(refname)',
       'refs/heads',
     ], cwd: session.repo);
     if (listed.exitCode != 0) {
@@ -65,7 +65,8 @@ Future<Map<String, Object?>> changeBranchDocument(VcsSession session) async {
     }
     final candidates = <String>[];
     for (final line in utf8.decode(listed.stdout).split('\n')) {
-      final branch = line.trimRight();
+      if (!line.startsWith('refs/heads/')) continue;
+      final branch = line.substring('refs/heads/'.length).trimRight();
       if (branch == selected.branch) {
         existing.add(branch);
       } else if (branch.endsWith('/$name')) {

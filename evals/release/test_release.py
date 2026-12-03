@@ -1376,6 +1376,21 @@ class TestStoreNotes(GhFlow):
         doc = self.store_status(store, "0.4.2")
         self.assertEqual([(c["name"], c["pr"]) for c in doc["changes"]], [("fix-y", 91)])
 
+    def test_recorded_branch_counts_after_prefix_changes(self):
+        self.code()
+        store = fx.make_store(self.tmp, [("add-x", "X reason.", False), ("add-y", "Y reason.", False)])
+        archives = {p.name[-5:]: p for p in (store / "openspec/changes/archive").iterdir()}
+        fx.write(store, str((archives["add-x"] / "specwright-branch.txt").relative_to(store)), "delivery/team/add-x\n")
+        fx.write(store, str((archives["add-y"] / "specwright-branch.txt").relative_to(store)), "../bad\n")
+        fx.git(store, "add", "-A")
+        fx.git(store, "commit", "-qm", "record archived branches")
+        sha = fx.squash_merge(self.work, "add-x", "0.4.2", 90)
+        self.pull(90, "add-x", sha, prefix="delivery/team")
+        self.pull(91, "add-x", sha)
+        self.pull(92, "add-y", sha)
+        doc = self.store_status(store, "0.4.2")
+        self.assertEqual([(c["name"], c["pr"]) for c in doc["changes"]], [("add-x", 90)])
+
     def test_merged_pr_in_range(self):
         self.code()
         store = fx.make_store(self.tmp, [("add-x", "Store reason for x. Extra.", False), ("add-p", "Planning only.", True),
@@ -1449,6 +1464,15 @@ class TestStoreNotes(GhFlow):
         doc = self.store_status(store, "0.4.1")
         self.assertEqual(doc["changes"], [{"name": "add-w", "why": "W reason.", "pr": None}])
         self.assertFalse([c for c in self.gh_calls() if c["argv"][0] == "api"])  # no PR discovery in local mode
+
+    def test_local_merge_marker_outlives_subject_setting(self):
+        self.code(finish="local", version="0.4.0")
+        store = fx.make_store(self.tmp, [("add-w", "W reason.", False), ("add-v", "V reason.", False)])
+        fx.git(self.work, "commit", "--allow-empty", "-qm", "not a merge\n\nSpecwright-Merge: add-v")
+        fx.local_merge(self.work, "add-w", "0.4.1")
+        fx.git(self.work, "commit", "--amend", "-qm", "APP-42 Integrate change\n\nSpecwright-Merge: add-w")
+        doc = self.store_status(store, "0.4.1")
+        self.assertEqual(doc["changes"], [{"name": "add-w", "why": "W reason.", "pr": None}])
 
 
 

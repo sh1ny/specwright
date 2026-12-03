@@ -1765,6 +1765,27 @@ class RecordGateTests(Base):
         self.assertEqual(out["reviewed_heads"], {"code": reviewed})
         self.assertEqual(out["heads"], {"code": self.head(self.code)})
 
+    def test_gate_accepts_archive_trailer(self):
+        reviewed = self.head(self.code)
+        self.record({"summary": "ok", "findings": []})
+        self.archive(self.code, subject=f"APP-42 Close change\n\nSpecwright-Archive: {CHANGE}")
+        out = self.gate()
+        self.assertEqual(out["status"], "pass")
+        self.assertEqual(out["reviewed_heads"], {"code": reviewed})
+
+    def test_archive_trailer_does_not_bypass_path_checks(self):
+        base = self.head(self.code)
+        self.archive(self.code, subject=f"APP-42 Close change\n\nSpecwright-Archive: {CHANGE}",
+                     extra={"src.py": "x = 1\n"})
+        out = self.archive_only(base, self.head(self.code))
+        self.assertFalse(out["archive_only"])
+        self.assertIn("src.py", out["reason"])
+
+    def test_wrong_archive_trailer_overrides_legacy_subject(self):
+        base = self.head(self.code)
+        self.archive(self.code, subject=ARCHIVE_SUBJECT + "\n\nSpecwright-Archive: other-change")
+        self.assertFalse(self.archive_only(base, self.head(self.code))["archive_only"])
+
     def test_gate_archive_commit_still_blocked_when_record_blocked(self):
         self.record()
         self.archive(self.code)
