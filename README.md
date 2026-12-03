@@ -471,7 +471,7 @@ Step 6 - Settings (openspec/specwright.yaml in the code checkout)
     removed.
   - Every key under `packs.` and every entry under `release.version_files.`
     or `branch.prefixes.` is user data: never compared, added or listed as
-    removed. Keep existing mappings and their order. The template holds only
+    removed. Keep existing mappings in order. The template holds only
     commented examples for `packs` and `branch.prefixes`.
   - `release.version_files` itself is compared like any key. When the user's
     file lacks it and the template sets it, offer the template's whole

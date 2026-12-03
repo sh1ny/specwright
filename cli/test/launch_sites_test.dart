@@ -1353,6 +1353,8 @@ const launchAllowlist = Allowlist(
   calls: {
     'cli.dart': {'runExecHelper': Call(1, _helper)},
     'commands/run.dart': {'BoundedRun': Call(1, _tool)},
+    // `git interpret-trailers --parse` checks the message on stdin.
+    'commit/fit_subject.dart': {'launch': Call(1, _tool)},
     'commit/task_cover.dart': {'runTool': Call(1, _tool)},
     'fence/as_command.dart': {
       'runTool': Call(1, _tool),
@@ -1460,6 +1462,8 @@ const launchAllowlist = Allowlist(
     },
     // `git status --porcelain -z`, drained to a no-op sink
     'vcs/git_backend.dart': {'launch': Call(1, _tool)},
+    // `git for-each-ref` and `git cat-file --batch-check` read branch trees.
+    'vcs/change_branch.dart': {'launch': Call(2, _tool)},
     // Actual fetch and every push destination are resolved before launching a Git write.
     'vcs/git_common.dart': {'runText': Call(4, _tool)},
     'vcs/gitbutler_backend.dart': {

@@ -180,10 +180,11 @@ class CommitSkillUserTasks(unittest.TestCase):
         block = section(read(COMMIT), r"Group mode")
         self.assertRegex(block, r"(?i)no agent work pending[^.]{0,120}`tasks\.md` alone|`tasks\.md` alone[^.]{0,120}no agent work pending",
                          "the skill does not commit `tasks.md` alone when no agent work is pending")
-        self.assertRegex(s, r"(?i)before (the user's )?`?Co-authored-by", "the trailer is not placed before Co-authored-by")
+        self.assertRegex(block, r"(?i)final block before the user's trailers",
+                         "the user-task trailer must precede any user trailers in the final block")
         # pre-ship F2: tasks.md is staged whole, so a long id list shortens the subject, never defers a trailer
         self.assertNotRegex(s, r"(?i)leave ids that do not fit", "the skill defers user ticks that do not fit the subject")
-        self.assertRegex(s, r"(?i)record user checks.{0,400}?`and more`[^.]{0,80}trailers? name every (user )?tick",
+        self.assertRegex(block, r"(?i)record user checks.{0,400}?`and more`.{0,100}trailers? name every (user )?tick",
                          "the record user checks commit does not keep a trailer for every tick")
 
     def test_reconcile_compares_agent_ticks_only(self):
