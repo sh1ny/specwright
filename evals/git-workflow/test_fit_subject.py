@@ -137,6 +137,17 @@ class FitSubject(unittest.TestCase):
         self.assertIn(b"15", r.stderr)
         self.assertEqual(msg.read_bytes(), seed)
 
+    def test_archive_and_merge_refuse_a_subject_that_cannot_fit(self):
+        self.settings("  subject_limit: 14\n")
+        for kind, seed in (("archive", b"fix(fix-export): archive change\n"),
+                           ("merge", b"merge: fix-export\n")):
+            with self.subTest(kind=kind):
+                msg = self.message(seed)
+                r = self.run_script(msg, "--kind", kind)
+                self.assertEqual(r.returncode, 1, (r.stdout, r.stderr))
+                self.assertIn(b"14 characters", r.stderr)
+                self.assertEqual(msg.read_bytes(), seed)
+
     def test_invalid_subject_conventions_do_not_edit(self):
         for key, value in (("subject_format", "'{unknown} {summary}'"),
                            ("subject_format", r'"extra\n{summary}"'),
