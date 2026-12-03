@@ -2,9 +2,9 @@
 
 ### Requirement: The project chooses change branch prefixes
 
-`branch.prefixes` maps literal prefixes to lists of change-name keywords. `branch.default_prefix` chooses the fallback. Each configured prefix SHALL use only ASCII letters and digits, `.`, `_`, `-` and `/`, and SHALL satisfy Git ref constraints. Specwright SHALL match the first token of the change name and create `<prefix>/<change-name>` in both repositories of a store-backed change. Without a prefix map it SHALL keep the existing map and default to `feat`.
+`branch.prefixes` maps prefixes to first-token keywords; `branch.default_prefix` sets the fallback. No map: use the built-ins and `feat`. Configured prefixes SHALL follow Git ref rules and use only ASCII letters, digits, `.`, `_`, `-`, `/`.
 
-The branch gate SHALL pass repository-derived values as individual, literal arguments when invoking commands. When Bash is the only command tool, it SHALL encode each dynamic argument as one Bash literal, never paste raw values into shell source. Before using a configured main, the gate SHALL require Git to accept its exact branch name. For a fetched archive lookup it SHALL use the full commit object ID, not the configured tracking ref. The configured-prefix character rule SHALL NOT invalidate an existing recorded Git branch name.
+The gate SHALL use `<prefix>/<change-name>` in both repos, pass values as literal arguments even in Bash, check the exact main with Git, and use the full fetched commit ID for archive lookup. Existing branch records SHALL remain readable.
 
 #### Scenario: Nested prefix
 - **WHEN** `branch.prefixes` maps `teams/core` to `[fix]` and the change is `fix-export`
