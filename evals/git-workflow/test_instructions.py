@@ -130,13 +130,10 @@ class AgentDelegation(unittest.TestCase):
         deleg = deleg[: deleg.find("\n\n")]
         for name, block in (("apply DELEGATION", deleg),
                             ("design review", schema_block("- id: review")),
-                            ("roadmap init step 5", (section(read(ROADMAP), "init") or ""))):
+                            ("roadmap init step 5", mode_step("init", 5))):
             self.assertRegex(block, r"(?is)\bskills?\b.{0,160}`SKILL\.md`.{0,120}\bpath|\bskills?\b.{0,120}\bpath.{0,80}`SKILL\.md`",
                              f"{name}: does not name skills with their installed SKILL.md path")
             self.assertRegex(block, r"(?is)\bskills?\b.{0,300}`none`", f"{name}: no `none` when no skill applies")
-        init5 = re.search(r"^5\. \*\*Review\*\*.*$", read(ROADMAP), re.M)
-        self.assertTrue(init5, "roadmap init has no step 5 Review")
-        self.assertRegex(init5.group(0), r"SKILL\.md", "roadmap init step 5's request does not name skills with paths")
 
     def test_design_reviews_use_review_routes(self):
         review = schema_block("- id: review")

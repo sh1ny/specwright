@@ -182,6 +182,10 @@ String _providerValue(String key, Object? value, String path) {
         'must be an HTTP(S) URL without userinfo, query or fragment',
       );
     }
+    if (uri.scheme == 'http' &&
+        !const {'127.0.0.1', '::1', 'localhost'}.contains(uri.host)) {
+      _bad('Codex $path', 'must use HTTPS outside loopback');
+    }
   }
   return jsonEncode(value);
 }

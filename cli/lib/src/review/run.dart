@@ -583,7 +583,16 @@ class _ReviewOperations {
       throw ReviewStop('not_installed', '$route is not installed');
     }
 
-    final work = Directory.systemTemp.createTempSync('specwright-review-');
+    final temp = Directory.systemTemp;
+    final tempRoot = custom == null
+        ? temp
+        : Directory(
+            paths!.check(
+              temp.absolute.path,
+              'review.routes.$route scratch directory',
+            ),
+          );
+    final work = tempRoot.createTempSync('specwright-review-');
     try {
       var promptPath = promptArg;
       var cwd = Directory.current.path;

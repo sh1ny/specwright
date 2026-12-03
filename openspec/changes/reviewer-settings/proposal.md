@@ -48,7 +48,7 @@ Choose a custom local reviewer, use a configured Codex provider for reviews, and
 ### Added
 
 - Register a custom reviewer command in an operator-owned settings file, then add its name to `review.order` (#169).
-- Opt Codex reviews into the provider and model settings from your user config without loading its automation settings (#169).
+- Opt Codex reviews into a provider and model from your user config without loading its automation settings. Remote provider endpoints require HTTPS (#169).
 - Set pre-ship fix rounds with `review.max_preship_rounds` and consecutive roadmap baseline revisions with `review.max_revise_rounds`. Both default to 2 (#172).
 
 ### Changed

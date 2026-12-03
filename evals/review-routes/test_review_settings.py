@@ -305,6 +305,17 @@ class OperatorSettingsTests(Base):
                 })
                 self.assertEqual(record["findings"], VALID)
 
+    def test_custom_scratch_cannot_be_inside_reviewed_workspace(self):
+        log = self.adapter()
+        for root, store in ((self.code, False), (self.store, True)):
+            with self.subTest(root=root):
+                self.extra_env.update({name: str(root) for name in ("TMPDIR", "TMP", "TEMP")})
+                got = self.design("internal", expect=1, store=store)
+                self.assertEqual(got["error"], "bad_settings")
+                self.assertIn("review.routes.internal scratch directory", got["message"])
+                self.assertFalse(log.exists())
+                self.assertEqual(list(root.glob("specwright-review-*")), [])
+
     def test_custom_route_unavailable_or_current(self):
         self.register([str(self.tmp / "not-installed.exe")])
         self.install("claude", "agy")
@@ -400,7 +411,7 @@ class OperatorSettingsTests(Base):
                     self.register(command)
                     self.refuses("review.routes.internal.command", route="internal", store=store)
 
-    @unittest.skipIf(os.name == "nt", "symlink creation requires Windows privileges")
+    @unittest.skipIf(os.name == "nt", "platform: symlink creation requires Windows privileges")
     def test_symlinked_script_in_workspace_refused(self):
         script = self.code / "adapter.py"
         script.write_text("raise SystemExit(99)\n", encoding="utf-8")
@@ -480,6 +491,7 @@ class OperatorSettingsTests(Base):
             ('model_provider = "x"\n[model_providers.x.auth]\ncommand = "SECRET_MARKER"\n', ".auth"),
             ('model_provider = "x"\n[model_providers.x.http_headers]\nAuthorization = "SECRET_MARKER"\n', ".http_headers"),
             ('model_provider = "x"\n[model_providers.x]\nbase_url = "https://example.invalid/?SECRET_MARKER"\n', ".base_url"),
+            ('model_provider = "x"\n[model_providers.x]\nbase_url = "http://example.invalid/v1"\nenv_key = "SECRET_MARKER"\n', ".base_url"),
         ):
             with self.subTest(key=key):
                 config.write_text(text, encoding="utf-8")
@@ -488,6 +500,28 @@ class OperatorSettingsTests(Base):
                 self.assertNotIn("SECRET_MARKER", json.dumps(stopped))
         self.opt_in_codex("../unsafe")
         self.refuses("review.routes.codex.profile")
+
+    def test_unusable_opt_in_stops_selection_even_without_codex(self):
+        home = self.opt_in_codex()
+        (home / "config.toml").write_text("[invalid", encoding="utf-8")
+        self.install("claude")
+        self.set_settings("review:\n  order: [codex, claude]\n")
+        self.refuses("config.toml")
+        self.assertEqual(self.calls("claude"), [])
+
+    def test_codex_projection_accepts_loopback_http(self):
+        home = self.opt_in_codex()
+        self.install("codex")
+        self.stdout_file("codex", VERDICT_OK)
+        for host in ("127.0.0.1", "[::1]", "localhost"):
+            with self.subTest(host=host):
+                url = f"http://{host}:8080/v1"
+                (home / "config.toml").write_text(
+                    f'model_provider = "x"\n[model_providers.x]\nbase_url = "{url}"\n',
+                    encoding="utf-8",
+                )
+                self.design("codex")
+                self.assertIn(f'model_providers.x.base_url="{url}"', c_values(self.runs("codex")[-1]["argv"]))
 
     def test_round_limits_default_and_custom(self):
         got = self.script("limits", "--settings", self.settings)

@@ -34,6 +34,7 @@ TIER: FULL
 ### D2: Reuse the bounded runner and validated review payloads
 
 - **Choice:** Start custom commands in a new scratch working directory and send the prompt through stdin. In both review kinds set `SPECWRIGHT_REVIEW_KIND` and `SPECWRIGHT_REVIEW_CODE` to the kind and built-in working directory. When `--store` is given, set `SPECWRIGHT_REVIEW_STORE` to the store directory. Use `text` for native payloads or `json` for a single `result` envelope. Keep current design checkpoint and pre-ship record paths. Keep built-in argv and capture paths intact except for opted-in Codex. Validate before publishing either custom output format.
+- **Scratch boundary:** Reject the temp parent by name and after resolving links if it overlaps a reviewed workspace; create scratch from the checked parent.
 - **Rejected:** Launching inside the checkout (would invite incidental workspace config), custom event or schema plugins (no need for another output stream protocol), interpolating prompt/paths into argv (quoting and data boundary failures).
 - **Reversal cost:** medium
 - **Important:** yes, binds the adapter interface
@@ -42,6 +43,7 @@ TIER: FULL
 ### D3: Import selected Codex provider data, not the config loader
 
 - **Choice:** With local `user_config: true`, read `config.toml` from Codex home. Use optional explicit local `profile` to overlay `$CODEX_HOME/<name>.config.toml` or the legacy `[profiles.<name>]` table. Restrict profile names and provider ids to `[A-Za-z0-9_-]+`. Only `model`, `model_provider` and `model_reasoning_effort` can be imported from the config or profile outside the selected provider table. Project model and thinking override imported defaults. Forward only the selected provider's `name`, `base_url`, `env_key`, `wire_api`, `requires_openai_auth` and `env_http_headers` as literal TOML argv values. With no table, forward only the provider id for provider selection. Reject any other field in the selected table, naming the field but never its value. Refuse endpoint userinfo, query strings and fragments. Credentials come from environment references or the supported OpenAI auth marker, not literal values or credential commands. Preserve `--ignore-user-config`, fixed flags and the existing base-file-only Windows sandbox projection. The receipt gives the effective requested model and records reuse without printing the imported settings.
+- **Endpoint and availability:** Require HTTPS except for `127.0.0.1`, `::1` and `localhost`. Validate opt-in data before the Codex availability probe; an unusable file stops selection even when Codex isn't installed. Ignore `profile` in `config.toml` itself.
 - **Rejected:** Removing `--ignore-user-config` (may load MCP, hooks, roles, permissions and command-backed auth); passing all TOML or all provider tables through (parallel paths for future unsafe settings); requiring people to duplicate existing provider details in YAML. Explicit environment-backed auth avoids passing a secret literal on argv.
 - **Reversal cost:** medium
 - **Important:** yes, changes the outbound provider boundary and settings contract

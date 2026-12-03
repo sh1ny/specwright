@@ -52,6 +52,10 @@
 - **WHEN** a design request names a repo-relative file and optionally supplies `--store`
 - **THEN** the reviewer starts outside both repos, gets `SPECWRIGHT_REVIEW_KIND=design`, and can locate the file from `SPECWRIGHT_REVIEW_CODE` and planning files from `SPECWRIGHT_REVIEW_STORE` when supplied
 
+#### Scenario: Scratch location overlaps a workspace
+- **WHEN** the custom review scratch parent is inside the code or supplied store workspace, by name or after resolving links
+- **THEN** `run` refuses it with `bad_settings` before creating the scratch directory or starting the reviewer
+
 #### Scenario: Custom reviewer formats
 - **WHEN** a `text` custom reviewer returns design Markdown or a pre-ship findings object as JSON, or a `json` reviewer returns the same respective value under `result` in a JSON object
 - **THEN** Specwright publishes the result only if it passes the same verdict or findings checks as a built-in reviewer
@@ -73,8 +77,8 @@ The operator MAY set `review.routes.codex.user_config: true` and a `profile`. Th
 - **THEN** the profile values override the corresponding base values before `review.models.codex` and `review.thinking.codex` take precedence
 
 #### Scenario: Unusable opt-in configuration
-- **WHEN** the operator opts in but a requested file is unreadable, malformed or over 64 KiB, a provider id or profile name falls outside `[A-Za-z0-9_-]+`, or the provider's `base_url` includes userinfo, a query string or a fragment
-- **THEN** the review stops before Codex starts, reports the problem without printing the configuration, and does not substitute the default provider
+- **WHEN** the operator opts in but a requested file is unreadable, malformed or over 64 KiB, a provider id or profile name falls outside `[A-Za-z0-9_-]+`, or the provider's `base_url` includes userinfo, a query string or a fragment, or uses plain HTTP outside `127.0.0.1`, `::1` and `localhost`
+- **THEN** selection stops before probing Codex, even if not installed, and a run refuses the config before starting Codex; neither prints the config nor substitutes the default provider
 
 #### Scenario: Selected provider has unsupported fields
 - **WHEN** a selected custom provider specifies a field other than `name`, `base_url`, `env_key`, `wire_api`, `requires_openai_auth` or `env_http_headers`, such as executable `auth`, literal `http_headers`, `query_params` or `experimental_bearer_token`
