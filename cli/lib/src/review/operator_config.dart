@@ -8,10 +8,13 @@ import '../settings/rules.dart' show SettingsStop, loadSettings;
 import 'stop.dart';
 
 const operatorConfigKey = 'SPECWRIGHT_REVIEW_CONFIG';
+const agyExecutableKey = 'review.routes.agy.executable';
 const _maxConfigBytes = 64 * 1024;
 final plainConfigName = RegExp(r'^[A-Za-z0-9_-]+$');
 final _customRouteName = RegExp(r'^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$');
 final _windowsDrivePath = RegExp(r'^[a-zA-Z]:[\\/]');
+
+typedef _CheckedPath = ({String named, String? resolved});
 
 Never _bad(String setting, String reason) =>
     throw ReviewStop('bad_settings', '$setting $reason');
@@ -37,28 +40,22 @@ class ReviewerPaths {
   });
 
   String check(String path, String key) {
+    final checked = _check(path, key);
+    return checked.resolved ?? checked.named;
+  }
+
+  _CheckedPath _check(String path, String key) {
     if (!p.isAbsolute(path) ||
         (Platform.isWindows && !_windowsDrivePath.hasMatch(path)) ||
         path.contains('\u0000') ||
         p.split(path).contains('..')) {
       _bad(key, 'must use an absolute local path without parent traversal');
     }
-    void checkLocation(String candidate) {
-      if (Platform.isWindows && !_windowsDrivePath.hasMatch(candidate)) {
-        _bad(key, 'must not use a Windows network or device path');
-      }
-      if (_roots.any(
-        (root) => p.equals(root, candidate) || p.isWithin(root, candidate),
-      )) {
-        _bad(key, 'must be outside the reviewed workspaces');
-      }
-    }
-
     final named = p.normalize(path);
-    checkLocation(named);
+    _checkLocation(named, key);
     if (FileSystemEntity.typeSync(path, followLinks: false) ==
         FileSystemEntityType.notFound) {
-      return named;
+      return (named: named, resolved: null);
     }
     final String resolved;
     try {
@@ -66,8 +63,27 @@ class ReviewerPaths {
     } on FileSystemException {
       _bad(key, 'cannot be resolved');
     }
-    checkLocation(resolved);
-    return resolved;
+    if (resolved != named) _checkLocation(resolved, key);
+    return (named: named, resolved: resolved);
+  }
+
+  void _checkLocation(String path, String key) {
+    if (Platform.isWindows && !_windowsDrivePath.hasMatch(path)) {
+      _bad(key, 'must not use a Windows network or device path');
+    }
+    if (_roots.any((root) => p.equals(root, path) || p.isWithin(root, path))) {
+      _bad(key, 'must be outside the reviewed workspaces');
+    }
+  }
+
+  _CheckedPath _checkExecutable(String path, String key) {
+    final checked = _check(path, key);
+    final resolved = checked.resolved;
+    if (Platform.isWindows &&
+        (_batch(checked.named) || (resolved != null && _batch(resolved)))) {
+      _bad(key, 'must not use a Windows batch file');
+    }
+    return checked;
   }
 
   /// Returns null for a missing file; the caller decides whether it is optional.
@@ -101,6 +117,7 @@ class OperatorReviewConfig {
     this.routes = const {},
     this.codexUserConfig = false,
     this.codexProfile,
+    this._agy,
     this.path,
   });
 
@@ -109,6 +126,12 @@ class OperatorReviewConfig {
   final bool codexUserConfig;
   final String? codexProfile;
   final String? path;
+  final _CheckedPath? _agy;
+
+  bool get agyApproved => _agy != null;
+
+  /// The approved target pinned when the operator file was read, if installed.
+  String? get agyExecutable => _agy?.resolved;
 
   static OperatorReviewConfig read(
     String path,
@@ -134,6 +157,7 @@ class OperatorReviewConfig {
     final routes = <String, OperatorRoute>{};
     var codexUserConfig = false;
     String? codexProfile;
+    _CheckedPath? agy;
     for (final MapEntry(key: name, :value) in rawRoutes.entries) {
       final key = 'review.routes.$name';
       if (name == 'codex') {
@@ -153,6 +177,18 @@ class OperatorReviewConfig {
             _bad('$key.profile', 'requires user_config: true');
           }
           codexProfile = profile;
+        }
+        continue;
+      }
+      if (name == 'agy') {
+        final fields = _mapping(value, key);
+        _only(fields, '$key.', const {'executable'});
+        if (fields.containsKey('executable')) {
+          final executable = fields['executable'];
+          if (executable is! String || executable.isEmpty) {
+            _bad(agyExecutableKey, 'must name an absolute local executable');
+          }
+          agy = paths._checkExecutable(executable, agyExecutableKey);
         }
         continue;
       }
@@ -179,21 +215,30 @@ class OperatorReviewConfig {
       routes: Map.unmodifiable(routes),
       codexUserConfig: codexUserConfig,
       codexProfile: codexProfile,
+      agy: agy,
       path: path,
     );
-    config.checkPaths(paths);
+    config._checkOtherPaths(paths);
     return config;
   }
 
   void checkPaths(ReviewerPaths paths) {
+    // A materialized tip adds a root, not authority to replace the pinned path.
+    if (_agy case final approved?) {
+      paths._checkLocation(approved.named, agyExecutableKey);
+      final resolved = approved.resolved;
+      if (resolved != null && resolved != approved.named) {
+        paths._checkLocation(resolved, agyExecutableKey);
+      }
+    }
+    _checkOtherPaths(paths);
+  }
+
+  void _checkOtherPaths(ReviewerPaths paths) {
     if (path case final value?) paths.check(value, operatorConfigKey);
     for (final MapEntry(key: name, value: route) in routes.entries) {
       final key = 'review.routes.$name.command';
-      final executable = route.command.first;
-      final resolved = paths.check(executable, key);
-      if (Platform.isWindows && (_batch(executable) || _batch(resolved))) {
-        _bad(key, 'must not use a Windows batch file');
-      }
+      paths._checkExecutable(route.command.first, key);
       for (final arg in route.command.skip(1)) {
         _checkArgumentPath(paths, arg, key);
         final eq = arg.indexOf('=');
