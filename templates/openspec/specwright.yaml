@@ -100,6 +100,15 @@ review:
   # ship and the local merge wait for a pass. false = no pre-ship review.
   preship: true
 
+# Optional. Replace the built-in prefix map and name a fallback in the map.
+# Without a map, keep the built-in prefixes and the feat fallback.
+# branch:
+#   prefixes:
+#     feature: [add, feature]
+#     fix: [fix, patch]
+#     teams/core: []
+#   default_prefix: teams/core
+
 # Commits during apply (specwright-commit):
 #   task  - one commit per task (the default)
 #   group - one commit per task group, with a Specwright-Task trailer per task

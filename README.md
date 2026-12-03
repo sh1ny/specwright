@@ -470,9 +470,9 @@ Step 6 - Settings (openspec/specwright.yaml in the code checkout)
     user data (one per reviewer login): never compared, added or listed as
     removed.
   - Every key under `packs.` and every entry under `release.version_files.`
-    is user data too: never compared, added or listed as removed, never merged
-    into an existing mapping, and kept in order. The template holds only a
-    commented `packs:` example.
+    or `branch.prefixes.` is user data: never compare, add or list those
+    entries as removed. Keep existing mappings and their order. The
+    template holds only commented examples for `packs` and `branch.prefixes`.
   - `release.version_files` itself is compared like any key. When the user's
     file lacks it and the template sets it, offer the template's whole
     mapping, in order, as one default, and list it as added when the user
@@ -534,9 +534,9 @@ Step 7 - Verify, stamp the version, finish, clean up
   downloaded `templates/openspec/specwright.yaml` (commented-out paths are
   optional), unless the user chose otherwise in Step 6: a template default the
   user declined is not added, and the check passes without it. Skip every entry
-  under `pr.reviewers.`, `planning_store.reviewers.`, `packs.` and
-  `release.version_files.`: those are user data. Check `release.version_files`
-  itself like any other key.
+  under `pr.reviewers.`, `planning_store.reviewers.`, `packs.`,
+  `branch.prefixes.` and `release.version_files.`: those are user data.
+  Check `release.version_files` itself like any other key.
 - If every check passes, copy `VERSION` to `openspec/.specwright/VERSION` (the
   stamp), then run `sw update` `finish`: it removes the previous copies, the
   staging directories and the journal (run it again if it was interrupted).
@@ -1011,6 +1011,23 @@ The second counts consecutive `REVISE` results for roadmap baseline reviews. A p
 | `docs`, `doc`, `document` | `docs/` |
 | `chore`, `bump`, `deps`, `ci`, `build` | `chore/` |
 | anything else | `feat/` |
+
+These are the defaults. To replace the map, give `branch.prefixes` a map
+from branch prefixes to lists of keywords and set `branch.default_prefix`
+to one of those prefixes. Specwright matches the first part of the change
+name before `-`. A prefix can have more than one path segment.
+
+```yaml
+branch:
+  prefixes:
+    feature: [add, feature]
+    fix: [fix, patch]
+    teams/core: []
+  default_prefix: teams/core
+```
+
+Changing the map does not rename a branch already in use. Specwright
+records a nondefault branch in the change's first planning commit.
 
 | When | Message |
 |---|---|

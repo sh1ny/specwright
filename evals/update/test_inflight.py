@@ -7,6 +7,7 @@ it, so `add-x` (which has specs but no research) passes `openspec validate` and 
 Run: python -m unittest discover evals/update
 """
 import importlib.util
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -49,6 +50,25 @@ class Base(unittest.TestCase):
 
 
 class TestCollect(Base):
+    def test_custom_prefixes_keep_legacy_and_recorded_branches(self):
+        co = self.checkout()
+        for prefix, name, files in (
+            ("teams/core", "fix-one", None),
+            ("feat", "add-two", None),
+            ("previous/team", "add-three", {"specwright-branch.txt": "previous/team/add-three\n"}),
+            ("unrelated", "add-four", None),
+        ):
+            fx.add_change_branch(co.code, name, prefix=prefix, files=files)
+        fx.write(co.code, "openspec/specwright.yaml",
+                 "branch:\n  prefixes:\n    teams/core: [fix]\n  default_prefix: teams/core\n")
+        code, doc, err = self.run_sub("plan", self.download())
+        self.assertEqual(code, 0, err)
+        self.assertEqual({name: row["source"] for name, row in self.names(doc).items()}, {
+            "fix-one": "teams/core/fix-one",
+            "add-two": "feat/add-two",
+            "add-three": "previous/team/add-three",
+        })
+
     def test_change_on_branch_only_is_found(self):
         co = self.checkout()
         fx.add_change_branch(co.code, "add-x")
@@ -106,6 +126,67 @@ class TestCollect(Base):
         self.assertNotIn("add-v", self.names(doc))
         self.assertEqual([(w["name"], w["ref"]) for w in doc["warnings"]], [("add-v", "origin/feat/add-v")])
         self.assertIn("in flight elsewhere, not validated", doc["warnings"][0]["message"])
+
+
+class TestBranchRules(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(fx.rmtree, self.tmp)
+        self.code = self.tmp / "code"
+        self.store = self.tmp / "store"
+        for repo in (self.code, self.store):
+            fx.init_repo(repo)
+            fx.commit_all(repo, "initial")
+        fx.swcall.stamp(self.code)
+
+    def settings(self, text):
+        fx.write(self.code, "openspec/specwright.yaml", f"branch:\n{text}")
+
+    def branch(self, name, store=False):
+        repo = self.store if store else self.code
+        args = ["vcs", "change-branch", "--repo", repo, "--role", "store" if store else "code",
+                "--code", self.code, "--scope", name, "--prefix", "openspec"]
+        result = fx.swcall.run(args, project=self.code, cwd=repo, timeout=300)
+        return result.returncode, json.loads(result.stdout)
+
+    def test_nested_prefix_selects_paired_branch(self):
+        self.settings("  prefixes:\n    teams/core: [fix]\n    work: [add]\n  default_prefix: work\n")
+        before = [fx.git(repo, "branch", "--list") for repo in (self.code, self.store)]
+        for store in (False, True):
+            code, doc = self.branch("fix-export", store=store)
+            self.assertEqual(code, 0, doc)
+            self.assertEqual(doc["branch"], "teams/core/fix-export")
+            self.assertEqual(doc["legacy_branch"], "bugfix/fix-export")
+        self.assertEqual([fx.git(repo, "branch", "--list") for repo in (self.code, self.store)], before)
+
+    def test_custom_branch_fallback(self):
+        self.settings("  prefixes:\n    task: [fix]\n    teams/general: []\n  default_prefix: teams/general\n")
+        code, doc = self.branch("unknown-action")
+        self.assertEqual(code, 0, doc)
+        self.assertEqual((doc["branch"], doc["fallback"]), ("teams/general/unknown-action", True))
+
+    def test_invalid_branch_map_refuses(self):
+        for prefixes, default in (
+            ("    task: [fix]\n    work: [fix]\n", "work"),
+            ("    task: [fix]\n", "missing"),
+            ("    'team/../work': [fix]\n", "task"),
+        ):
+            with self.subTest(prefixes=prefixes, default=default):
+                self.settings(f"  prefixes:\n{prefixes}  default_prefix: {default}\n")
+                code, doc = self.branch("fix-export")
+                self.assertEqual(code, 2, doc)
+                self.assertEqual(doc["error"], "bad_setting")
+                self.assertIn("branch.", doc["message"])
+        self.assertEqual(fx.git(self.code, "branch", "--list"), "* main")
+
+    def test_change_branch_finds_existing_change_at_another_prefix(self):
+        self.settings("  prefixes:\n    teams/core: [fix]\n  default_prefix: teams/core\n")
+        fx.add_change_branch(self.store, "fix-export", prefix="bugfix")
+        fx.git(self.store, "branch", "unrelated/fix-export")
+        code, doc = self.branch("fix-export", store=True)
+        self.assertEqual(code, 0, doc)
+        self.assertEqual(doc["existing"], ["bugfix/fix-export"])
+        self.assertEqual(fx.git(self.store, "branch", "--list", "teams/core/*"), "")
 
 
 class TestInflight(Base):

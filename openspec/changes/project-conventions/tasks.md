@@ -4,12 +4,12 @@
 
 | Requirement | Scenario | Test file | Test name | State |
 |---|---|---|---|---|
-| Project branch prefixes | Nested prefix | evals/update/test_inflight.py | test_nested_prefix_selects_paired_branch | red |
-| Project branch prefixes | Unmatched name | evals/update/test_inflight.py | test_custom_branch_fallback | red |
-| Project branch prefixes | Ambiguous or invalid map | evals/update/test_inflight.py | test_invalid_branch_map_refuses | red |
-| Project branch prefixes | Existing conventional branch | evals/update/test_inflight.py | test_custom_prefixes_keep_legacy_and_recorded_branches | red |
-| Project branch prefixes | Branch outside update's configured prefixes | evals/update/test_inflight.py | test_custom_prefixes_keep_legacy_and_recorded_branches | red |
-| Project branch prefixes | Another prefix already holds the change | evals/update/test_inflight.py | test_change_branch_finds_existing_change_at_another_prefix | red |
+| Project branch prefixes | Nested prefix | evals/update/test_inflight.py | test_nested_prefix_selects_paired_branch | green |
+| Project branch prefixes | Unmatched name | evals/update/test_inflight.py | test_custom_branch_fallback | green |
+| Project branch prefixes | Ambiguous or invalid map | evals/update/test_inflight.py | test_invalid_branch_map_refuses | green |
+| Project branch prefixes | Existing conventional branch | evals/update/test_inflight.py | test_custom_prefixes_keep_legacy_and_recorded_branches | green |
+| Project branch prefixes | Branch outside update's configured prefixes | evals/update/test_inflight.py | test_custom_prefixes_keep_legacy_and_recorded_branches | green |
+| Project branch prefixes | Another prefix already holds the change | evals/update/test_inflight.py | test_change_branch_finds_existing_change_at_another_prefix | green |
 | Project branch prefixes | Custom branch has no record at archive | evals/git-workflow/test_instructions.py | test_archive_checks_recorded_branch_before_moving | red |
 | Subject format | Ticket-style commit | evals/git-workflow/test_fit_subject.py | test_custom_task_subject | red |
 | Subject format | Invalid format | evals/git-workflow/test_fit_subject.py | test_invalid_subject_conventions_do_not_edit | red |
@@ -75,8 +75,8 @@
 
 ## 2. Branch conventions
 
-- [ ] 2.1 Write and run the branch settings, duplicate-branch and update scan regressions in `evals/update/test_inflight.py`; record the missing behavior.
-- [ ] 2.2 Resolve and validate branch settings in `sw`, use them before both branch writes, and record custom branch names in the first planning commit. Use the record in update and before archive. Run the new branch and update regressions, and check `openspec schema validate specwright`. Document `branch.prefixes` and `branch.default_prefix` in the matching README section and template.
+- [x] 2.1 Write and run the branch settings, duplicate-branch and update scan regressions in `evals/update/test_inflight.py`; record the missing behavior.
+- [x] 2.2 Resolve and validate branch settings in `sw`, use them before both branch writes, and record custom branch names in the first planning commit. Use the record in update and before archive. Run the new branch and update regressions, and check `openspec schema validate specwright`. Document `branch.prefixes` and `branch.default_prefix` in the matching README section and template.
 
 ## 3. Commit subjects and task evidence
 

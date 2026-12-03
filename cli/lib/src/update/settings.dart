@@ -1,18 +1,17 @@
+import '../settings/branch_conventions.dart';
 import '../settings/reader.dart';
-import '../settings/rules.dart' show readSettingsText;
+import '../settings/rules.dart' show SettingsStop, readSettingsText;
 import '../settings/values.dart' show settingText;
 import 'stop.dart';
 
-/// The four settings of `openspec/specwright.yaml` that `sw update` reads
-/// (design D5 of native-cli-update): `main_branch`, `planning_store.main_branch`,
-/// `planning_store.vcs` and `vcs`. Each is the text the user wrote, or null
-/// when the key is missing, empty, or not a plain value.
+/// The branch conventions and backend settings read by `sw update`.
 class UpdateSettings {
   const UpdateSettings({
     this.mainBranch,
     this.planningStoreMainBranch,
     this.planningStoreVcs,
     this.vcs,
+    this.branches = BranchConventions.legacy,
   });
 
   /// No settings: what a missing file reads as.
@@ -22,6 +21,7 @@ class UpdateSettings {
   final String? planningStoreMainBranch;
   final String? planningStoreVcs;
   final String? vcs;
+  final BranchConventions branches;
 
   /// The main branch the settings name for a planning root that [isStore]
   /// (`planning_store.main_branch`) or lives in the code repo (`main_branch`).
@@ -32,21 +32,26 @@ class UpdateSettings {
   bool get storeIsJj => planningStoreVcs == 'jj';
 }
 
-/// Reads the four settings from `<code>/openspec/specwright.yaml` through the
-/// shared fail-closed reader. A missing file reads as [UpdateSettings.none]. A
-/// file the reader refuses stops with `settings_invalid`, naming the file, the
-/// line and the problem and saying to fix the file and rerun the update.
+/// Reads the update settings through the shared fail-closed reader. A refused
+/// file stops with `settings_invalid` before the update changes anything.
 UpdateSettings loadUpdateSettings(String code) {
   final text = readSettingsText([code]);
   if (text == null) return UpdateSettings.none;
   final Map<String, Object?> map;
+  final BranchConventions branches;
   try {
     map = readSettingsYaml(text);
+    branches = BranchConventions.fromSettings(map);
   } on SettingsRefused catch (refused) {
     throw UpdateStop(
       'settings_invalid',
       'openspec/specwright.yaml line ${refused.line}: ${refused.why}. Fix the '
           'file, then rerun the update; nothing was written',
+    );
+  } on SettingsStop catch (e) {
+    throw UpdateStop(
+      'settings_invalid',
+      '${e.message}. Fix the file, then rerun the update; nothing was written',
     );
   }
   final store = map['planning_store'];
@@ -59,6 +64,7 @@ UpdateSettings loadUpdateSettings(String code) {
         ? _text(store, 'vcs')
         : null,
     vcs: _text(map, 'vcs'),
+    branches: branches,
   );
 }
 
