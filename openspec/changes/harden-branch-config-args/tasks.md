@@ -7,7 +7,7 @@
 | The project chooses change branch prefixes | Nested prefix | `evals/update/test_inflight.py` | `test_nested_prefix_selects_paired_branch` | green |
 | The project chooses change branch prefixes | Unmatched name | `evals/update/test_inflight.py` | `test_custom_branch_fallback` | green |
 | The project chooses change branch prefixes | Ambiguous or invalid map | `evals/update/test_inflight.py` | `test_invalid_branch_map_refuses` | green |
-| The project chooses change branch prefixes | Unsupported character in a configured prefix | `evals/update/test_inflight.py` | `test_unsupported_prefix_characters_refuse_both_roles` | red |
+| The project chooses change branch prefixes | Unsupported character in a configured prefix | `evals/update/test_inflight.py` | `test_unsupported_prefix_characters_refuse_both_roles` | green |
 | The project chooses change branch prefixes | Configured main and fetched archive | Scratch repo with a quoted path and main, and an archive on the fetched commit only | Exact Bash arguments to Git and `sw`, native `fetch-main`, and archive lookup by object ID | n/a (skill-driven command sequence) |
 | The project chooses change branch prefixes | Invalid main branch name | Scratch repo with an invalid main name and a previous-checkout shorthand | `git check-ref-format --branch` refuses the name or returns a different name | n/a (skill-driven command sequence) |
 | The project chooses change branch prefixes | Existing conventional branch | `evals/update/test_inflight.py` | `test_custom_prefixes_keep_legacy_and_recorded_branches` | green |
@@ -18,8 +18,8 @@
 
 ## 1. Harden branch arguments
 
-- [ ] 1.1 Add the rejected-config regression for both roles and confirm red against the original `sw`. Extend the recorded-name case to cover a previously valid prefix outside the new alphabet.
-- [ ] 1.2 Enforce the configured alphabet and literal branch-gate command handoffs (C1), without changing recorded names (C2). Update the README and settings template. Run the mapped modules, the scratch Git command checks and `openspec validate harden-branch-config-args --strict`.
+- [x] 1.1 Add the rejected-config regression for both roles and confirm red against the original `sw`. Extend the recorded-name case to cover a previously valid prefix outside the new alphabet.
+- [x] 1.2 Enforce the configured alphabet and literal branch-gate command handoffs (C1), without changing recorded names (C2). Update the README and settings template. Run the mapped modules, the scratch Git command checks and `openspec validate harden-branch-config-args --strict`.
 
 ## Workflow follow-up
 

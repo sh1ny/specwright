@@ -55,7 +55,7 @@ class TestCollect(Base):
         for prefix, name, files in (
             ("teams/core", "fix-one", None),
             ("feat", "add-two", None),
-            ("previous/team", "add-three", {"specwright-branch.txt": "previous/team/add-three\n"}),
+            ("previous/team+old", "add-three", {"specwright-branch.txt": "previous/team+old/add-three\n"}),
             ("unrelated", "add-four", None),
         ):
             fx.add_change_branch(co.code, name, prefix=prefix, files=files)
@@ -66,7 +66,7 @@ class TestCollect(Base):
         self.assertEqual({name: row["source"] for name, row in self.names(doc).items()}, {
             "fix-one": "teams/core/fix-one",
             "add-two": "feat/add-two",
-            "add-three": "previous/team/add-three",
+            "add-three": "previous/team+old/add-three",
         })
 
     def test_change_on_branch_only_is_found(self):
@@ -178,6 +178,29 @@ class TestBranchRules(unittest.TestCase):
                 self.assertEqual(doc["error"], "bad_setting")
                 self.assertIn("branch.", doc["message"])
         self.assertEqual(fx.git(self.code, "branch", "--list"), "* main")
+
+    def test_unsupported_prefix_characters_refuse_both_roles(self):
+        allowed = "ASCII letters, digits, dot (.), underscore (_), hyphen (-), and slash (/)"
+        cases = [
+            ({"teams/core" + suffix: ["fix"], "work": []}, "work", "fix-export", "branch.prefixes")
+            for suffix in (";", "$", "'", '"', "%", "&", "é")
+        ] + [
+            ({"work": ["fix"], "teams/core;": []}, "teams/core;", "unknown-action", "branch.prefixes"),
+            ({"work": ["fix"], "teams/core;": []}, "work", "fix-export", "branch.prefixes"),
+            ({"work": ["fix"]}, "teams/core;", "unknown-action", "branch.default_prefix"),
+        ]
+        for prefixes, fallback, change, setting in cases:
+            self.settings(f"  prefixes: {json.dumps(prefixes)}\n  default_prefix: {json.dumps(fallback)}\n")
+            for store in (False, True):
+                with self.subTest(prefixes=prefixes, fallback=fallback, change=change, store=store):
+                    code, doc = self.branch(change, store=store)
+                    self.assertEqual((code, doc.get("error")), (2, "bad_setting"), doc)
+                    self.assertIn(f"{setting}:", doc["message"])
+                    self.assertIn(allowed, doc["message"])
+                    self.assertNotIn("teams/core", doc["message"])
+        for repo in (self.code, self.store):
+            self.assertEqual(fx.git(repo, "branch", "--list"), "* main")
+            self.assertFalse((repo / "openspec" / "changes").exists())
 
     def test_change_branch_finds_existing_change_at_another_prefix(self):
         self.settings("  prefixes:\n    teams/core: [fix]\n  default_prefix: teams/core\n")

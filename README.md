@@ -1047,7 +1047,9 @@ The second counts consecutive `REVISE` results for roadmap baseline reviews. A p
 These are the defaults. To replace the map, give `branch.prefixes` a map
 from branch prefixes to lists of keywords and set `branch.default_prefix`
 to one of those prefixes. Specwright matches the first part of the change
-name before `-`. A prefix can have more than one path segment.
+name before `-`. A prefix can have more than one path segment. Use only
+ASCII letters, digits, `.`, `_`, `-` and `/` in a Git-valid prefix. Specwright
+reports invalid settings before creating any branch or change files.
 
 ```yaml
 branch:
