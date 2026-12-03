@@ -57,9 +57,9 @@ Retargeted scenarios start `red`: the split removes the README text their test r
 
 ## 2. Docs quality and links
 
-- [ ] 2.1 Edit the README and every new page in `mode:edit` with ce-noslop, keeping every fact, command, flag, config key, link and identifier, and leaving code blocks and the prompt untouched. Verified by a byte comparison of the prompt and by the step 1.4 tests still passing.
-- [ ] 2.2 Check that the README and the pages contain no emoji and none of the forbidden names. Resolve every relative link and fragment in the README, the new pages and the changed lines of `CONTRIBUTING.md` and `architecture.md` (D7). Verified by a script that reports zero misses.
-- [ ] 2.3 Update the proposal's Release Notes with the pull request number. Verified by `<sw> release notes --proposal openspec/changes/docs-readme-split/proposal.md`.
+- [x] 2.1 Edit the README and every new page in `mode:edit` with ce-noslop, keeping every fact, command, flag, config key, link and identifier, and leaving code blocks and the prompt untouched. Verified by a byte comparison of the prompt and by the step 1.4 tests still passing.
+- [x] 2.2 Check that the README and the pages contain no emoji and none of the forbidden names. Resolve every relative link and fragment in the README, the new pages and the changed lines of `CONTRIBUTING.md` and `architecture.md` (D7). Verified by a script that reports zero misses.
+- [x] 2.3 Update the proposal's Release Notes with the pull request number. Verified by `<sw> release notes --proposal openspec/changes/docs-readme-split/proposal.md`.
 
 ## Workflow follow-up
 

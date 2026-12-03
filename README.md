@@ -64,7 +64,7 @@ For a project too big for one change, give the idea to `specwright-roadmap` **in
 - [Reference](docs/reference.md): the schema, skills, reviewer routes, agents and `sw` commands.
 - [Packs](docs/packs.md) and [Stores](docs/stores.md): optional skill bundles and planning kept in a separate repository.
 - [Evals](docs/evals.md): the scripted evals and how to check that delegated agents load skills.
-- [Uninstall](docs/uninstall.md).
+- [Uninstall](docs/uninstall.md): remove Specwright from a project.
 - [Architecture decisions](docs/adr/).
 
 ## Contributing
