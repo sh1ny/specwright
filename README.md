@@ -115,7 +115,9 @@ Step 2 - Choose targets
 Ask which agents this project uses (several may apply) and confirm the paths:
 - Claude Code: skills → `.claude/skills/`, agents → `.claude/agents/`
 - OMP: skills → `.claude/skills/` (OMP reads it), agents → `.omp/agents/`
-- Codex: skills → `.agents/skills/`
+- Codex: skills → `.agents/skills/`, agents → `.codex/agents/`.
+  Codex loads project agents only in trusted projects. Offer the user-level
+  paths below as an alternative.
 - Antigravity CLI 1.5.19 or later: skills → `.agents/skills/`, agents →
   `.agents/agents/`. Codex and Antigravity share `.agents/skills/`; pass it
   once if the user selects both. For OpenSpec's own skills and workflows,
@@ -124,7 +126,8 @@ Ask which agents this project uses (several may apply) and confirm the paths:
 - Other: ask for the skills directory.
 - On every backend, offer the in-repo directories above or the user-level ones:
   `~/.claude/skills/` and `~/.claude/agents/` (Claude Code; OMP skills),
-  `~/.agents/skills/` (Codex), `~/.omp/agents/` (OMP agents), and
+  `~/.agents/skills/` and `$CODEX_HOME/agents/` (use `~/.codex/agents/` when
+  `CODEX_HOME` is unset) for Codex, `~/.omp/agents/` for OMP agents, and
   `~/.gemini/config/skills/` and `~/.gemini/config/agents/` (Antigravity).
   Antigravity loads an in-repo skill before a user-level copy of the same
   name in `~/.gemini/config/skills/`. Warn once that a
@@ -181,7 +184,7 @@ Step 3 - Choose the version, download and compare versions
   `main (no release tag)`) for Step 8.
 - Before placing a binary or running any `sw update` command, check that
   `<download>/agents/<kind>/` exists for every agent kind chosen in Step 2.
-  A release may predate Antigravity support. If any kind is missing, name
+  A release may predate Antigravity support or Codex agents. If any kind is missing, name
   the kind and the ref. Ask the user to choose a supporting tag or `main`,
   revise the targets, or stop. Do not switch refs or drop targets on your
   own. Delete the rejected download if the ref changes and repeat Step 3
@@ -319,16 +322,21 @@ downloaded version (or built from `main`), never an `sw` found on `PATH` or one
 of another version. Every call takes the same
 options: `--code <code checkout>`, `--root <root.path>`, `--skills <dir>` for
 each distinct skills directory, and `--agents claude=<dir>`,
-`--agents omp=<dir>` or `--agents agy=<dir>` only for the selected agent targets
-checked in Step 3, followed by `--download <download>` and `--ref <ref>`.
+`--agents omp=<dir>`, `--agents codex=<dir>` or `--agents agy=<dir>` only for
+the selected agent targets checked in Step 3, followed by
+`--download <download>` and `--ref <ref>`. For user-level Codex agents, pass the
+resolved `$CODEX_HOME/agents/` or `~/.codex/agents/` directory.
 Pass each pack that `packs:` enables as `--pack <name>`, and each of its
 documents as `--pack-doc <pack>.<id>=<path>`, where `<path>` is the
 `packs.<name>.documents.<id>` override in `openspec/specwright.yaml`, else the
 manifest's default path. It prints one JSON document; `"ok": false` with an `error` is a stop. It
 replaces every `specwright-*` skill directory, the agent files and
 `<root>/openspec/schemas/specwright/` with the downloaded ones, so files
-removed upstream do not linger, and keeps the user's `model:` value in an
-installed agent file (say so in Step 8).
+removed upstream do not linger. Update preserves the installed `model:` line
+in Markdown agents and the top-level `model` and `model_reasoning_effort`
+values in Codex agents. Set a value to override it; removing a key uses the
+shipped default on the next update. The exact old full OMP pin is replaced as
+described in Step 8.
 - Run `sw update` `plan`. Read `from`, `to`, `kind` (fresh, patch,
   workflow, reinstall or downgrade), `role`, `orphans`, `journal`, `warnings`,
   the changes in flight with their validation result, `refusals`, the adopted
@@ -363,10 +371,10 @@ installed agent file (say so in Step 8).
       the restart notice (Step 8), and say that rerunning this prompt once the
       refusal is resolved completes the update.
   - `orphans` lists what is installed with no downloaded counterpart:
-    `specwright-*` skill directories, `specwright-*.md` agent files and the
-    skills an enabled pack installed before and no longer ships (`sw update`
-    never touches them; a disabled pack's skills are a `swap` removal, not
-    orphans):
+    `specwright-*` skill directories, `specwright-*.md` or
+    `specwright-*.toml` agent files, and skills an enabled pack installed
+    before and no longer ships (`sw update` never touches them; a disabled
+    pack's skills are a `swap` removal, not orphans):
     list them all and ask before removing them, as the orphan question below
     says.
   - Keep `warnings` for Step 8 (a change in flight found only on a remote
@@ -379,6 +387,8 @@ installed agent file (say so in Step 8).
   (it names the files and removes the staging) STOP and report that the
   installed version is unchanged. Until the swap, every installed file keeps
   its previous content.
+  On `bad_agent_config`, stop and ask the user to correct the named Codex
+  role before rerunning the update.
 - Run `sw update` `swap`. When it reports `ok`, set `swapped` to true and keep
   its `store_written` value and its `restart` notice. When it refuses (the
   changes in flight differ from the plan, the store is busy, ...), `swapped`
@@ -521,9 +531,9 @@ Step 7 - Verify, stamp the version, finish, clean up
   directory, and `sw update` `pack-verify` passes. Skip the `pack-verify`
   check when Step 5 was skipped (no pack is enabled on a store, and the
   config.yaml is another project's).
-- For each `--agents <kind>=<dir>` target, every file from the downloaded
-  `agents/<kind>/` exists in that directory. The `model:` line may differ,
-  per Step 4.
+- For each `--agents <kind>=<dir>` target, every shipped agent definition in
+  `agents/<kind>/` exists in that directory. Installed model settings may
+  differ, per Step 4.
 - `<root>/openspec/config.yaml` has `schema: specwright` (or the schema the user
   chose to keep - then report "installed, but not the default schema"),
   every downloaded context line exactly once, and no other managed line.
@@ -568,6 +578,10 @@ ref) is in flight elsewhere, not validated. When `<root>` is a store, list the
 files this install left uncommitted there (by path, from
 `git status --porcelain` in the store, `openspec/.specwright/STORE` included)
 and say the user commits them in the store; this prompt never commits.
+- When updating OMP agents to a ref whose full implementer ships `model: "@default"`,
+  report that the update replaces the exact old full `model: pi/smol` line with
+  `model: "@default"` and leaves the light role on its existing model. To keep
+  the old choice on the full role, set `model: "pi/smol"` in that installed file.
 - Restart notice, only after a swap (`swapped` is true): say that agent
   sessions started before this update still run the <old> skills and must be
   restarted before they continue a change on <new> (after a fresh install,
@@ -618,6 +632,7 @@ and `~/.gemini/config/agents/`. Packs still require in-repo skills targets.
 Specwright neither detects nor refuses a mixed install.
 
 - **User level.** A user-level install is shared by every project on the machine: one Specwright version, and an update from one project updates all. In Claude Code a user-level `specwright-*` skill overrides an in-repo skill of the same name (personal over project), while agents resolve project over user. For Claude Code the skills' location is in effect a per-machine choice, and a mixed install runs the user-level skills.
+- **Codex.** Use `.codex/agents/` for trusted projects or the `agents/` directory in `CODEX_HOME` (default `~/.codex`). Start a new session after installing. If update lists a custom Specwright-named role as an orphan, decline removal to keep it.
 - **Antigravity.** A project skill takes precedence over a skill of the same name in `~/.gemini/config/skills/`. Restart Antigravity after installing or updating the agent definitions.
 - **Moving to an in-repo install.** Update the user-level `specwright-*` copies to 0.14.0 or newer, or remove them once no other project on the machine relies on them, then restart your agent sessions. An older user-level copy stops every `vcs.sh` call with `scripts_in_workspace` once in-repo copies exist; that message is the symptom. Such a copy is from before 0.14.0, a version that still had `vcs.sh`.
 - **OpenSpec's own files.** The `openspec-*` skills and `/opsx:*` commands are always in the repo. Run `openspec init` to install them. In Antigravity, use `openspec init --tools antigravity`; OpenSpec prints the command syntax for that target, such as `/opsx-propose`.
@@ -630,7 +645,7 @@ Specwright neither detects nor refuses a mixed install.
    - `/opsx:new <name>` scaffolds it, then `/opsx:continue` writes one artifact per run.
 2. **Review gate:** the design triage picks LIGHT or FULL; FULL designs are reviewed in a fresh context (by a different model unless `review.cross_model: false`) before tasks can be written. Every claim a design makes about existing code cites the `path:line` that shows it, and claims nobody checked are listed as numbered `## Assumptions`. The review re-reads each citation (the LIGHT re-check does too), and tasks verify each assumption that work depends on before relying on it. Facts a later change must respect (invariants, deliberate gaps, rejected alternatives) are listed as `## Carried constraints`, each with one destination: a doc comment on the code, a spec requirement or an ADR. Apply writes each one there, the design review flags a fact left off the list, and the pre-ship review blocks ship when one is missing at its destination. Once a change is archived its design is history only: no step reads it again.
 3. **Apply** with `/opsx:apply`. The orchestrator verifies each group's work and commits by the configured granularity. With `cheap_tier.enabled: true`, delegated LIGHT groups go to `specwright-implementer-light` when available.
-   - **Antigravity:** if it cannot spawn its own `specwright-implementer` by name, apply works inline. It never uses another harness's agent or CLI. A failed dispatch stops the group before any task tick or commit.
+   - Apply delegates only to named native implementers in the running harness. Without its own full `specwright-implementer`, it works inline, even when the light role is available. It never uses another harness's definition, another CLI or an external worker as a substitute. A failed Codex or Antigravity dispatch stops the group before any task tick or commit.
    - **Pre-ship review:** once every task is committed, `specwright-review` has another model's CLI review the whole change (`review.order`, skipping the harness you run in; the `specwright-reviewer` agent when none is available). P0/P1 findings block: fix them (commits `address pre-ship review`; after two rounds it asks you) or waive them with your reason. `specwright-pr` ship and the local merge first check for a pass on the current head. Opt out with `review.preship: false`.
    - **BREAKING (0.2.0):** the pre-ship review is on by default, so apply ends with a review that can take up to `review.timeout` (20m). Set `review.preship: false` to keep the 0.1.x flow.
 4. **PR mode:** the PR opens when apply finishes; `specwright-pr` **watch** handles reviews and CI, and once it is green offers to archive on the branch. Then merge on GitHub, or let watch merge it with `pr.merge: agent`.
@@ -706,19 +721,19 @@ The command runs outside the checked-out repositories and reads the prompt on st
 
 The Codex opt-in reads `config.toml` from `CODEX_HOME` (default `~/.codex`). It applies `<profile>.config.toml` or the legacy `[profiles.<profile>]` entry only when `profile` is named in the operator YAML. It imports the model, reasoning level and selected provider, leaving `--ignore-user-config` and the read-only controls on. Use `name`, `base_url`, `env_key`, `wire_api`, `requires_openai_auth` and `env_http_headers` in the selected provider table. Use HTTPS for `base_url` except on `127.0.0.1`, `::1` or `localhost`. Do not put credentials in the URL or use literal-token or command-backed credentials. Other fields in the provider table stop the review. Unusable opt-in data stops route selection before checking if Codex is installed. `review.models.codex` and `review.thinking.codex` override the imported defaults.
 
-Specwright does not ship a Codex fallback agent. When working in Codex, enable cross-model review and put an available external reviewer such as Claude or OMP in `review.order`.
+The fallback uses a fresh `specwright-reviewer` available by name in the running harness. Specwright does not ship a Codex fallback reviewer. If you have no compatible native one in Codex, enable cross-model review and put an available reviewer CLI in `review.order`.
 
 ### Agents
 
-| Agent | Claude Code | OMP | Antigravity | Role |
-|---|---|---|---|---|
-| `specwright-implementer` | [`sonnet`](agents/claude/specwright-implementer.md) | [`pi/smol`](agents/omp/specwright-implementer.md) | [`pro`](agents/agy/specwright-implementer.md) | Implements one task group test-first from a packet; never commits |
-| `specwright-implementer-light` | [`haiku`](agents/claude/specwright-implementer-light.md) | [`pi/smol`](agents/omp/specwright-implementer-light.md) | [`flash`](agents/agy/specwright-implementer-light.md) | Same tools and instructions as the full implementer. Gets each delegated LIGHT group with `cheap_tier.enabled: true` (ADR 0013) |
-| `specwright-reviewer` | [`inherit`](agents/claude/specwright-reviewer.md) | [`pi/slow`](agents/omp/specwright-reviewer.md) | [`pro`](agents/agy/specwright-reviewer.md) | Reviews designs and pre-ship changes when no reviewer CLI is available or `review.cross_model: false` |
+| Agent | Claude Code | OMP | Codex | Antigravity | Role |
+|---|---|---|---|---|---|
+| `specwright-implementer` | [`sonnet`](agents/claude/specwright-implementer.md) | [`@default`](agents/omp/specwright-implementer.md) | [Codex subagent defaults](agents/codex/specwright-implementer.toml) | [`pro`](agents/agy/specwright-implementer.md) | Implements one task group test-first from a packet; never commits |
+| `specwright-implementer-light` | [`haiku`](agents/claude/specwright-implementer-light.md) | [`pi/smol`](agents/omp/specwright-implementer-light.md) | [`gpt-6-luna`, high reasoning](agents/codex/specwright-implementer-light.toml) | [`flash`](agents/agy/specwright-implementer-light.md) | Same instructions and tools as the full implementer. Gets each delegated LIGHT group with `cheap_tier.enabled: true` (ADR 0013) |
+| `specwright-reviewer` | [`inherit`](agents/claude/specwright-reviewer.md) | [`pi/slow`](agents/omp/specwright-reviewer.md) | Not shipped | [`pro`](agents/agy/specwright-reviewer.md) | Reviews designs and pre-ship changes when no reviewer CLI is available or `review.cross_model: false` |
 
 The Antigravity fallback reviewer can write its named report and run read-only Git and OpenSpec commands. Its instructions and Antigravity's permissions limit that access; it does not have Specwright's CLI reviewer isolation.
 
-Edit the installed `model:` line to override a default. Update keeps the edit. OMP maps model roles in `~/.omp/agent/config.yml`. Both OMP implementers use `pi/smol`, so the cheap tier changes nothing there unless the full implementer uses a different role.
+OMP's full implementer uses the `@default` role. The light implementer uses `pi/smol`; OMP configures these roles in `~/.omp/agent/config.yml`. In Codex, use a model your plan or provider offers if the shipped light model is unavailable. Edit the installed agent definition to set a model explicitly.
 
 ### Commands
 
@@ -752,15 +767,15 @@ github:
   # fence: true                 # default verifies a stored gh login; false uses caller credentials
   login: my-bot-account         # pushes, PRs, replies; empty = the active gh account, resolved once per run and fenced
   review_request:
-    body: "@codex review"       # posted once per new PR; empty = none
+    body: "@tagged-bot review"  # posted once per new PR; empty = none
     login: my-account
     after_fixes: true           # post again after each pushed fix round (reviewers that only run when tagged)
 
 review:
   cross_model: true             # false = design and pre-ship reviews use the specwright-reviewer agent, never another model's CLI
-  order: [codex, claude, omp]   # built-in or registered reviewer names; the current harness is skipped
-  models: { omp: "@slow" }      # per route; omit = the CLI's default (OMP: @default)
-  thinking: { codex: high }     # per route; omp only with a provider/id model
+  order: [codex, claude, omp]   # built-in default; skips the current harness
+  # models: { omp: "provider/model-id" }  # replace with a model or role; default OMP role: @default
+  # thinking: { codex: high }   # example Codex reasoning effort; OMP requires a provider/id model
   timeout: 20m                  # a review still running after this fails
   max_diff_kb: 1024             # pre-ship input bound (code + store diff); over it no review runs
   preship: true                 # false = no pre-ship review and no ship / local-merge gate
@@ -863,10 +878,10 @@ Write patterns in single quotes so backslashes stay as written. Three common sha
 ```yaml
 pr:
   reviewers:
-    sha-bot:                    # posts "**Reviewed commit:** `<sha>`" when done
+    sha-bot:                    # posts "Commit checked: <sha>" when done
       role: required
       report:
-        sha_pattern: 'Reviewed commit:\*\* `([0-9a-f]{7,40})`'
+        sha_pattern: 'Commit checked: ([0-9a-f]{7,40})'
     check-bot:                  # finishes a check run named after itself
       role: advisory
       timeout: 15m
@@ -972,7 +987,7 @@ Specwright works with [OpenSpec stores](https://github.com/Fission-AI/OpenSpec) 
 |---|---|
 | T1 Components | adds a component, or touches 3+ with directed relationships |
 | T2 State | adds or changes persistent state, caches, or a 3+ state machine |
-| T3 Concurrency | adds background work, workers/isolates, async pipelines, retries |
+| T3 Concurrency | adds background work, workers (processes, threads or isolates), async pipelines, timers, retries |
 | T4 Boundaries | touches a data format, migration, shared interface, IPC or external system |
 | T5 Volume | handles data or work that can grow without a fixed bound |
 | T6 Risk | involves security, money, data loss, or unrecoverable user data |

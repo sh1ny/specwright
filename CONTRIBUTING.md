@@ -41,7 +41,7 @@ The build workflow packages the same LF notice bytes and SHA-256 sidecar for eve
 | Edit this | Installed copy (git-ignored) |
 |---|---|
 | `skills/specwright-*/` | `.claude/skills/`, `.agents/skills/` |
-| `agents/claude/`, `agents/omp/`, `agents/agy/` | `.claude/agents/`, `.omp/agents/`, `.agents/agents/` |
+| `agents/claude/`, `agents/omp/`, `agents/codex/`, `agents/agy/` | `.claude/agents/`, `.omp/agents/`, `.codex/agents/`, `.agents/agents/` |
 | `schemas/specwright/` | `openspec/schemas/specwright/` |
 | `templates/openspec/` | `openspec/config.yaml`, `openspec/specwright.yaml` (merged by dotted path; commented-out template keys are optional) |
 | `VERSION` | `openspec/.specwright/VERSION` |
@@ -61,7 +61,7 @@ Your agent follows the installed copies, not the source. A change that edits a s
 - **Commits:** `<type>(<scope>): <summary>`, at most 72 characters, where `<scope>` is the change name or the skill touched (`fix(specwright-pr): ...`). Stage files by name, never `git add -A`.
 - **Skills and schema text are instructions for agents.** Keep them terse and imperative: every step checkable, every stop condition explicit, no explanatory padding. Say what to do when a check fails, not just what to check.
 - **README follows behaviour.** A change to a skill's triggers, settings, modes or messages updates the matching README table or section in the same change.
-- **Implementer twins:** `agents/<harness>/specwright-implementer-light.md` is `specwright-implementer.md` word for word apart from `name`, `description` and `model`. Copy every implementer body or frontmatter edit to its light twin in the same change; `TestCheapTier` in `evals/git-workflow/test_instructions.py` fails and names both files when they drift.
+- **Implementer twins:** The full and light implementers in each `agents/<harness>/` share their instructions and tools. Only name, description and model settings differ. Codex roles are TOML; the other roles are Markdown. Copy instruction or tool edits to the light twin in the same change; `TestCheapTier` in `evals/git-workflow/test_instructions.py` checks the pair.
 - **Settings:** a new `specwright.yaml` key goes into `templates/openspec/specwright.yaml` with a comment and a safe default, and into the README settings example.
 
 ## Testing
@@ -96,4 +96,4 @@ Your agent follows the installed copies, not the source. A change that edits a s
 
 PRs are reviewed by the bots listed under `pr.reviewers` in `openspec/specwright.yaml`; `specwright-pr` **watch** waits for them and answers every finding. Reviewers that only run when tagged (Codex) need their request posted again after every pushed round.
 
-Before the first PR, `specwright-commit` runs pre-ship review on the finished change. The [checked-in settings](openspec/specwright.yaml) enable cross-model review and try OMP, Codex, then Claude, skipping the current harness. Watch does not request new reviews for an archive-only commit when `pr.review_after_archive: false`.
+Before the first PR, `specwright-commit` runs pre-ship review on the finished change. The [project settings](openspec/specwright.yaml) list the reviewer routes in `review.order`; selection skips the current harness. Watch does not request new reviews for an archive-only commit when `pr.review_after_archive: false`.

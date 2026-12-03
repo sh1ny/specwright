@@ -34,7 +34,7 @@ Decides which Specwright work may run on a cheaper model tier, the setting that 
 - **THEN** apply treats the cheap tier as off and says once that the setting could not be read
 
 ### Requirement: The light implementer is a pinned copy of the implementer
-Specwright SHALL ship `specwright-implementer-light` for Claude Code, OMP and Antigravity, pinned to `haiku`, `pi/smol` and `flash`, respectively. It SHALL ship Antigravity's full implementer with `model: pro`. The two implementers for a harness SHALL differ only in name, description and model. Install and update SHALL copy both definitions, preserving existing installed model overrides.
+Specwright SHALL ship light implementers for Claude Code, OMP, Antigravity and Codex pinned to `haiku`, `pi/smol`, `flash` and `gpt-6-luna`, respectively. The full OMP role SHALL use `@default`, the full Antigravity role SHALL use `pro`, and the full Codex role SHALL inherit Codex's subagent defaults. Twins SHALL differ only in name, description and model settings. Install and update SHALL copy both, keeping model overrides except the exact previous shipped full OMP model line.
 
 #### Scenario: Light implementer matches the implementer
 - **WHEN** the skill-text tests compare `agents/claude/specwright-implementer-light.md` with `agents/claude/specwright-implementer.md`
@@ -52,11 +52,27 @@ Specwright SHALL ship `specwright-implementer-light` for Claude Code, OMP and An
 - **WHEN** either shipped Antigravity definition changes its model pin, or the pair differs anywhere outside `name`, `description` and `model`
 - **THEN** the twin check fails and reports the Antigravity pair or the incorrect model
 
+#### Scenario: Codex ships distinct tiers
+- **WHEN** Codex receives the installed native full and light roles without model overrides
+- **THEN** the full role inherits the native defaults, the light role uses `gpt-6-luna` at `high` reasoning effort, and the roles have identical developer instructions and non-model configuration
+
+#### Scenario: A Codex definition drifts from the shipped pair
+- **WHEN** the shipped Codex light role changes its model or reasoning pin, the full role gains a model or reasoning key, or the pair differs anywhere outside name, description and model settings
+- **THEN** the twin check fails and names the Codex pair or the incorrect setting
+
+#### Scenario: Upgrade from the old full OMP default
+- **WHEN** `sw update` installs the full OMP implementer with the new default over the exact old `model: pi/smol` line
+- **THEN** the update uses the newly shipped `model: "@default"` for the full implementer and leaves the light implementer's model alone. When an OMP target is selected, the install report says that it replaces the exact old full `model: pi/smol` line and explains how to select `pi/smol` again.
+
+#### Scenario: Keep a different OMP override
+- **WHEN** the installed full OMP implementer has a model line other than the exact old shipped `model: pi/smol` line
+- **THEN** the update retains that whole installed model line
+
 ### Requirement: A LIGHT change's groups go to the cheap implementer
-With the cheap tier on, apply SHALL send every LIGHT group to `specwright-implementer-light`, including small groups. FULL changes SHALL use `specwright-implementer` under the existing rule. If the light implementer is unavailable, apply SHALL use the full implementer and say so once. The orchestrator SHALL verify and commit either way. In Antigravity, these rules apply only when its native full implementer is available; otherwise apply works inline.
+With the cheap tier on, apply SHALL send every LIGHT group to the native `specwright-implementer-light`, including small groups. FULL changes SHALL use `specwright-implementer` under the existing rule. If the light implementer is unavailable, apply SHALL use the native full implementer and say so once. These dispatch rules only apply when the native full implementer is available. The orchestrator SHALL verify and commit either way.
 
 #### Scenario: LIGHT change with the tier on
-- **WHEN** `cheap_tier.enabled` is `true`, the change's design has `TIER: LIGHT`, and `specwright-implementer-light` is available (in Antigravity, both native implementers are available)
+- **WHEN** `cheap_tier.enabled` is `true`, the change's design has `TIER: LIGHT`, and both native implementers are available
 - **THEN** every group, a one-edit group included, goes to `specwright-implementer-light`, and the orchestrator re-runs each task's verification before it commits
 
 #### Scenario: FULL change with the tier on

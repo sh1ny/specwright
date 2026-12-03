@@ -185,9 +185,10 @@ buildGroups(
       });
       continue;
     }
+    final extension = kind == 'codex' ? '.toml' : '.md';
     final files = [
       for (final e in Directory(adir).listSync(followLinks: false))
-        if (_base(e.path).endsWith('.md')) _base(e.path),
+        if (_base(e.path).endsWith(extension)) _base(e.path),
     ]..sort();
     final g = makeGroup('agents-${i + 1}-$kind', 'agents', d, [
       for (final n in files) (n, 'file', '$adir/$n'),
@@ -199,7 +200,7 @@ buildGroups(
       final found = [
         for (final e in dir.listSync(followLinks: false))
           if (_base(e.path).startsWith('specwright-') &&
-              _base(e.path).endsWith('.md') &&
+              _base(e.path).endsWith(extension) &&
               FileSystemEntity.isFileSync(e.path) &&
               !files.contains(_base(e.path)))
             _base(e.path),

@@ -12,6 +12,7 @@ import re
 import sys
 import tempfile
 import time
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -280,6 +281,94 @@ class TestStage(Base):
         want = (dl / "agents" / "claude" / "specwright-implementer.md").read_bytes()
         self.assertEqual(first.read_bytes(), want.replace(b"model: sonnet", b"model: opus"))
         self.assertEqual(sec.read_bytes(), want.replace(b"model: sonnet", b"model: haiku"))
+
+    def test_codex_roles_stage_and_swap(self):
+        co = self.checkout(None, skills_dirs=(".agents/skills",),
+                           agents=(("codex", ".codex/agents"), ("agy", ".agents/agents")))
+        dl = self.download(provision=False)
+        name, light = "specwright-implementer.toml", "specwright-implementer-light.toml"
+        user = self.tmp / "custom-codex-home" / "agents"
+        user.mkdir(parents=True)
+        installed = user / name
+        installed.write_bytes(b"model = 'team-model' # user choice\nmodel_reasoning_effort = 'medium'\n"
+                              b"developer_instructions = 'previous instructions'\n[unrelated]\nmodel = 'discard'\n")
+        orphan = user / "specwright-retired.toml"
+        orphan.write_bytes(b'name = "specwright-retired"\n')
+        other = user / "team-review.toml"
+        other.write_bytes(b'name = "team-review"\n')
+        before = fx.tree(user)
+        extra = ("--agents", f"codex={fx.posix(user)}")
+        code, doc, err = self.run_sub("plan", *extra)
+        self.assertEqual(code, 0, (doc, err))
+        targets = {target["name"] for target in doc["targets"] if target["dir"] == fx.posix(co.agents["codex"])}
+        self.assertEqual(targets, {name, light}, doc)
+        self.assertEqual({row["name"] for row in doc["orphans"]}, {orphan.name})
+        code, doc, err = self.run_sub("stage", *extra)
+        self.assertEqual(code, 0, (doc, err))
+        self.assertEqual(fx.tree(user), before)
+        self.assertFalse((co.agents["codex"] / name).exists())
+        code, doc, err = self.run_sub("swap", *extra)
+        self.assertEqual(code, 0, (doc, err))
+        for role in (name, light):
+            self.assertEqual((co.agents["codex"] / role).read_bytes(), (dl / "agents" / "codex" / role).read_bytes())
+        self.assertEqual((co.agents["agy"] / "specwright-implementer.md").read_bytes(),
+                         (dl / "agents" / "agy" / "specwright-implementer.md").read_bytes())
+        expected = tomllib.loads((dl / "agents" / "codex" / name).read_text(encoding="utf-8"))
+        expected.update(model="team-model", model_reasoning_effort="medium")
+        self.assertEqual(tomllib.loads(installed.read_text(encoding="utf-8")), expected)
+        self.assertEqual((user / light).read_bytes(), (dl / "agents" / "codex" / light).read_bytes())
+        self.assertEqual(orphan.read_bytes(), before[orphan.name])
+        self.assertEqual(other.read_bytes(), before[other.name])
+
+    def test_malformed_codex_role_stops_before_staging(self):
+        co = self.checkout(None, agents=(("codex", ".codex/agents"),))
+        self.download(provision=False)
+        target = co.agents["codex"]
+        target.mkdir(parents=True)
+        installed = target / "specwright-implementer.toml"
+        for bad in (b'model = "missing close\n', b'model = "\xff"\n'):
+            with self.subTest(bad=bad):
+                installed.write_bytes(bad)
+                before = {path: data for path, data in fx.snapshot(co.code).items() if not path.endswith("/")}
+                code, doc, err = self.run_sub("stage")
+                self.assertEqual(code, 1, (doc, err))
+                self.assertEqual(doc["error"], "bad_agent_config")
+                self.assertIn(fx.posix(installed), doc["message"])
+                self.assertEqual({path: data for path, data in fx.snapshot(co.code).items()
+                                  if not path.endswith("/")}, before)
+                self.assertEqual(self.staging_dirs(), [])
+                self.assertFalse(co.journal.exists())
+                self.assertFalse(co.lock.exists())
+
+    def test_omp_migrates_only_exact_previous_full_default(self):
+        co = self.checkout(None, agents=(("omp", ".omp/agents"),))
+        dl = self.download(provision=False)
+        project = co.agents["omp"]
+        user = self.tmp / "home" / ".omp" / "agents"
+        name, light = "specwright-implementer.md", "specwright-implementer-light.md"
+        for directory in (project, user):
+            directory.mkdir(parents=True)
+            (directory / light).write_bytes((dl / "agents" / "omp" / light).read_bytes())
+        fresh = (dl / "agents" / "omp" / name).read_bytes()
+        (project / name).write_bytes(fresh.replace(b'model: "@default"', b"model: pi/smol", 1))
+        override = fresh.replace(b'model: "@default"', b'model: "pi/smol"', 1)
+        (user / name).write_bytes(override)
+        for sub in ("stage", "swap"):
+            code, doc, err = self.run_sub(sub, "--agents", f"omp={fx.posix(user)}")
+            self.assertEqual(code, 0, (doc, err))
+        self.assertEqual((project / name).read_bytes(), fresh)
+        self.assertEqual((project / light).read_bytes(), (dl / "agents" / "omp" / light).read_bytes())
+        self.assertEqual((user / name).read_bytes(), override)
+
+    def test_missing_codex_agent_kind_refuses(self):
+        co = self.checkout(None, agents=(("codex", ".codex/agents"),))
+        dl = self.download(provision=False)
+        fx.rmtree(dl / "agents" / "codex")
+        before = fx.snapshot(co.code)
+        code, doc, err = self.run_sub("plan")
+        self.assertEqual(code, 1, (doc, err))
+        self.assertIn("agents/codex", next(row["message"] for row in doc["refusals"] if row["code"] == "agent_kind"))
+        self.assertEqual(fx.snapshot(co.code), before)
 
 
 class TestRecover(Base):

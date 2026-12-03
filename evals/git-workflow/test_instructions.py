@@ -7,6 +7,7 @@ follows it; branch-state and stop paths are covered by the agent evals in evals.
 Run: python -m unittest discover evals/git-workflow -p "test_instructions.py"
 """
 import re
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -15,6 +16,8 @@ CLAUDE_AGENTS = [ROOT / "agents" / "claude" / f"specwright-{n}.md" for n in ("im
 OMP_AGENTS = [ROOT / "agents" / "omp" / f"specwright-{n}.md" for n in ("implementer", "reviewer")]
 AGY_AGENTS = [ROOT / "agents" / "agy" / f"specwright-{n}.md"
               for n in ("implementer", "implementer-light", "reviewer")]
+CODEX_AGENTS = [ROOT / "agents" / "codex" / f"specwright-{n}.toml"
+                for n in ("implementer", "implementer-light")]
 SCHEMA = ROOT / "schemas" / "specwright" / "schema.yaml"
 ROADMAP = ROOT / "skills" / "specwright-roadmap" / "SKILL.md"
 README = ROOT / "README.md"
@@ -124,6 +127,25 @@ class AgentDelegation(unittest.TestCase):
             report = body[body.find("Report, in this shape"):]
             self.assertRegex(report, r"(?m)^- Skills:", f"{p.name}: the report shape has no Skills line")
 
+    def test_codex_role_reads_only_packet_skills(self):
+        body = tomllib.loads(read(CODEX_AGENTS[0]))["developer_instructions"]
+        rule = find_block(body, LOAD_NAMED, r"`SKILL\.md`", r"\bpath\b")
+        self.assertIsNotNone(rule)
+        self.assertRegex(rule, r"(?i)before working")
+        self.assertRegex(rule, r"(?i)only the skills the packet names")
+        self.assertRegex(rule, r"(?i)report any named skill.*could not be loaded")
+        self.assertRegex(rule, r"(?i)never invoke.*`specwright-\*`")
+        self.assertIn("Do not commit, push, tick checkboxes", body)
+
+    def test_reviewer_fallback_requires_the_running_harness(self):
+        review = read(ROOT / "skills" / "specwright-review" / "SKILL.md")
+        fallback = flat(find_block(review, r"`subagent`.*dispatch") or "")
+        self.assertRegex(fallback, r"native.*`specwright-reviewer`.*by name")
+        self.assertRegex(fallback, r"running harness")
+        self.assertRegex(fallback, r"stop.*another harness|another harness.*stop")
+        self.assertRegex(fallback, r"external worker")
+        self.assertRegex(review, r"(?i)in Codex, if no compatible fallback is installed.*enable cross-model review")
+
     def test_schema_packets_and_review_requests_name_skills_or_none(self):
         apply = schema_block("apply:")
         deleg = apply[apply.find("DELEGATION"):]
@@ -164,6 +186,51 @@ class AgentDelegation(unittest.TestCase):
         self.assertRegex(targets, r"(?i)(once|one target).{0,80}\.agents/skills/|\.agents/skills/.{0,80}(once|one target)")
         self.assertIn("openspec init --tools antigravity", targets)
         self.assertIn("--agents agy=<dir>", update)
+
+    def test_codex_install_targets_are_native(self):
+        text = read(README)
+        targets = flat(step(text, "Step 2") or "")
+        self.assertRegex(targets, r"Codex: skills.*?`\.agents/skills/`.*?`\.codex/agents/`")
+        self.assertRegex(targets, r"`\$CODEX_HOME/agents/`.*?`~/\.codex/agents/`")
+        self.assertRegex(targets, r"Codex.*?project.*?trusted")
+        self.assertIn("--agents codex=<dir>", step(text, "Step 4") or "")
+        check = flat(step(text, "Step 3") or "")
+        self.assertRegex(check, r"download>/agents/<kind>/.*?Codex.*?missing.*?supporting tag or `main`")
+
+    def test_omp_install_report_explains_migration(self):
+        report = flat(step(read(README), "Step 8") or "")
+        self.assertRegex(report, r"OMP.*?exact.*?`model: pi/smol`.*?`model: \"@default\"`")
+        self.assertRegex(report, r"keep.*?`model: \"pi/smol\"`")
+
+    def test_reviewer_examples_use_placeholders(self):
+        readme = read(README)
+        settings = read(ROOT / "templates" / "openspec" / "specwright.yaml")
+        for label, example in (("README", readme), ("settings template", settings)):
+            with self.subTest(example=label):
+                self.assertIn("@tagged-bot review", example)
+                self.assertIn("Commit checked: ([0-9a-f]{7,40})", example)
+                self.assertNotIn("@codex review", example)
+                self.assertNotIn("Reviewed commit:", example)
+                self.assertRegex(example, r"order: \[codex, claude, omp\]\s+# built-in default")
+                self.assertRegex(example, r"codex: high.*# example Codex reasoning effort")
+        self.assertIn("provider/model-id", readme)
+        self.assertIn("<model-id>", settings)
+        self.assertRegex(section(read(CONTRIBUTING), "Reviews"), r"`review\.order`")
+
+    def test_design_examples_match_stack_neutral_triggers(self):
+        readme = read(README)
+        template = read(ROOT / "schemas" / "specwright" / "templates" / "design.md")
+        design = flat(read(SCHEMA))
+        match = re.search(r"T3 Concurrency: (.+?) - anything that can run", design)
+        self.assertIsNotNone(match)
+        examples = match.group(1)
+        self.assertRegex(examples, r"workers \(processes, threads or isolates\)")
+        self.assertIn(f"T3 Concurrency | adds {examples} |", readme)
+        self.assertIn(f"T3 Concurrency ({examples}) |", template)
+        for start, end in (("T1 Components:", "T2 State"), ("T4 Boundaries:", "T5 Volume"),
+                           ("use typed contracts", "keep each component")):
+            clause = design.split(start, 1)[1].split(end, 1)[0]
+            self.assertRegex(clause, r"processes, threads.*workers")
 
     def test_install_report_requires_new_session_for_agents(self):
         s8 = step(read(README), "Step 8")
@@ -2159,6 +2226,23 @@ class TestCheapTier(unittest.TestCase):
         omp_light, omp_base = self.pair("omp")
         self.assertRegex(frontmatter(read(omp_light))[0], r"(?m)^spawns: \[\]$", "the OMP light implementer lacks the same spawns")
 
+    def test_codex_model_tiers_are_native_twins(self):
+        full, light = (tomllib.loads(read(p)) for p in CODEX_AGENTS)
+        self.assertEqual(full.pop("name"), "specwright-implementer")
+        self.assertEqual(light.pop("name"), "specwright-implementer-light")
+        self.assertTrue(full.pop("description").strip())
+        self.assertIn("LIGHT", light.pop("description"))
+        for key in ("model", "model_reasoning_effort"):
+            self.assertNotIn(key, full, f"{CODEX_AGENTS[0]} must inherit {key}")
+        self.assertEqual(light.pop("model"), "gpt-6-luna")
+        self.assertEqual(light.pop("model_reasoning_effort"), "high")
+        self.assertEqual(full, light, "Codex implementer and light implementer must be twins")
+
+    def test_omp_full_uses_omp_default_role(self):
+        light, full = self.pair("omp")
+        self.assertRegex(frontmatter(read(full))[0], r'(?m)^model: "@default"$')
+        self.assertRegex(frontmatter(read(light))[0], r"(?m)^model: pi/smol$")
+
     def test_light_implementer_drift_names_both_files(self):
         import shutil
         import tempfile
@@ -2231,6 +2315,27 @@ class TestCheapTier(unittest.TestCase):
         self.assertRegex(rule, r"Antigravity invocation.*?(fails|no complete).*?stop the group")
         self.assertRegex(rule, r"do not tick, commit or start another implementer")
         self.assertRegex(rule, r"confirm.*?has stopped.*?inspect.*?partial edits")
+
+    def test_codex_uses_named_native_implementers(self):
+        rule = apply_delegation()
+        self.assertRegex(rule, r"Codex.*?`spawn_agent`.*?`agent_type`")
+        self.assertRegex(rule, r"`agent_type`.*?`fork_turns: \"none\"`")
+        self.assertRegex(rule, r"`agent_type`.*?without overriding (the )?model")
+        self.assertRegex(rule, r"fresh (Codex |native )?(subagent|worker).*?one task group")
+
+    def test_missing_native_full_implementer_runs_inline(self):
+        rule = apply_delegation()
+        self.assertRegex(rule, r"`specwright-implementer`.*?by name.*?unavailable.*?implement inline")
+        self.assertRegex(rule, r"implement inline even if the light implementer is available")
+        self.assertRegex(rule, r"(?i)another harness.*?definition.*?another CLI.*?external worker")
+        self.assertRegex(rule, r"Do not try a dispatch to check availability")
+
+    def test_codex_does_not_repeat_an_unconfirmed_dispatch(self):
+        rule = apply_delegation()
+        self.assertRegex(rule, r"Codex.*?`wait_agent`.*?completion report")
+        self.assertRegex(rule, r"Codex.*?fails.*?stop the group.*?do not tick, commit")
+        self.assertRegex(rule, r"stop the group.*?do not.*?implement inline.*?start another")
+        self.assertRegex(rule, r"`close_agent`.*?`interrupt_agent`.*?confirm.*?inspect.*?partial edits")
 
 
 def flat(text):
