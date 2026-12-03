@@ -1765,10 +1765,24 @@ class RecordGateTests(Base):
         self.assertEqual(out["reviewed_heads"], {"code": reviewed})
         self.assertEqual(out["heads"], {"code": self.head(self.code)})
 
-    def test_gate_accepts_legacy_archive_with_scope_trailer(self):
+    def test_gate_accepts_legacy_archive_with_identity_trailer(self):
+        reviewed = self.head(self.code)
+        self.record({"summary": "ok", "findings": []})
+        self.archive(self.code, subject=ARCHIVE_SUBJECT + "\n\nCo-authored-by: A <a@example.com>")
+        self.assertTrue(self.archive_only(reviewed, self.head(self.code))["archive_only"])
+        out = self.gate()
+        self.assertEqual(out["status"], "pass")
+        self.assertEqual(out["reviewed_heads"], {"code": reviewed})
+
+    def test_archive_only_rejects_missing_archive_trailer(self):
         base = self.head(self.code)
-        self.archive(self.code, subject=ARCHIVE_SUBJECT + f"\n\nSpecwright-Change: {CHANGE}")
-        self.assertTrue(self.archive_only(base, self.head(self.code))["archive_only"])
+        self.archive(self.code)
+        for marker in ("Specwright-Change", "Specwright-Merge"):
+            with self.subTest(marker=marker):
+                self.git(self.code, "commit", "--amend", "-qm", f"{ARCHIVE_SUBJECT}\n\n{marker}: {CHANGE}")
+                out = self.archive_only(base, self.head(self.code))
+                self.assertFalse(out["archive_only"], out)
+                self.assertIn(f"Specwright-Archive: {CHANGE}", out["reason"])
 
     def test_gate_accepts_archive_trailer(self):
         reviewed = self.head(self.code)

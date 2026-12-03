@@ -1539,13 +1539,22 @@ class TestStoreNotes(GhFlow):
         self.assertEqual(fx.git(store, "tag"), "")
         self.assertIn("X reason.", fx.git(self.work, "tag", "-l", "--format=%(contents)", "v0.4.2"))
 
-    def test_local_mode_uses_merge_subject(self):
+    def test_local_mode_uses_legacy_merge_subject_with_identity_trailer(self):
         self.code(finish="local", version="0.4.0")
         store = fx.make_store(self.tmp, [("add-w", "W reason.", False), ("add-v", "V reason.", False)])
         fx.local_merge(self.work, "add-w", "0.4.1")
+        fx.git(self.work, "commit", "--amend", "-qm", "merge: add-w\n\nCo-authored-by: A <a@example.com>")
         doc = self.store_status(store, "0.4.1")
         self.assertEqual(doc["changes"], [{"name": "add-w", "why": "W reason.", "pr": None}])
         self.assertFalse([c for c in self.gh_calls() if c["argv"][0] == "api"])  # no PR discovery in local mode
+
+    def test_local_mode_leaves_out_merge_without_role_trailer(self):
+        self.code(finish="local", version="0.4.0")
+        store = fx.make_store(self.tmp, [("add-w", "W reason.", False)])
+        fx.local_merge(self.work, "add-w", "0.4.1")
+        fx.git(self.work, "commit", "--amend", "-qm", "merge: add-w\n\nSpecwright-Change: add-w")
+        doc = self.store_status(store, "0.4.1")
+        self.assertEqual(doc["changes"], [])
 
     def test_local_merge_marker_outlives_subject_setting(self):
         self.code(finish="local", version="0.4.0")
