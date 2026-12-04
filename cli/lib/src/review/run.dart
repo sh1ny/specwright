@@ -1693,29 +1693,33 @@ class _ReviewOperations {
     final metadata = await _gitOut(dir, [
       'log',
       '-1',
-      '--format=%s%x00${workflowTrailer(archiveTrailer)}%x00${workflowTrailer(changeTrailer)}',
+      '--format=%s%x00${workflowTrailer(archiveTrailer)}%x00${workflowTrailer(changeTrailer)}%x00${workflowTrailer(mergeTrailer)}',
       sha,
     ]);
     final message = metadata.split('\x00');
-    final subject = message.first;
-    if (message.length != 3) {
+    if (message.length != 4) {
       return (false, 'invalid archive commit metadata');
     }
-    final subjectPattern = RegExp(
-      '^[A-Za-z][\\w-]*!?\\(${RegExp.escape(change)}\\): archive change\$',
-    );
-    if (message[2].isNotEmpty && singleWorkflowTrailer(message[2]) != change) {
+    final archive = message[1];
+    final scope = message[2];
+    if (scope.isNotEmpty && singleWorkflowTrailer(scope) != change) {
       return (false, 'commit does not record $changeTrailer: $change');
     }
-    if (message[1].isNotEmpty) {
-      if (singleWorkflowTrailer(message[1]) != change) {
+    if (archive.isNotEmpty || scope.isNotEmpty || message[3].isNotEmpty) {
+      if (singleWorkflowTrailer(archive) != change) {
         return (false, 'commit does not record $archiveTrailer: $change');
       }
-    } else if (!subjectPattern.hasMatch(subject)) {
-      return (
-        false,
-        'subject ${_pyRepr(subject)} is not \'<type>($change): archive change\'',
+    } else {
+      final subject = message.first;
+      final subjectPattern = RegExp(
+        '^[A-Za-z][\\w-]*!?\\(${RegExp.escape(change)}\\): archive change\$',
       );
+      if (!subjectPattern.hasMatch(subject)) {
+        return (
+          false,
+          'subject ${_pyRepr(subject)} is not \'<type>($change): archive change\'',
+        );
+      }
     }
     final capabilities = <String>{};
     final specDir = '$prefix/changes/$change/specs/';

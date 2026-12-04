@@ -866,11 +866,14 @@ class TestRange(BatchRepo):
     def test_non_github_pr_mode_prepares_store_notes_for_manual_merge(self):
         self.batch_repo(remote=True)
         store = fx.make_store(self.tmp, [('released', 'Include this.', False),
-                                         ('not-merged', 'Do not include this.', False)])
+                                         ('not-merged', 'Do not include this.', False),
+                                         ('archive-marker', 'Not merge evidence.', False)])
         fx.commit(self.work, 'merge: released', allow_empty=True)
+        fx.commit(self.work, 'merge: archive-marker\n\nSpecwright-Archive: archive-marker', allow_empty=True)
         doc = self.prepared('0.6.0', '--store', str(store))
         self.assertIn('Include this.', doc['notes'])
         self.assertNotIn('Do not include this.', doc['notes'])
+        self.assertNotIn('Not merge evidence.', doc['notes'])
         self.assertIsNone(doc['handoff'])
 
     def test_unreadable_store_marker_cannot_admit_planning_only_change(self):

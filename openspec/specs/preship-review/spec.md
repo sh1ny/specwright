@@ -206,11 +206,19 @@ The pre-ship brief SHALL ask the reviewer to check every `## Carried constraints
 
 ### Requirement: Custom archive evidence does not relax the gate
 
-A commit with a custom archive subject SHALL qualify for prior-head review carryover only with the exact `Specwright-Archive` trailer and the existing archive-only range and path checks. A marker SHALL NOT permit any unrelated file change. The existing subject form still qualifies under the same checks.
+A commit with a `Specwright-Change`, `Specwright-Archive` or `Specwright-Merge` trailer SHALL qualify as archive-only only with one `Specwright-Archive` trailer naming the exact change. Any `Specwright-Change` trailer SHALL be single and agree. With none of those markers, the legacy archive subject SHALL qualify, even with identity trailers. The same range and path checks SHALL apply to both forms.
 
 #### Scenario: Custom subject on an archive-only commit
 - **WHEN** the sole commit after the reviewed head has `Specwright-Archive: fix-export` and changes only the paths allowed for that archive
 - **THEN** the gate finds the reviewed head's pass and the archive-only check reports true
+
+#### Scenario: Legacy archive with identity attribution
+- **WHEN** the sole commit after the reviewed head has the legacy archive subject and only identity trailers, and changes only the paths allowed for that archive
+- **THEN** the gate finds the reviewed head's pass and the archive-only check reports true
+
+#### Scenario: Marked commit lacks archive evidence
+- **WHEN** the sole commit after the reviewed head has the legacy archive subject and a matching `Specwright-Change` trailer or a `Specwright-Merge` trailer, but no `Specwright-Archive` trailer
+- **THEN** the gate does not reuse the previous review and the archive-only check reports false
 
 #### Scenario: Code change in the archive commit
 - **WHEN** that commit also changes a source file
