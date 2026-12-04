@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SKILL = ROOT / "skills" / "specwright-roadmap" / "SKILL.md"
 TEMPLATE = ROOT / "templates" / "openspec" / "specwright.yaml"
-README = ROOT / "README.md"
+SETTINGS_GUIDE = ROOT / "docs" / "settings.md"
 STRATEGY = ROOT / "skills" / "specwright-roadmap" / "references" / "strategy.md"
 PR_SKILL = ROOT / "skills" / "specwright-pr" / "SKILL.md"
 ARCH = ROOT / "openspec" / "architecture.md"
@@ -328,7 +328,7 @@ class Escalation(unittest.TestCase):
 
 
 class Docs(unittest.TestCase):
-    """The template and the README name the nested key."""
+    """The template and the settings guide name the nested key."""
 
     def test_template_line_commented_inside_project(self):
         text = read(TEMPLATE)
@@ -344,15 +344,15 @@ class Docs(unittest.TestCase):
         self.assertRegex(block, r"(?i)unset")
 
     def test_readme_names_nested_key(self):
-        text = read(README)
+        text = read(SETTINGS_GUIDE)
         m = re.search(r"^project:\s+#.*$", text, re.M)
-        self.assertIsNotNone(m, "README settings block has no project: block")
+        self.assertIsNotNone(m, "the settings guide's settings block has no project: block")
         block = text[m.end(): m.end() + 800]
         self.assertRegex(block.split("\n\n")[0], r"(?m)^\s+#?\s*decision_making:",
-                         "README settings block does not list decision_making under project:")
+                         "the settings guide's settings block does not list decision_making under project:")
         self.assertIn("project.decision_making", text)
         p = find_block(text, r"project\.decision_making", r"roadmap", r"init", r"top-level|decision_making")
-        self.assertIsNotNone(p, "README has no paragraph on the roadmap decision mode")
+        self.assertIsNotNone(p, "the settings guide has no paragraph on the roadmap decision mode")
 
 
 if __name__ == "__main__":

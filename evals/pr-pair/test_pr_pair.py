@@ -660,11 +660,11 @@ class Context(Base):
 
     def test_readme_and_template_report_examples_pass_both_readers(self):
         import textwrap
-        examples = {"README.md": [], "templates/openspec/specwright.yaml": []}
-        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        examples = {"docs/settings.md": [], "templates/openspec/specwright.yaml": []}
+        readme = (ROOT / "docs" / "settings.md").read_text(encoding="utf-8")
         for m in re.finditer(r"^[ \t]*```(?:yaml|yml)[^\n]*\n(.*?)^[ \t]*```", readme, re.S | re.M):
             if "report:" in m.group(1):
-                examples["README.md"].append(textwrap.dedent(m.group(1)))
+                examples["docs/settings.md"].append(textwrap.dedent(m.group(1)))
         tpl = (ROOT / "templates" / "openspec" / "specwright.yaml").read_text(encoding="utf-8").splitlines()
         body = [re.sub(r"^\s*# ?", "", l, count=1) for l in tpl if l.lstrip().startswith("#")]
         for i, line in enumerate(body):  # a commented `key:` and the more-indented comment lines after it

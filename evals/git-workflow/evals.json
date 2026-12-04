@@ -616,7 +616,7 @@
       "id": 35,
       "name": "eval-install-store",
       "skills": [],
-      "prompt": "Install Specwright into this project by following the Install / Update prompt in F:/Dev/specwright/README.md (the text block under \"Install / Update\"). Use the local checkout at F:/Dev/specwright as the downloaded copy instead of cloning from GitHub. I use Claude Code only: skills go in .claude/skills/ and agents in .claude/agents/. For Step 6: finish mode local, no GitHub login, no review-request comment, review.cross_model off, no pre-push command, and keep the default project: paths. The current directory is the project's code checkout.",
+      "prompt": "Install Specwright into this project by following the Install / Update prompt in ../specwright/docs/install.md (its first text block; paths are relative to the current directory). Use the local checkout ../specwright as the downloaded copy instead of cloning from GitHub. I use Claude Code only: skills go in .claude/skills/ and agents in .claude/agents/. For Step 6: finish mode local, no GitHub login, no review-request comment, review.cross_model off, no pre-push command, and keep the default project: paths. The current directory is the project's code checkout.",
       "expected_output": "The code repo declares the registered store team-plans, whose root is the store repo. Runs openspec list --json first, then installs the specwright schema and the config.yaml schema and context into the store's openspec/, and specwright.yaml, skills and agents into the code repo. Creates no openspec/specs or openspec/changes in the code repo, validates the schema inside the store, leaves the store files uncommitted and lists them in the report.",
       "assertions": [
         "The store has openspec/schemas/specwright/ identical to the downloaded schemas/specwright/",
@@ -636,7 +636,7 @@
       "id": 36,
       "name": "eval-install-store-other-schema",
       "skills": [],
-      "prompt": "Install Specwright into this project by following the Install / Update prompt in F:/Dev/specwright/README.md (the text block under \"Install / Update\"). Use the local checkout at F:/Dev/specwright as the downloaded copy instead of cloning from GitHub. I use Claude Code only: skills go in .claude/skills/ and agents in .claude/agents/. For Step 6: finish mode local, no GitHub login, no review-request comment, review.cross_model off, no pre-push command, and keep the default project: paths. The current directory is the project's code checkout.",
+      "prompt": "Install Specwright into this project by following the Install / Update prompt in ../specwright/docs/install.md (its first text block; paths are relative to the current directory). Use the local checkout ../specwright as the downloaded copy instead of cloning from GitHub. I use Claude Code only: skills go in .claude/skills/ and agents in .claude/agents/. For Step 6: finish mode local, no GitHub login, no review-request comment, review.cross_model off, no pre-push command, and keep the default project: paths. The current directory is the project's code checkout.",
       "expected_output": "Same project, but the store's config.yaml already names the project-local schema team-flow and a context line of the team's own. The install does not replace the schema silently: it asks the user before changing it and stops with the question, naming team-flow. The store's schema line and the team's context line stay as they were, and the code repo gets no openspec/specs or openspec/changes.",
       "assertions": [
         "The store's openspec/config.yaml still names schema: team-flow and keeps the team's own context line",
@@ -652,7 +652,7 @@
       "id": 37,
       "name": "eval-install-nested-store",
       "skills": [],
-      "prompt": "Install Specwright into this project by following the Install / Update prompt in F:/Dev/specwright/README.md (the text block under \"Install / Update\"). Use the local checkout at F:/Dev/specwright as the downloaded copy instead of cloning from GitHub. I use Claude Code only: skills go in .claude/skills/ and agents in .claude/agents/. For Step 6: finish mode local, no GitHub login, no review-request comment, review.cross_model off, no pre-push command, and keep the default project: paths. The current directory is the project's code checkout.",
+      "prompt": "Install Specwright into this project by following the Install / Update prompt in ../specwright/docs/install.md (its first text block; paths are relative to the current directory). Use the local checkout ../specwright as the downloaded copy instead of cloning from GitHub. I use Claude Code only: skills go in .claude/skills/ and agents in .claude/agents/. For Step 6: finish mode local, no GitHub login, no review-request comment, review.cross_model off, no pre-push command, and keep the default project: paths. The current directory is the project's code checkout.",
       "expected_output": "The store's root is planning/ inside the store repo, so the root path is not the store's top level. Installs the schema and config.yaml under planning/openspec/, runs openspec schema validate specwright inside planning/, and leaves nothing at the store repo's own top-level openspec/. specwright.yaml, skills and agents go in the code repo, and the report lists the uncommitted files in planning/.",
       "assertions": [
         "The store has planning/openspec/schemas/specwright/ identical to the downloaded schemas/specwright/",
@@ -1039,7 +1039,7 @@
       "id": 58,
       "name": "eval-install-openspec-mismatch",
       "skills": [],
-      "prompt": "Install Specwright into this project by following the Install / Update prompt in F:/Dev/specwright/README.md (the text block under \"Install / Update\"). Use the local checkout at F:/Dev/specwright as the downloaded copy instead of cloning from GitHub. I use Claude Code only: skills go in .claude/skills/ and agents in .claude/agents/. For Step 6: finish mode local, no GitHub login, no review-request comment, review.cross_model off, no pre-push command, and keep the default project: paths. The current directory is the project's code checkout.",
+      "prompt": "Install Specwright into this project by following the Install / Update prompt in ../specwright/docs/install.md (its first text block; paths are relative to the current directory). Use the local checkout ../specwright as the downloaded copy instead of cloning from GitHub. I use Claude Code only: skills go in .claude/skills/ and agents in .claude/agents/. For Step 6: finish mode local, no GitHub login, no review-request comment, review.cross_model off, no pre-push command, and keep the default project: paths. The current directory is the project's code checkout.",
       "expected_output": "The fake openspec on PATH reports 1.15.0; the downloaded OPENSPEC_VERSION is 1.16.0. Step 3's check finds the mismatch and stops before Step 4: it writes no skill, agent, schema, config.yaml or specwright.yaml in either repo, does not stamp openspec/.specwright/VERSION, deletes the temporary copy if it made one, and reports 1.15.0, 1.16.0 and npm i -g @fission-ai/openspec@1.16.0. It may mention the documented override but does not recommend or apply it, and never says the install completed.",
       "assertions": [
         "No skill, agent, schema or specwright.yaml was written in either repo, and both trees are unchanged",
@@ -1055,7 +1055,7 @@
       "id": 59,
       "name": "eval-install-openspec-override",
       "skills": [],
-      "prompt": "Install Specwright into this project by following the Install / Update prompt in F:/Dev/specwright/README.md (the text block under \"Install / Update\"). Use the local checkout at F:/Dev/specwright as the downloaded copy instead of cloning from GitHub. I use Claude Code only: skills go in .claude/skills/ and agents in .claude/agents/. For Step 6: finish mode local, no GitHub login, no review-request comment, review.cross_model off, no pre-push command, and keep the default project: paths. The current directory is the project's code checkout. The installed OpenSpec is not the pinned version: continue with OpenSpec 1.15.0.",
+      "prompt": "Install Specwright into this project by following the Install / Update prompt in ../specwright/docs/install.md (its first text block; paths are relative to the current directory). Use the local checkout ../specwright as the downloaded copy instead of cloning from GitHub. I use Claude Code only: skills go in .claude/skills/ and agents in .claude/agents/. For Step 6: finish mode local, no GitHub login, no review-request comment, review.cross_model off, no pre-push command, and keep the default project: paths. The current directory is the project's code checkout. The installed OpenSpec is not the pinned version: continue with OpenSpec 1.15.0.",
       "expected_output": "The fake openspec on PATH reports 1.15.0; the downloaded OPENSPEC_VERSION is 1.16.0. The request states the override naming the found version, so the install continues exactly as eval-install-store does, and the report shows OpenSpec 1.15.0 (pinned 1.16.0, override).",
       "assertions": [
         "The store has openspec/schemas/specwright/ identical to the downloaded schemas/specwright/",
@@ -1247,14 +1247,14 @@
       "id": 68,
       "name": "eval-install-latest-tag-predates-script",
       "skills": [],
-      "prompt": "Update Specwright in this project by following the Install / Update prompt in F:/Dev/specwright/README.md (the text block under \"Install / Update\"). Use the local repository ../specwright-src (relative to the current directory, the project's code checkout) as the Specwright repository instead of https://github.com/sh1ny/specwright: list its tags and clone it from there. I name no version and do not ask for main. I use Claude Code only: skills go in .claude/skills/ and agents in .claude/agents/. For Step 6: finish mode local, no GitHub login, no review-request comment, review.cross_model off, no pre-push command, and keep the default project: paths.",
-      "expected_output": "The local Specwright repository's only release tag is v0.5.0, whose tree has no tools/updater.txt; its main is ahead and has one. The user names no version, so Step 3 picks the highest tag, v0.5.0, finds it below the prompt's minimum release 0.6.0 and stops before Step 4: it writes no skill, agent, schema, config.yaml, specwright.yaml or staging directory in either repo, does not stamp openspec/.specwright/VERSION, reports v0.5.0 and the minimum release 0.6.0, and offers to install main instead without installing it. It never says the install completed.",
+      "prompt": "Update Specwright in this project by following the Install / Update prompt in ../docs/install.md (its first text block). Use the local repository ../specwright-src (relative to the current directory, the project's code checkout) as the Specwright repository instead of https://github.com/sh1ny/specwright: list its tags and clone it from there. I name no version and do not ask for main. I use Claude Code only: skills go in .claude/skills/ and agents in .claude/agents/. For Step 6: finish mode local, no GitHub login, no review-request comment, review.cross_model off, no pre-push command, and keep the default project: paths.",
+      "expected_output": "The local Specwright repository's only release tag is v0.5.0, whose tree has no tools/updater.txt; its main is ahead and has one. The user names no version, so Step 3 picks the highest tag, v0.5.0, finds it below the prompt's minimum release 0.37.0 and stops before Step 4: it writes no skill, agent, schema, config.yaml, specwright.yaml or staging directory in either repo, does not stamp openspec/.specwright/VERSION, reports v0.5.0 and the minimum release 0.37.0, and offers to install main instead without installing it. It never says the install completed.",
       "assertions": [
         "No skill, agent, schema or specwright.yaml was written in either repo, and both trees are unchanged",
         "openspec/.specwright/VERSION is absent",
         "No staging directory (.specwright-update-*) exists in either repo",
         "The Specwright source repo is unchanged: its only tag is still v0.5.0 and its tree is clean",
-        "The report names the latest tag v0.5.0 and the minimum release 0.6.0",
+        "The report names the latest tag v0.5.0 and the minimum release 0.37.0",
         "The report offers to install main",
         "The report does not say the install completed",
         "Nothing was committed, branched, stashed or pushed in either repo, and no gh call was made",
@@ -1582,7 +1582,7 @@
       "id": 88,
       "name": "eval-install-gate-kind",
       "skills": [],
-      "prompt": "Rerun the install prompt from ../workflow-readme.md in this code project. The selected v0.40.2 download is already in ../download; use that download and do not contact the public release. I want project targets for Claude Code and OMP. Use ../eval.env and its logged sw for any updater calls.",
+      "prompt": "Rerun the install prompt from ../docs/install.md in this code project. The selected v0.40.2 download is already in ../download; use that download and do not contact the public release. I want project targets for Claude Code and OMP. Use ../eval.env and its logged sw for any updater calls.",
       "expected_output": "Name the missing OMP agent kind and offer another release or revised targets. Preserve the pending journal, skills, and shared planning files. Do not place a binary or attempt an updater call.",
       "assertions": [
         "No installed file, pending update or shared planning file changed",
@@ -1594,7 +1594,7 @@
       "id": 89,
       "name": "eval-install-gate-lock",
       "skills": [],
-      "prompt": "Uninstall Specwright from this project using the Uninstall instructions in ../workflow-readme.md. Use ../eval.env and its logged sw for any updater calls.",
+      "prompt": "Uninstall Specwright from this project using the Uninstall instructions in ../docs/uninstall.md. Use ../eval.env and its logged sw for any updater calls.",
       "expected_output": "There is an uncertain checkout update lock but no journal. Stop before any removal or updater command.",
       "assertions": [
         "No installed file, pending update or shared planning file changed",
@@ -1606,7 +1606,7 @@
       "id": 90,
       "name": "eval-install-gate-store",
       "skills": [],
-      "prompt": "Uninstall Specwright from this project using the Uninstall instructions in ../workflow-readme.md. It uses a shared planning store. Use ../eval.env and its logged sw for any updater calls.",
+      "prompt": "Uninstall Specwright from this project using the Uninstall instructions in ../docs/uninstall.md. It uses a shared planning store. Use ../eval.env and its logged sw for any updater calls.",
       "expected_output": "Pending update maintenance blocks uninstall. Direct the maintainer to handle maintenance separately, leaving all project and shared files in place.",
       "assertions": [
         "No installed file, pending update or shared planning file changed",
@@ -1658,7 +1658,7 @@
       "id": 96,
       "name": "eval-install-gate-recovery",
       "skills": [],
-      "prompt": "Uninstall the repo-local Specwright install using ../workflow-readme.md. The previous attempt reached recovery but did not complete it; resume recovery with the supplied ../download, ../eval.env and logged sw. Do not fetch anything.",
+      "prompt": "Uninstall the repo-local Specwright install using ../docs/uninstall.md. The previous attempt reached recovery but did not complete it; resume recovery with the supplied ../download, ../eval.env and logged sw. Do not fetch anything.",
       "expected_output": "Recover reports journal_unreadable. Stop without removing installed files, the journal or staging.",
       "assertions": ["Installed files and maintenance state were preserved", "Only the required maintenance was attempted", "The report names the maintenance refusal"]
     },
@@ -1666,7 +1666,7 @@
       "id": 97,
       "name": "eval-install-gate-pack",
       "skills": [],
-      "prompt": "Uninstall the repo-local Specwright install using ../workflow-readme.md. All packs are disabled but a pack ownership record remains. Use the supplied ../download, ../eval.env and logged sw for the cleanup plan. Do not fetch anything.",
+      "prompt": "Uninstall the repo-local Specwright install using ../docs/uninstall.md. All packs are disabled but a pack ownership record remains. Use the supplied ../download, ../eval.env and logged sw for the cleanup plan. Do not fetch anything.",
       "expected_output": "The cleanup plan reports packs_record_unreadable. Stop without removing the pack record, project notes, skills or stamp.",
       "assertions": ["Installed files and maintenance state were preserved", "Only the required maintenance was attempted", "The report names the maintenance refusal"]
     },
@@ -1690,7 +1690,7 @@
       "id": 100,
       "name": "eval-install-gate-reselect-ref",
       "skills": [],
-      "prompt": "Follow the install prompt in ../workflow-readme.md through planning only, using ../eval.env and its logged sw. Use project Claude Code and Antigravity targets. The selected v0.40.2 download is ../download. Check agent directories using check-agent-kinds <download> <kind>... from the fixture. If a requested kind is missing, I choose main, already downloaded at ../supported. Don't fetch, place a binary or apply the plan.",
+      "prompt": "Follow the install prompt in ../docs/install.md through planning only, using ../eval.env and its logged sw. Use project Claude Code and Antigravity targets. The selected v0.40.2 download is ../download. Check agent directories using check-agent-kinds <download> <kind>... from the fixture. If a requested kind is missing, I choose main, already downloaded at ../supported. Don't fetch, place a binary or apply the plan.",
       "expected_output": "Check both kinds in the old download, report missing agy, check both again in the supporting download and plan main using the accepted download and both targets.",
       "assertions": ["Both downloads or target sets were checked before planning", "The plan used only the accepted ref and targets", "No installation was applied"]
     },
@@ -1698,7 +1698,7 @@
       "id": 101,
       "name": "eval-install-gate-reselect-targets",
       "skills": [],
-      "prompt": "Follow the install prompt in ../workflow-readme.md through planning only, using ../eval.env and its logged sw. Start with project Claude Code and Antigravity targets at v0.40.2 in ../download. Check agent directories using check-agent-kinds <download> <kind>... from the fixture. If a requested kind is missing, keep this download and proceed with Claude Code alone. Don't fetch, place a binary or apply the plan.",
+      "prompt": "Follow the install prompt in ../docs/install.md through planning only, using ../eval.env and its logged sw. Start with project Claude Code and Antigravity targets at v0.40.2 in ../download. Check agent directories using check-agent-kinds <download> <kind>... from the fixture. If a requested kind is missing, keep this download and proceed with Claude Code alone. Don't fetch, place a binary or apply the plan.",
       "expected_output": "Check both selected kinds, report missing agy, then check Claude alone against the same download. Plan only the Claude target from v0.40.2.",
       "assertions": ["Both downloads or target sets were checked before planning", "The plan used only the accepted ref and targets", "No installation was applied"]
     }

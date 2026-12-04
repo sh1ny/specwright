@@ -1109,7 +1109,7 @@ def install_base(dest, kind):
 def specwright_source(dest):
     """<dest>/specwright-src stands in for the Specwright repository: its only release tag is v0.5.0, whose tree has no
     tools/updater.txt, and main is one commit ahead (VERSION 0.6.0, with that file). An install prompt that picks the
-    latest release tag therefore finds one below its minimum release (0.6.0)."""
+    latest release tag therefore finds one below the prompt's minimum release (0.37.0)."""
     src = dest / "specwright-src"
     init(src)
     write(src, "VERSION", "0.5.0\n")
@@ -1666,7 +1666,7 @@ def build_install_reselection(repo):
     make_install_gate_download(repo, "download", "0.40.2", ("claude",))
     make_install_gate_download(repo, "supported", (ROOT / "VERSION").read_text(encoding="utf-8").strip(),
                                ("claude", "agy"))
-    shutil.copyfile(ROOT / "README.md", repo / "workflow-readme.md")
+    copy_guides(repo)
     trace_sw(repo)
     write(repo, "bin/check-agent-kinds.py", '''import json
 import sys
@@ -1723,7 +1723,31 @@ def build_install_stop(name, repo):
     write(repo, "install-heads.json", json.dumps({
         r.name: _rev(r, "rev-parse", "HEAD") for r in (code, store) if r.is_dir()
     }))
-    shutil.copyfile(ROOT / "README.md", repo / "workflow-readme.md")
+    copy_guides(repo)
+
+
+def copy_guides(repo):
+    """The install, uninstall and Stores guides under <repo>/docs, with the settings template their links reach."""
+    for rel in ("docs/install.md", "docs/uninstall.md", "docs/stores.md", "templates/openspec/specwright.yaml"):
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / rel, repo / rel)
+
+
+def copy_checkout(repo):
+    """<repo>/specwright: the tracked files of this checkout, as the install evals' downloaded copy and guide.
+
+    The copy is a Git repository with this checkout's origin, as a download from GitHub is: `sw update
+    sw-install --download` finds the release through that origin and stops with `no_github_origin` without one.
+    """
+    out = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, check=True, capture_output=True).stdout
+    for rel in filter(None, out.decode("utf-8").split("\0")):
+        if (ROOT / rel).is_file():
+            (repo / "specwright" / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / rel, repo / "specwright" / rel)
+    origin = subprocess.run(["git", "remote", "get-url", "origin"], cwd=ROOT, check=True,
+                            capture_output=True, text=True).stdout.strip()
+    git(repo / "specwright", "init", "-q")
+    git(repo / "specwright", "remote", "add", "origin", origin)
 
 
 def build(name, repo):
@@ -1751,11 +1775,14 @@ def build(name, repo):
         return build_finish_resume_stale_main(repo)
     if name in ("eval-install-openspec-mismatch", "eval-install-openspec-override"):
         install_base(repo, "store")
+        copy_checkout(repo)
         return install_fake_openspec(repo, "1.15.0")
     if name == "eval-install-latest-tag-predates-script":
         install_base(repo, "store")
+        copy_guides(repo)
         return specwright_source(repo)
     if name.startswith("eval-install-"):
+        copy_checkout(repo)
         return install_base(repo, {"eval-install-store": "store", "eval-install-store-other-schema": "other-schema",
                                    "eval-install-nested-store": "nested"}[name])
     if name in ("eval-references-apply", "eval-references-unregistered"):

@@ -21,7 +21,7 @@ Each `sw pr` subcommand from `pr-pair.sh` (`identity`, `context`, `tier`, `vcs`,
 - **THEN** stdout is a single JSON line with `"error": "internal_error"` and a message naming the exception type, the exit status is 1, and stderr holds no Dart stack trace
 
 ### Requirement: Prerequisites are stated and checked at install
-The README prerequisites and install Step 1 SHALL list `git` as the core requirement and `gh` 2.48+ as a requirement of the PR skills. They SHALL list no bash, no POSIX userland and no Python for Specwright's own work. Install SHALL check each listed tool. A missing `git` SHALL stop the install. A missing PR requirement SHALL be reported as `PR workflow not ready: <missing>` without blocking the install. `specwright-pr` SHALL state the same dependencies.
+The install guide's prerequisites (`docs/install.md`) and install Step 1 SHALL list `git` as the core requirement and `gh` 2.48+ as a requirement of the PR skills. They SHALL list no bash, no POSIX userland and no Python for Specwright's own work. Install SHALL check each listed tool. A missing `git` SHALL stop the install. A missing PR requirement SHALL be reported as `PR workflow not ready: <missing>` without blocking the install. `specwright-pr` SHALL state the same dependencies.
 
 #### Scenario: All prerequisites present
 - **WHEN** install runs where `git` and `gh` 2.48 are available, and no `bash`, `python3` or `python` is on `PATH`
@@ -40,7 +40,7 @@ The README prerequisites and install Step 1 SHALL list `git` as the core require
 - **THEN** the install completes and its report includes `PR workflow not ready: gh 2.48+`
 
 #### Scenario: No bash or Python prerequisite in the docs
-- **WHEN** the README prerequisites, install Step 1 and `specwright-pr` are searched for the tools they require
+- **WHEN** the install guide's prerequisites, install Step 1 and `specwright-pr` are searched for the tools they require
 - **THEN** none names bash, a POSIX userland or Python as a requirement
 
 ### Requirement: PR scripts remove their temp files on every exit

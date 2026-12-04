@@ -21,6 +21,15 @@ CODEX_AGENTS = [ROOT / "agents" / "codex" / f"specwright-{n}.toml"
 SCHEMA = ROOT / "schemas" / "specwright" / "schema.yaml"
 ROADMAP = ROOT / "skills" / "specwright-roadmap" / "SKILL.md"
 README = ROOT / "README.md"
+INSTALL = ROOT / "docs" / "install.md"
+WORKFLOW = ROOT / "docs" / "workflow.md"
+SETTINGS = ROOT / "docs" / "settings.md"
+REFERENCE = ROOT / "docs" / "reference.md"
+PACKS = ROOT / "docs" / "packs.md"
+STORES = ROOT / "docs" / "stores.md"
+EVALS = ROOT / "docs" / "evals.md"
+UNINSTALL = ROOT / "docs" / "uninstall.md"
+GUIDES = (README, INSTALL, WORKFLOW, SETTINGS, REFERENCE, PACKS, STORES, EVALS, UNINSTALL)
 CONTRIBUTING = ROOT / "CONTRIBUTING.md"
 COMMIT = ROOT / "skills" / "specwright-commit" / "SKILL.md"
 
@@ -68,7 +77,7 @@ def schema_block(key):
 
 
 def step(text, label):
-    """`Step N - ...` paragraph of the README install prompt, up to the next step."""
+    """`Step N - ...` paragraph of the install prompt, up to the next step."""
     m = re.search(r"^" + label + r"\b.*?(?=^Step \d+ |^```)", text, re.M | re.S)
     return m.group(0) if m else None
 
@@ -177,7 +186,7 @@ class AgentDelegation(unittest.TestCase):
             self.assertRegex(text, r"(?is)pre-ship review.{0,900}findings file.{0,400}schema", f"{p.name}: no findings file output")
 
     def test_antigravity_install_prompt_targets(self):
-        text = read(README)
+        text = read(INSTALL)
         targets = flat(step(text, "Step 2") or "")
         update = flat(step(text, "Step 4") or "")
         self.assertRegex(targets, r"Antigravity.{0,100}`\.agents/skills/`.{0,50}`\.agents/agents/`")
@@ -188,7 +197,7 @@ class AgentDelegation(unittest.TestCase):
         self.assertIn("--agents agy=<dir>", update)
 
     def test_codex_install_targets_are_native(self):
-        text = read(README)
+        text = read(INSTALL)
         targets = flat(step(text, "Step 2") or "")
         self.assertRegex(targets, r"Codex: skills.*?`\.agents/skills/`.*?`\.codex/agents/`")
         self.assertRegex(targets, r"`\$CODEX_HOME/agents/`.*?`~/\.codex/agents/`")
@@ -198,14 +207,14 @@ class AgentDelegation(unittest.TestCase):
         self.assertRegex(check, r"download>/agents/<kind>/.*?Codex.*?missing.*?supporting tag or `main`")
 
     def test_omp_install_report_explains_migration(self):
-        report = flat(step(read(README), "Step 8") or "")
+        report = flat(step(read(INSTALL), "Step 8") or "")
         self.assertRegex(report, r"OMP.*?exact.*?`model: pi/smol`.*?`model: \"@default\"`")
         self.assertRegex(report, r"keep.*?`model: \"pi/smol\"`")
 
     def test_reviewer_examples_use_placeholders(self):
-        readme = read(README)
+        readme = read(SETTINGS)
         settings = read(ROOT / "templates" / "openspec" / "specwright.yaml")
-        for label, example in (("README", readme), ("settings template", settings)):
+        for label, example in (("settings guide", readme), ("settings template", settings)):
             with self.subTest(example=label):
                 self.assertIn("@tagged-bot review", example)
                 self.assertIn("Commit checked: ([0-9a-f]{7,40})", example)
@@ -218,7 +227,7 @@ class AgentDelegation(unittest.TestCase):
         self.assertRegex(section(read(CONTRIBUTING), "Reviews"), r"`review\.order`")
 
     def test_design_examples_match_stack_neutral_triggers(self):
-        readme = read(README)
+        readme = read(WORKFLOW)
         template = read(ROOT / "schemas" / "specwright" / "templates" / "design.md")
         design = flat(read(SCHEMA))
         match = re.search(r"T3 Concurrency: (.+?) - anything that can run", design)
@@ -233,11 +242,11 @@ class AgentDelegation(unittest.TestCase):
             self.assertRegex(clause, r"processes, threads.*workers")
 
     def test_install_report_requires_new_session_for_agents(self):
-        s8 = step(read(README), "Step 8")
-        self.assertTrue(s8, "README install prompt has no Step 8")
-        self.assertRegex(s8, r"(?is)" + NEW_SESSION, "README Step 8 does not ask for a new session")
+        s8 = step(read(INSTALL), "Step 8")
+        self.assertTrue(s8, "the install guide's prompt has no Step 8")
+        self.assertRegex(s8, r"(?is)" + NEW_SESSION, "install Step 8 does not ask for a new session")
         self.assertRegex(s8, r"(?is)skills\b.{0,40}\bagent definitions|agent definitions\b.{0,40}\bskills",
-                         "README Step 8 does not name both skills and agent definitions")
+                         "install Step 8 does not name both skills and agent definitions")
         setup = section(read(CONTRIBUTING), "Setup")
         item = re.search(r"^4\. .*$", setup or "", re.M)
         self.assertTrue(item, "CONTRIBUTING Setup has no step 4")
@@ -245,10 +254,10 @@ class AgentDelegation(unittest.TestCase):
         self.assertRegex(item.group(0), r"(?i)agent definitions", "CONTRIBUTING Setup step 4 does not mention agent definitions")
 
     def test_readme_probe_rejects_old_session(self):
-        evals = section(read(README), r"\S* ?Evals")
-        self.assertTrue(evals, "README has no Evals section")
+        evals = section(read(EVALS), r"\S* ?Evals")
+        self.assertTrue(evals, "docs/evals.md has no Evals section")
         probe = find_block(evals, r"specwright-implementer", r"`Skill`")
-        self.assertTrue(probe, "README Evals has no probe that dispatches specwright-implementer and looks for `Skill`")
+        self.assertTrue(probe, "docs/evals.md has no probe that dispatches specwright-implementer and looks for `Skill`")
         self.assertRegex(probe, r"(?is)" + NEW_SESSION, "the probe does not require a session started after install")
         self.assertRegex(probe, r"(?is)(already )?running (before|during)|started before|old session",
                          "the probe does not reject a session that was running before the install")
@@ -696,15 +705,87 @@ class ProjectPlanning(unittest.TestCase):
 
 
 def prerequisites():
-    """The README's **Prerequisites:** paragraph."""
-    return find_block(read(README), r"\*\*Prerequisites:\*\*") or ""
+    """The install guide's **Prerequisites:** paragraph."""
+    return find_block(read(INSTALL), r"\*\*Prerequisites:\*\*") or ""
 
 
 def prompt():
-    """The README install prompt: its ```text block."""
-    text = read(README)
+    """The install guide's prompt: its ```text block."""
+    text = read(INSTALL)
     start = text.index("```text\n") + len("```text\n")
     return text[start:text.index("\n```", start)]
+
+
+def first_text_block(text):
+    """The first ```text block, read the way evals/update/test_bootstrap.py reads the prompt, or None."""
+    i = text.find("```text\n")
+    if i < 0:
+        return None
+    start = i + len("```text\n")
+    end = text.find("\n```", start)
+    return text[start:] if end < 0 else text[start:end]
+
+
+def install_prompt_problem(text):
+    """Why the install guide `text` does not hold the whole prompt as its first text block, or None."""
+    block = first_text_block(text)
+    if block is None:
+        return "docs/install.md has no ```text block"
+    opened = text.index("```text\n") + len("```text\n")
+    if text.find("\n```", opened) < 0:
+        return "the first ```text block of docs/install.md is not closed"
+    if not block.startswith("Install/Update Specwright"):
+        head = block.splitlines()[0] if block else ""
+        return f"the first ```text block of docs/install.md is not the whole install prompt: it starts {head!r}"
+    seen = [int(n) for n in re.findall(r"^Step (\d+) - ", block, re.M)]
+    for n in range(1, 9):
+        if n not in seen:
+            return f"the install prompt in docs/install.md has no `Step {n} - ` in its first text block"
+    if seen != sorted(seen):
+        return f"the install prompt in docs/install.md has its steps out of order: {seen}"
+    # an outline above the prompt, or a second copy, would let a reader take the wrong block
+    rest = text[text.index("\n```", opened) + 4:]
+    for later in re.findall(r"```text\n(.*?)\n```", rest, re.S):
+        if later.startswith("Install/Update Specwright") or re.search(r"^Step \d+ - ", later, re.M):
+            return "a second ```text block holds install steps: docs/install.md must hold the prompt once"
+    return None
+
+
+class InstallGuidePrompt(unittest.TestCase):
+    """Requirement: The install guide holds the whole prompt."""
+
+    def test_install_guide_prompt_is_first_text_block(self):
+        self.assertIsNone(install_prompt_problem(read(INSTALL)))
+
+    def test_text_block_above_prompt_is_named(self):
+        text = read(INSTALL)
+        i = text.index("```text\n")
+        above = text[:i] + "```text\nsw version --json\n```\n\n" + text[i:]
+        self.assertRegex(install_prompt_problem(above) or "", r"is not the whole install prompt")
+
+    def test_outline_above_prompt_is_named(self):
+        text = read(INSTALL)
+        i = text.index("```text\n")
+        outline = "Install/Update Specwright\n" + "".join(f"Step {n} - step {n}\n" for n in range(1, 9))
+        above = text[:i] + "```text\n" + outline + "```\n\n" + text[i:]
+        self.assertRegex(install_prompt_problem(above) or "", r"second ```text block holds install steps")
+
+    def test_unrelated_text_block_below_prompt_passes(self):
+        text = read(INSTALL) + "\n```text\nsw version --json\n```\n"
+        self.assertIsNone(install_prompt_problem(text))
+
+    def test_unclosed_prompt_fence_is_named(self):
+        text = read(INSTALL)
+        start = text.index("```text\n")
+        end = text.index("\n```", start + len("```text\n"))
+        self.assertRegex(install_prompt_problem(text[:end] + "\n") or "", r"not closed")
+
+    def test_cut_prompt_is_named(self):
+        text = read(INSTALL)
+        closed = text.replace("\nStep 5 - ", "\n```\n\nStep 5 - ", 1)
+        self.assertIn("`Step 5 - `", install_prompt_problem(closed) or "")
+        start, end = text.index("\nStep 5 - "), text.index("\n```", text.index("```text\n"))
+        self.assertIn("`Step 5 - `", install_prompt_problem(text[:start] + text[end:]) or "")
 
 
 def install_bullet(s1, *patterns):
@@ -726,8 +807,8 @@ class PrScriptRuntime(unittest.TestCase):
         self.assertRegex(core_part, r"(?i)install needs no bash and no Python", "the prerequisites do not say the install needs no bash or Python")
         self.assertRegex(pr_part, r"gh`? 2\.48", "the prerequisites do not list gh 2.48+ for the PR skills")
         self.assertNotRegex(pr_part, r"Python", "Python is still listed as a PR-only requirement")
-        s1 = step(read(README), "Step 1")
-        self.assertTrue(s1, "README has no install Step 1")
+        s1 = step(read(INSTALL), "Step 1")
+        self.assertTrue(s1, "the install guide has no install Step 1")
         core = install_bullet(s1, r"git --version", r"curl --version")
         self.assertTrue(core, "Step 1 does not check git and curl")
         self.assertRegex(core, r"STOP", "a missing core requirement does not stop the install")
@@ -737,20 +818,20 @@ class PrScriptRuntime(unittest.TestCase):
         self.assertNotRegex(dep, r"(?i)\bbash\b|\bpython\b|\bPOSIX\b", "specwright-pr still lists bash, Python or a POSIX userland")
 
     def test_install_reports_pr_workflow_not_ready(self):
-        s1 = step(read(README), "Step 1")
+        s1 = step(read(INSTALL), "Step 1")
         pr = install_bullet(s1, r"gh --version")
         self.assertTrue(pr, "Step 1 has no PR prerequisite check")
         self.assertNotRegex(pr, r"(?i)python", "the PR prerequisite check still covers Python")
         self.assertRegex(pr, r"(?i)(not|never|does not) (block|stop)|without (blocking|stopping)|continue",
                          "a missing PR requirement blocks the install")
         self.assertRegex(pr, r"(?i)record|Step 8", "a missing PR requirement is not carried to the report")
-        s8 = step(read(README), "Step 8")
+        s8 = step(read(INSTALL), "Step 8")
         self.assertRegex(s8 or "", r"PR workflow not ready: <missing>", "Step 8 does not report `PR workflow not ready: <missing>`")
         self.assertRegex(s8 or "", r"PR workflow not ready: gh 2\.48\+", "Step 8's example still names Python")
 
     def test_readme_step1_checks_hash_tool_not_bash_or_python(self):
-        s1 = step(read(README), "Step 1")
-        self.assertTrue(s1, "README has no install Step 1")
+        s1 = step(read(INSTALL), "Step 1")
+        self.assertTrue(s1, "the install guide has no install Step 1")
         hashing = install_bullet(s1, r"SHA-256 tool")
         self.assertTrue(hashing, "Step 1 does not look for a SHA-256 tool")
         self.assertRegex(hashing, r"Get-Command Get-FileHash", "Step 1 does not check PowerShell's Get-FileHash on Windows")
@@ -773,7 +854,7 @@ class PrScriptRuntime(unittest.TestCase):
 
 
     def test_install_reports_git_missing(self):
-        s1 = step(read(README), "Step 1")
+        s1 = step(read(INSTALL), "Step 1")
         core = install_bullet(s1, r"git --version")
         self.assertTrue(core, "Step 1 does not check git")
         self.assertRegex(core, r"STOP", "a missing git does not stop the install")
@@ -787,8 +868,8 @@ class PrScriptRuntime(unittest.TestCase):
 
     def test_docs_list_no_bash_or_python_prerequisite(self):
         # the prerequisites, install Step 1 and the PR skill name neither bash, a POSIX userland nor Python
-        s1 = step(read(README), "Step 1") or ""
-        for name, text in (("README prerequisites", re.sub(r"(?i)(the install|they|it) needs? no `?bash`? and no `?Python`?|"
+        s1 = step(read(INSTALL), "Step 1") or ""
+        for name, text in (("install guide prerequisites", re.sub(r"(?i)(the install|they|it) needs? no `?bash`? and no `?Python`?|"
                                                             r"need no `?bash`? and no `?Python`?|"
                                                             r"no `?bash`? and no Python", "", prerequisites())),
                            ("install Step 1", re.sub(r"(?i)no bash and no Python", "", s1)),
@@ -1307,11 +1388,11 @@ class FencedGitHubCalls(unittest.TestCase):
 
 
 class InstallSettingsKeys(unittest.TestCase):
-    """README install Steps 6-7 compare settings by dotted path; commented-out template keys are optional (#78)."""
+    """Install Steps 6-7 compare settings by dotted path; commented-out template keys are optional (#78)."""
 
     def s6(self):
-        s = step(read(README), "Step 6")
-        self.assertTrue(s, "README install prompt has no Step 6")
+        s = step(read(INSTALL), "Step 6")
+        self.assertTrue(s, "the install guide's prompt has no Step 6")
         return s
 
     def test_install_compares_dotted_paths(self):
@@ -1338,8 +1419,8 @@ class InstallSettingsKeys(unittest.TestCase):
         self.assertRegex(s6, r"(?is)user data.{0,200}never (compared|compare)", "reviewer entries are still compared")
 
     def test_install_step7_uncommented_only(self):
-        s7 = step(read(README), "Step 7")
-        self.assertTrue(s7, "README install prompt has no Step 7")
+        s7 = step(read(INSTALL), "Step 7")
+        self.assertTrue(s7, "the install guide's prompt has no Step 7")
         self.assertRegex(s7, r"(?is)every uncommented (dotted )?path", "Step 7 requires keys the template only has commented out")
         self.assertRegex(s7, r"(?is)every uncommented (dotted )?path.{0,200}unless the user chose otherwise in Step 6",
                          "Step 7's compared-path rule lost the consent exemption")
@@ -1370,7 +1451,9 @@ def next_patch(pin):
 
 
 def pin_drift(readme, contributing, pin, extra=(), badge=True):
-    """The README and CONTRIBUTING lines (and `extra` (name, text) pairs) that disagree with the OpenSpec pin, as `file:line: text`."""
+    """The README and CONTRIBUTING lines (and `extra` (name, text) pairs) that disagree with the OpenSpec pin, as `file:line: text`.
+
+    The README keeps the OpenSpec badge; the install commands and pin prose live on the pages `pin_pages()` lists."""
     out = []
 
     def name(fname, text, pos):
@@ -1399,38 +1482,48 @@ def pin_drift(readme, contributing, pin, extra=(), badge=True):
     return out
 
 
+def pin_pages():
+    """The docs pages that carry OpenSpec install commands or spell the pin out, as `pin_drift` extras."""
+    return tuple((page.relative_to(ROOT).as_posix(), read(page)) for page in (INSTALL, REFERENCE, STORES))
+
+
 class TestOpenSpecPin(unittest.TestCase):
     def test_install_commands_and_badge_match_pin(self):
         pin = openspec_pin()
         readme, contributing = read(README), read(CONTRIBUTING)
-        self.assertEqual(pin_drift(readme, contributing, pin), [], "lines disagree with OPENSPEC_VERSION")
+        self.assertEqual(pin_drift(readme, contributing, pin, pin_pages()), [], "lines disagree with OPENSPEC_VERSION")
         self.assertIn(f"npm i -g @fission-ai/openspec@{pin}", prerequisites(), "the prerequisites do not install the pin")
-        s1 = step(readme, "Step 1")
+        s1 = step(read(INSTALL), "Step 1")
         self.assertIn(f"npm i -g @fission-ai/openspec@{pin}", s1 or "", "Step 1 does not install the pin")
         self.assertIn(f"npm i -g @fission-ai/openspec@{pin}", contributing, "CONTRIBUTING does not install the pin")
         self.assertRegex(contributing, r"(?s)upgrade.{0,200}OPENSPEC_VERSION", "the upgrade rule does not name OPENSPEC_VERSION")
 
     def test_pin_drift_names_disagreeing_line(self):
         pin = openspec_pin()
-        readme = read(README)
-        drift = pin_drift(readme, read(CONTRIBUTING), "1.15.0")
-        line = next(i for i, l in enumerate(readme.splitlines(), 1) if "**Prerequisites:**" in l)
-        self.assertIn(f"npm i -g @fission-ai/openspec@{pin}", readme.splitlines()[line - 1])
-        self.assertTrue(any(d.startswith(f"README.md:{line}:") for d in drift),
-                        f"a pin bumped only in OPENSPEC_VERSION does not name README line {line}: {drift}")
+        install = read(INSTALL)
+        drift = pin_drift(read(README), read(CONTRIBUTING), "1.15.0", pin_pages())
+        line = next(i for i, l in enumerate(install.splitlines(), 1) if "**Prerequisites:**" in l)
+        self.assertIn(f"npm i -g @fission-ai/openspec@{pin}", install.splitlines()[line - 1])
+        self.assertTrue(any(d.startswith(f"docs/install.md:{line}:") for d in drift),
+                        f"a pin bumped only in OPENSPEC_VERSION does not name docs/install.md line {line}: {drift}")
+        self.assertTrue(any(d.startswith("README.md:") and "badge/OpenSpec-" in d for d in drift),
+                        f"a pin bumped only in OPENSPEC_VERSION does not name the README badge: {drift}")
 
     def test_pin_drift_names_every_literal_pin_mention(self):
         # Prose that spells the pin out (not only install commands) goes stale on an upgrade too.
-        pin, readme = openspec_pin(), read(README)
-        drift = pin_drift(readme, read(CONTRIBUTING), "0.0.0")
-        lines, v = readme.splitlines(), re.escape(pin)
-        for label, pat in (("Step 1 comparison", rf"not\s+{v}\s+\(the\s+pin"), ("override note", rf"OPENSPEC_VERSION`,\s+{v}\)"),
-                           ("override report", rf"\(pinned\s+{v},\s+override\)"), ("Step 3 example", rf"a\s+pin\s+of\s+{v}"),
-                           ("Stores note", rf"pinned\s+OpenSpec,\s+{v}\)")):
-            n = next((i for i, l in enumerate(lines, 1) if re.search(pat, l)), None)
-            self.assertTrue(n, f"the README has no {label} naming {pin}; update this test")
-            self.assertTrue(any(d.startswith(f"README.md:{n}:") for d in drift),
-                            f"a stale {label} (README line {n}) is not named: {drift}")
+        pin = openspec_pin()
+        drift = pin_drift(read(README), read(CONTRIBUTING), "0.0.0", pin_pages())
+        v = re.escape(pin)
+        for label, page, pat in (("Step 1 comparison", INSTALL, rf"not\s+{v}\s+\(the\s+pin"),
+                                 ("override note", INSTALL, rf"OPENSPEC_VERSION`,\s+{v}\)"),
+                                 ("override report", INSTALL, rf"\(pinned\s+{v},\s+override\)"),
+                                 ("Step 3 example", INSTALL, rf"a\s+pin\s+of\s+{v}"),
+                                 ("Stores note", STORES, rf"pinned\s+OpenSpec,\s+{v}\)")):
+            fname = page.relative_to(ROOT).as_posix()
+            n = next((i for i, l in enumerate(read(page).splitlines(), 1) if re.search(pat, l)), None)
+            self.assertTrue(n, f"{fname} has no {label} naming {pin}; update this test")
+            self.assertTrue(any(d.startswith(f"{fname}:{n}:") for d in drift),
+                            f"a stale {label} ({fname} line {n}) is not named: {drift}")
 
     def test_upgrade_rule_names_pin_prose(self):
         contributing = read(CONTRIBUTING)
@@ -1440,8 +1533,8 @@ class TestOpenSpecPin(unittest.TestCase):
     # Install prompt: the version check (Step 1 records, Step 3 compares before Step 4 writes).
 
     def s3_check(self):
-        s3 = step(read(README), "Step 3")
-        self.assertTrue(s3, "README install prompt has no Step 3")
+        s3 = step(read(INSTALL), "Step 3")
+        self.assertTrue(s3, "the install guide's prompt has no Step 3")
         check = install_bullet(s3, r"openspec --version", r"OPENSPEC_VERSION|<pin>")
         self.assertTrue(check, "Step 3 has no OpenSpec version check bullet")
         return s3, check
@@ -1463,7 +1556,7 @@ class TestOpenSpecPin(unittest.TestCase):
         self.assertRegex(b, r"(?i)write\s+no\s+file|no\s+file\s+is\s+written|writes?\s+nothing", "the branch does not rule out writes")
 
     def test_step3_compares_with_downloaded_pin_before_step4(self):
-        readme = read(README)
+        readme = read(INSTALL)
         s3, check = self.s3_check()
         self.assertRegex(s3, r"(?s)downloaded `VERSION`.{0,80}`OPENSPEC_VERSION`", "Step 3 does not read the downloaded OPENSPEC_VERSION")
         self.assertRegex(check, r"(?i)before\s+Step\s+4", "the check does not sit before Step 4")
@@ -1497,7 +1590,7 @@ class TestOpenSpecPin(unittest.TestCase):
         v = re.escape(pin)
         self.assertRegex(check, rf"(?s){v}\+vendor\.1.{{0,80}}mismatch|mismatch.{{0,80}}{v}\+vendor\.1",
                          f"a build of the pin ({pin}+vendor.1) is not named as a mismatch")
-        root = install_bullet(step(read(README), "Step 1"), r"openspec list --json")
+        root = install_bullet(step(read(INSTALL), "Step 1"), r"openspec list --json")
         self.assertIn(token, root or "", "the Step 1 token drops build metadata")
 
     def test_unreadable_version_stops(self):
@@ -1514,7 +1607,7 @@ class TestOpenSpecPin(unittest.TestCase):
 
     def test_step1_root_failure_on_unpinned_cli_names_pin_not_init(self):
         pin = openspec_pin()
-        s1 = step(read(README), "Step 1")
+        s1 = step(read(INSTALL), "Step 1")
         root = install_bullet(s1, r"openspec list --json")
         self.assertTrue(root, "Step 1 has no root check")
         unpinned = re.search(rf"(?is)version.{{0,40}}recorded.{{0,200}}?(not|differs).{{0,400}}?STOP", root)
@@ -1528,7 +1621,7 @@ class TestOpenSpecPin(unittest.TestCase):
 
     def test_step1_root_failure_compares_version_token(self):
         # Step 1 compares the same token Step 3 takes, not the whole `--version` output.
-        root = install_bullet(step(read(README), "Step 1"), r"openspec list --json")
+        root = install_bullet(step(read(INSTALL), "Step 1"), r"openspec list --json")
         unpinned = re.search(r"(?is)version.{0,40}recorded.{0,200}?\bnot\s+\d", root or "")
         self.assertTrue(unpinned, "the root-check failure has no comparison with the pin")
         self.assertIn(r"\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?", unpinned.group(0), "Step 1 does not take the version token")
@@ -1544,7 +1637,7 @@ class TestOpenSpecPin(unittest.TestCase):
         self.assertNotIn("(?!", check, "Step 3 uses a negative lookahead")
 
     def test_step1_run_on_token_is_unreadable(self):
-        root = install_bullet(step(read(README), "Step 1"), r"openspec list --json")
+        root = install_bullet(step(read(INSTALL), "Step 1"), r"openspec list --json")
         unpinned = re.search(r"(?is)version.{0,40}recorded.{0,200}?\bnot\s+\d.{0,400}?STOP", root or "")
         self.assertTrue(unpinned, "the root-check failure has no comparison with the pin")
         self.assertRegex(unpinned.group(0), r"(?is)as\s+Step\s+3\s+takes\s+it", "Step 1 does not refer to Step 3's rule")
@@ -1552,7 +1645,7 @@ class TestOpenSpecPin(unittest.TestCase):
         self.assertNotIn("(?!", root, "Step 1 uses a negative lookahead")
 
     def test_readme_token_rule_on_sample_outputs(self):
-        # Run the rule as the README states it: first match of its own token pattern, then the boundary character.
+        # Run the rule as the install guide states it: first match of its own token pattern, then the boundary character.
         _, check = self.s3_check()
         m = re.search(r"`(\\d\+\\\.\\d\+\\\.\\d\+[^`]*)`", check)
         self.assertTrue(m, "Step 3 states no token pattern")
@@ -1572,7 +1665,7 @@ class TestOpenSpecPin(unittest.TestCase):
         p = openspec_pin()
         for out, want in ((p, p), (f"openspec {p}\n", p), (f"{p}+vendor.1", f"{p}+vendor.1"),
                           (f"{p}.0", "unreadable"), (f"{p}vendor", "unreadable")):
-            self.assertEqual(read_version(out), want, f"the README rule reads {out!r} wrongly")
+            self.assertEqual(read_version(out), want, f"the install guide rule reads {out!r} wrongly")
 
     def test_eval_scaffolding_matches_pin(self):
         # The pin evals spell the pin out too; the fake must report another version, or the refusal tests nothing.
@@ -1590,7 +1683,7 @@ class TestOpenSpecPin(unittest.TestCase):
 
     def test_step1_missing_openspec_names_pinned_install(self):
         pin = openspec_pin()
-        s1 = step(read(README), "Step 1")
+        s1 = step(read(INSTALL), "Step 1")
         b = install_bullet(s1, r"openspec --version")
         self.assertTrue(b, "Step 1 does not run openspec --version")
         self.assertRegex(b, r"(?i)record", "Step 1 does not record the openspec --version output")
@@ -1600,13 +1693,13 @@ class TestOpenSpecPin(unittest.TestCase):
     # The explicit override: the user's own words, naming the found version.
 
     def override(self):
-        s3 = step(read(README), "Step 3")
+        s3 = step(read(INSTALL), "Step 3")
         b = install_bullet(s3 or "", r"^- Override\b")
         self.assertTrue(b, "Step 3 has no override bullet")
         return b
 
     def test_override_requires_found_version_and_is_reported(self):
-        readme, b = read(README), self.override()
+        readme, b = read(INSTALL), self.override()
         self.assertIn("continue with OpenSpec <found>", b, "the override does not require `continue with OpenSpec <found>`")
         self.assertRegex(b, r"(?i)own\s+words", "the override does not require the user's own words")
         self.assertRegex(b, r"(?is)(request|reply)", "the override does not say where the user may state it")
@@ -1619,7 +1712,7 @@ class TestOpenSpecPin(unittest.TestCase):
         self.assertIn("OpenSpec <found> (pinned <pin>, override)", s8 or "", "Step 8 does not report the override")
         docs = readme[readme.index("**Prerequisites:**"): readme.index("```text")]
         self.assertRegex(docs, r"continue with OpenSpec <(found|version)>|continue with OpenSpec \d",
-                         "the README does not document the override next to the prerequisites")
+                         "the install guide does not document the override next to the prerequisites")
 
     def test_general_confirmation_is_not_override(self):
         b = self.override()
@@ -1693,11 +1786,11 @@ class DebugStash(unittest.TestCase):
 
 
 class InstallUpdateLifecycle(unittest.TestCase):
-    """README install Steps 3-8 pick a release tag and drive `sw update` (safe-update-lifecycle, native-cli-update)."""
+    """Install Steps 3-8 pick a release tag and drive `sw update` (safe-update-lifecycle, native-cli-update)."""
 
     def s(self, n):
-        text = step(read(README), f"Step {n}")
-        self.assertTrue(text, f"README install prompt has no Step {n}")
+        text = step(read(INSTALL), f"Step {n}")
+        self.assertTrue(text, f"the install guide's prompt has no Step {n}")
         return text
 
     def branch(self, s, *patterns):
@@ -1729,6 +1822,8 @@ class InstallUpdateLifecycle(unittest.TestCase):
 
     def test_readme_minimum_release_is_0_37_0(self):
         # the first release with `sw update`; an older tag is installed by its own README prompt, and no write happens
+        # C4 (docs-readme-split): keep the `blob/<tag>/README.md` link even though the prompt now lives in docs/install.md.
+        # Every release tag before 0.37.0 carries the whole prompt in its own README.md, checked with `git show` for each tag.
         s3 = self.s(3)
         self.assertRegex(flat(s3), r"(?i)needs release 0\.37\.0 as its minimum", "Step 3 does not name the minimum release 0.37.0")
         self.assertNotRegex(s3, r"0\.6\.0", "Step 3 still names the old minimum release")
@@ -1807,7 +1902,7 @@ class InstallUpdateLifecycle(unittest.TestCase):
         self.assertRegex(stop, r"(?i)delete its partial file", "the stop does not delete the partial file")
         self.assertRegex(stop, r"(?i)run nothing", "the stop may run the partial file")
         self.assertRegex(stop, r"(?i)no `THIRD_PARTY_NOTICES\.txt` or no `SHA256SUMS`", "a release without the notice or sums does not stop")
-        # both hashes are checked, in the README's order: before chmod, quarantine and the first run
+        # both hashes are checked, in the install guide's order: before chmod, quarantine and the first run
         marks = ("POSIX fetch:", "POSIX hash:", "POSIX chmod:", "POSIX quarantine check:", "POSIX quarantine:", "POSIX run:")
         order = [s3.index(m) for m in marks]
         self.assertEqual(order, sorted(order), "the POSIX commands are not in the order fetch, hash, chmod, quarantine, run")
@@ -1825,7 +1920,7 @@ class InstallUpdateLifecycle(unittest.TestCase):
         chmod = flat(self.branch(s3, r"only when both hashes match"))
         self.assertRegex(s3, r"POSIX chmod: `chmod 0755 ", "the executable bit is not set with chmod 0755")
         self.assertRegex(chmod, r"(?i)com\.apple\.quarantine", "macOS quarantine is not cleared")
-        self.assertRegex(chmod, r"(?i)a fresh download is not", "the README does not say why chmod is needed")
+        self.assertRegex(chmod, r"(?i)a fresh download is not", "the install guide does not say why chmod is needed")
         # no bash syntax in any Step 3 command
         for cmd in re.findall(r"^\s*- (?:POSIX|PowerShell) [a-z ]+: `([^`\n]+)`", s3, re.M):
             plain = re.sub(r"<[a-z]+>", "", cmd)
@@ -1851,7 +1946,8 @@ class InstallUpdateLifecycle(unittest.TestCase):
         s3, s8 = flat(self.s(3)), flat(self.s(8))
         self.assertRegex(s3, r"(?i)Record `sw built from main` and the path for Step 8", "Step 3 does not record the main build")
         self.assertRegex(s8, r"(?i)for `main`, `sw built from main` and its path", "Step 8 does not report `sw built from main` with the path")
-        self.assertNotIn("sw not installed", read(README), "the old `sw not installed` lines are still in the README")
+        for page in GUIDES:
+            self.assertNotIn("sw not installed", read(page), f"the old `sw not installed` lines are still in {page.name}")
 
     def test_readme_no_tag_installs_main(self):
         s3 = self.s(3)
@@ -1937,11 +2033,10 @@ class InstallUpdateLifecycle(unittest.TestCase):
     # Docs around the prompt.
 
     def test_docs_name_staging_ignore_and_update_evals(self):
-        readme = read(README)
-        self.assertIn(".specwright-update-*/", readme, "the README does not name the staging directories")
+        self.assertIn(".specwright-update-*/", read(INSTALL), "the install guide does not name the staging directories")
         self.assertIn(".specwright-update-*/", read(ROOT / ".gitignore"), ".gitignore does not ignore the staging directories")
-        self.assertRegex(section(readme, r"\S* ?Stores") or "", r"(?s)STORE.{0,1500}manual commit|manual commit.{0,1500}STORE", "Stores does not explain the transfer")
-        self.assertIn("`evals/update`", readme, "the README Evals section does not name evals/update")
+        self.assertRegex(section(read(STORES), r"\S* ?Stores") or "", r"(?s)STORE.{0,1500}manual commit|manual commit.{0,1500}STORE", "Stores does not explain the transfer")
+        self.assertIn("`evals/update`", read(EVALS), "docs/evals.md does not name evals/update")
         testing = section(read(CONTRIBUTING), "Testing")
         self.assertIn("CI runs the `update` suite", testing or "", "CONTRIBUTING Testing does not name the update suite")
 
@@ -2044,12 +2139,12 @@ class DesignReviewDispositions(unittest.TestCase):
         self.assertIn("none (WAIVED by the user)", t)
         self.assertIn("**Deferred to:**", t)
         self.assertIn("**User decision:**", t)
-        readme = read(README)
+        readme = read(WORKFLOW)
         table = readme[readme.index("Review verdicts"):]
         table = table[:table.index("</details>")]
-        self.assertRegex(table, r"\| `DEFERRED` \|", "README has no DEFERRED row")
-        self.assertRegex(table, r"\| `WAIVED` \|", "README has no WAIVED row")
-        self.assertRegex(table, r"(?is)USER_OVERRIDE.{0,400}rewrit.{0,100}DEFERRED|rewrit.{0,200}DEFERRED.{0,200}USER_OVERRIDE", "README lacks the note on rewriting a deferral recorded as USER_OVERRIDE")
+        self.assertRegex(table, r"\| `DEFERRED` \|", "docs/workflow.md has no DEFERRED row")
+        self.assertRegex(table, r"\| `WAIVED` \|", "docs/workflow.md has no WAIVED row")
+        self.assertRegex(table, r"(?is)USER_OVERRIDE.{0,400}rewrit.{0,100}DEFERRED|rewrit.{0,200}DEFERRED.{0,200}USER_OVERRIDE", "docs/workflow.md lacks the note on rewriting a deferral recorded as USER_OVERRIDE")
 
     # Archive refusal (task group 2).
 
@@ -2145,11 +2240,11 @@ class DesignReviewDispositions(unittest.TestCase):
         self.assertIn("git show <branch>:<P>/changes/archive/<archived-name>/review.md", s0, "step 0 cannot read review.md from the branch")
 
     def test_template_context_lines_use_managed_prefixes(self):
-        readme = re.sub(r"\s+", " ", read(README))
+        readme = re.sub(r"\s+", " ", read(INSTALL))
         start = readme.index("is Specwright-managed when it starts with")
         end = readme.index("Remove every managed line", start)
         prefixes = re.findall(r"`([^`]+)`", readme[start:end])
-        self.assertIn("MANDATORY: Before archiving a change", prefixes, "README Step 5 does not list the archive-refusal prefix")
+        self.assertIn("MANDATORY: Before archiving a change", prefixes, "install Step 5 does not list the archive-refusal prefix")
         for ln in self._context_lines(ROOT / "templates" / "openspec" / "config.yaml"):
             self.assertTrue(any(ln.startswith(p) for p in prefixes), f"context line is not covered by a managed prefix: {ln[:60]}")
 
@@ -2500,11 +2595,11 @@ class GroupCommits(unittest.TestCase):
     def test_template_readme_and_contributing_name_the_setting(self):
         tpl = read(ROOT / "templates" / "openspec" / "specwright.yaml")
         self.assertRegex(tpl, r"(?m)^# commit_granularity: task\b", "the template has no commented `commit_granularity: task`")
-        readme = flat(read(README))
-        self.assertRegex(readme, r"commit_granularity", "the README never names commit_granularity")
-        self.assertRegex(readme, r"`<type>\(<change>\): group N <group heading>`", "the README commit table has no group subject")
-        self.assertRegex(readme, r"Specwright-Task: X\.Y", "the README does not name the Specwright-Task trailer")
-        self.assertNotRegex(readme, r"One commit per task, orchestrator re-verifies", "the README apply row still says only one commit per task")
+        readme = flat(read(WORKFLOW))
+        self.assertRegex(readme, r"commit_granularity", "docs/workflow.md never names commit_granularity")
+        self.assertRegex(readme, r"`<type>\(<change>\): group N <group heading>`", "the docs/workflow.md commit table has no group subject")
+        self.assertRegex(readme, r"Specwright-Task: X\.Y", "docs/workflow.md does not name the Specwright-Task trailer")
+        self.assertNotRegex(readme, r"One commit per task, orchestrator re-verifies", "the docs/workflow.md apply row still says only one commit per task")
         self.assertRegex(flat(read(CONTRIBUTING)), r"commit_granularity", "CONTRIBUTING does not name the granularity setting")
 
 
@@ -2540,7 +2635,7 @@ class GitButlerSkillText(unittest.TestCase):
 
     def test_readme_offers_both_locations_with_warnings(self):
         """gitbutler-in-repo-install D2: Step 2 offers in-repo and user-level targets everywhere; the note carries the warnings."""
-        text = read(README)
+        text = read(INSTALL)
         s2 = flat(step(text, "Step 2"))
         self.assertRegex(s2, r"(?<![~/\w])\.claude/skills/", "Step 2 does not offer the in-repo skills directory")
         self.assertRegex(s2, r"(?<![~/\w])\.agents/skills/", "Step 2 does not offer the in-repo Codex skills directory")
@@ -2555,7 +2650,7 @@ class GitButlerSkillText(unittest.TestCase):
         self.assertRegex(s2, r"(?is)0\.14\.0 or newer.{0,200}no other project.{0,200}restart.{0,200}`scripts_in_workspace`",
                          "Step 2 does not say how to move from user level to in repo, with the old copy's symptom")
         note = section(text, "Where the skills live")
-        self.assertIsNotNone(note, "the README has no 'Where the skills live' note")
+        self.assertIsNotNone(note, "the install guide has no 'Where the skills live' note")
         n = flat(note)
         self.assertRegex(n, r"(?is)user-level install is shared by every project on the machine",
                          "the note does not say a user-level install is shared")
@@ -2573,21 +2668,32 @@ class GitButlerSkillText(unittest.TestCase):
         self.assertRegex(n, r"(?is)(only|just) a warning|no detection|neither detects nor refuses",
                          "the note does not say it is a warning only")
 
+    def test_readme_warns_about_install_location(self):
+        """ADR 0021: the README keeps a short install-location warning; the install guide carries the detail."""
+        sec = flat(section(read(README), r"Install\s*$") or "")
+        self.assertTrue(sec, "the README has no Install section")
+        self.assertRegex(sec, r"(?is)user-level install is shared by every project on the machine",
+                         "the README does not warn that a user-level install is shared by every project")
+        self.assertRegex(sec, r"(?is)keeping the skills consistent.{0,200}is your job",
+                         "the README does not say keeping installed skills consistent is the user's job")
+        self.assertIn("(docs/install.md#where-the-skills-live)", sec, "the README warning does not link the install guide's note")
+
     def test_no_user_level_only_wording_left(self):
         """gitbutler-in-repo-install: neither refusal code is documented as live, and nothing says GitButler needs user level."""
         arch = "\n".join(l for l in read(ROOT / "openspec" / "architecture.md").splitlines() if not l.startswith("| [0019]"))
-        readme_rest = read(README)
-        note = section(readme_rest, "Where the skills live")
-        if note:
-            readme_rest = readme_rest.replace(note, "")
+        install = read(INSTALL)
+        note = section(install, "Where the skills live")
+        readme_rest = "\n".join(read(page) for page in GUIDES if page != INSTALL)
+        readme_rest += "\n" + (install.replace(note, "") if note else install)
         # Step 2's migration warning may name the old copy's symptom; nothing else outside the note may.
         readme_rest = re.sub(r"older user-level copy stops every `vcs\.sh` call with\s+`scripts_in_workspace`", "", readme_rest)
-        for name, text in (("README", readme_rest), ("specwright-branch", read(BRANCH_SKILL)), ("architecture", arch)):
+        for name, text in (("the README and docs pages", readme_rest), ("specwright-branch", read(BRANCH_SKILL)), ("architecture", arch)):
             for code in ("scripts_in_workspace", "target_in_workspace"):
                 self.assertNotIn(code, text, f"{name} still names {code}")
         self.assertIn("`scripts_in_workspace`", note or "", "the migration note does not name the old copy's symptom")
         self.assertNotIn("target_in_workspace", note or "", "the note names target_in_workspace")
-        for name, text in (("README", read(README)), ("specwright-branch", read(BRANCH_SKILL)), ("architecture", arch)):
+        guides = [(page.relative_to(ROOT).as_posix(), read(page)) for page in GUIDES]
+        for name, text in (*guides, ("specwright-branch", read(BRANCH_SKILL)), ("architecture", arch)):
             f = flat(text)
             self.assertNotRegex(f, r"(?i)user level on this backend|user-level only|only at user level|must be installed at user level"
                                    r"|installed at user level on this backend|outside the repo, never into it",
@@ -2611,7 +2717,7 @@ class GitButlerSkillText(unittest.TestCase):
                          "the gate does not list other uncommitted changes as not committed by this change")
 
     def test_but_skill_install_only_on_yes(self):
-        s6 = flat(step(read(README), "Step 6"))
+        s6 = flat(step(read(INSTALL), "Step 6"))
         self.assertRegex(s6, r"`but skill install --path <[^>]+>(/gitbutler)?`", "the install prompt never offers `but skill install --path`")
         self.assertRegex(s6, r"(?is)vcs: gitbutler.{0,600}`but skill install --path", "the offer is not tied to `vcs: gitbutler`")
         self.assertRegex(s6, r"(?is)(each|every)\s+(chosen|selected)\s+(agent|skills)", "the offer is not made for each selected agent")
@@ -2620,10 +2726,10 @@ class GitButlerSkillText(unittest.TestCase):
         self.assertRegex(s6, r"(?is)(declin\w*|answers?\s+no|not\s+yes).{0,200}(runs?\s+no\s+`but skill install`|no\s+`but skill install`|nothing)",
                          "a declined offer does not say nothing is installed")
         self.assertRegex(s6, r"(?is)(never|not).{0,60}(global|silently)", "the prompt does not rule out a global or silent install")
-        s7 = flat(step(read(README), "Step 7"))
+        s7 = flat(step(read(INSTALL), "Step 7"))
         self.assertRegex(s7, r"(?is)gitbutler", "the verify step does not allow the GitButler skill directory beside the Specwright skills")
-        r = flat(read(README))
-        self.assertRegex(r, r"(?is)GitButler.{0,3000}`but skill install --path", "the README GitButler section does not name the offer")
+        r = flat(read(SETTINGS))
+        self.assertRegex(r, r"(?is)GitButler.{0,3000}`but skill install --path", "the docs/settings.md GitButler section does not name the offer")
 
     def test_gitbutler_validate_read_from_pinned_context(self):
         """fix-m5-gaps D8 (#151): on GitButler the settings are read only through `<sw> pr context --branch`, right before use."""
@@ -2657,8 +2763,8 @@ class Packs(unittest.TestCase):
     """pack-mechanism group 6: the install prompt drives packs."""
 
     def s(self, n):
-        t = step(read(README), "Step %d" % n)
-        self.assertTrue(t, "README has no install Step %d" % n)
+        t = step(read(INSTALL), "Step %d" % n)
+        self.assertTrue(t, "the install guide has no install Step %d" % n)
         return flat(t)
 
     def test_readme_pack_steps_drive_sw_update(self):
@@ -2669,7 +2775,7 @@ class Packs(unittest.TestCase):
 
     def test_readme_step5_pack_lines_follow_the_copy_too(self):
         # a project with no config.yaml gets the template copied; its pack lines must still be merged, or pack-verify fails
-        raw = step(read(README), "Step 5")
+        raw = step(read(INSTALL), "Step 5")
         self.assertRegex(raw, r"(?m)^- Pack lines, after the copy or the merge above",
                          "Step 5 merges pack lines only under 'Otherwise' (an existing config.yaml)")
 
@@ -2744,13 +2850,13 @@ class Packs(unittest.TestCase):
                          "Step 8 does not report packs, adopted skills, unmanaged lines and documents")
 
     def test_readme_treats_packs_json_like_version(self):
-        r = flat(read(README))
+        r = flat(read(INSTALL))
         self.assertRegex(r, r"(?is)`openspec/\.specwright/packs\.json`.{0,120}like `VERSION`.{0,120}(commit both|ignore both)",
-                         "the README does not say to treat packs.json like VERSION")
+                         "the install guide does not say to treat packs.json like VERSION")
 
     def test_readme_has_packs_section(self):
-        sec = section(read(README), r".*Packs")
-        self.assertTrue(sec, "README has no Packs section")
+        sec = section(read(PACKS), r".*Packs")
+        self.assertTrue(sec, "docs/packs.md has no Packs section")
         self.assertIn("packs/README.md", sec)
         for name in ("ui-prototyping", "gamedev", "godot"):
             self.assertIn("`%s`" % name, sec, "the Packs section does not list the shipped %s pack" % name)

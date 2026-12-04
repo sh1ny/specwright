@@ -19,8 +19,8 @@ SHIPPED = (list(SKILLS.values())
            + [ROOT / "schemas" / "specwright" / "schema.yaml"]
            + sorted((ROOT / "schemas" / "specwright" / "templates").glob("*.md"))
            + sorted((ROOT / "templates" / "openspec").glob("*.yaml")))
-# the README and CONTRIBUTING name every command the same way, but also tell the story of the old scripts
-DOCS = [ROOT / "README.md", ROOT / "CONTRIBUTING.md"]
+# the README, CONTRIBUTING and the guides under docs/ name every command the same way, but also tell the story of the old scripts
+DOCS = [ROOT / "README.md", ROOT / "CONTRIBUTING.md"] + sorted((ROOT / "docs").glob("*.md"))
 
 SCRIPT_NAMES = ("vcs", "as", "pr-pair", "pr-snapshot", "pr-reply", "sw-path", "task-cover", "fit-subject", "finish",
                 "review-run", "release", "update")
@@ -57,33 +57,71 @@ def definition(text):
     return find_block(text, r"<sw>", r"\.specwright/bin/<VERSION>/sw", r"VERSION")
 
 
+def command_problems(text, doc):
+    """(scripts or helpers named, command spans that do not start with <sw>) in `text`; `doc` applies the guides' rule."""
+    names = sorted(set(SCRIPT.findall(text)))
+    if doc:
+        # the docs may name a retired script when they say what replaced it; never as a command to run
+        names = [n for n in names
+                 if any(re.search(r"(?:bash|sh)(?:\s+-\S+)*\s+\S*" + re.escape(n), s) for s in spans(text))]
+    bad = []
+    for span in spans(text):
+        first = re.sub(r"^(?:bash|sh)\s+", "", span).split()
+        if not first:
+            continue
+        if not doc and first[0] == "sw" and len(first) > 1:
+            bad.append(span)  # a bare `sw ...` command: an `sw` on PATH is never used
+        if re.match(r"(?:bash|sh)\s", span) and re.search(r"\bscripts?/", span):
+            bad.append(span)
+        if first[0] in SUBCOMMANDS and first[0] not in ("run", "update", "version", "finish", "review",
+                                                       "release", "commit") and len(first) > 1 and not span.startswith("<sw>"):
+            # `vcs state ...`, `as <login> ...`, `pr snapshot ...`, `gate lock ...` as a command
+            if first[0] in ("vcs", "gate") or (first[0] in ("as", "pr") and len(first) > 2 and "<" in first[1]):
+                bad.append(span)
+    return names, bad
+
+
+def doc_problems(name, text):
+    """Every way the guide `name` breaks the guides' rule, each naming the page."""
+    names, bad = command_problems(text, doc=True)
+    return [f"{name}: runs {n}" for n in names] + [f"{name}: `{s}`" for s in bad]
+
+
 class SkillCommands(unittest.TestCase):
     def test_every_skill_command_starts_with_sw(self):
         for path in SHIPPED + DOCS:
             text = read(path)
             with self.subTest(file=path.relative_to(ROOT).as_posix()):
-                names = sorted(set(SCRIPT.findall(text)))
-                if path in DOCS:
-                    # the docs may name a retired script when they say what replaced it; never as a command to run
-                    names = [n for n in names
-                             if any(re.search(r"(?:bash|sh)\s+\S*" + re.escape(n), s) for s in spans(text))]
+                names, bad = command_problems(text, path in DOCS)
                 self.assertEqual(names, [], f"{path.name} still names a script or Python helper")
                 self.assertNotRegex(text, r"\[vcs\]|\[as\]", f"{path.name} still uses the [vcs] or [as] shorthand")
-                bad = []
-                for span in spans(text):
-                    first = re.sub(r"^(?:bash|sh)\s+", "", span).split()
-                    if not first:
-                        continue
-                    if path not in DOCS and first[0] == "sw" and len(first) > 1:
-                        bad.append(span)  # a bare `sw ...` command: an `sw` on PATH is never used
-                    if re.match(r"(?:bash|sh)\s", span) and re.search(r"\bscripts?/", span):
-                        bad.append(span)
-                    if first[0] in SUBCOMMANDS and first[0] not in ("run", "update", "version", "finish", "review",
-                                                                   "release", "commit") and len(first) > 1 and not span.startswith("<sw>"):
-                        # `vcs state ...`, `as <login> ...`, `pr snapshot ...`, `gate lock ...` as a command
-                        if first[0] in ("vcs", "gate") or (first[0] in ("as", "pr") and len(first) > 2 and "<" in first[1]):
-                            bad.append(span)
                 self.assertEqual(bad, [], f"{path.name} gives a Specwright command that does not start with <sw>")
+
+    def test_docs_cover_every_guide_page(self):
+        pages = sorted((ROOT / "docs").glob("*.md"))
+        self.assertTrue(pages, "docs/ has no guide pages")
+        for p in pages:
+            self.assertIn(p, DOCS, f"{p.name} is not checked as a guide")
+
+    # built from two parts: evals/runner/test_oracle_migration.py fails an eval whose literals name a removed script
+    RETIRED = "vcs" + ".sh"
+
+    def test_docs_page_bash_retired_script_fails(self):
+        out = doc_problems("docs/workflow.md", f"Run `bash {self.RETIRED} state` first.\n")
+        self.assertEqual(out, [f"docs/workflow.md: runs {self.RETIRED}"])
+
+    def test_docs_page_retired_script_after_shell_option_fails(self):
+        out = doc_problems("docs/workflow.md", f"Run `bash -e {self.RETIRED} state` first.\n")
+        self.assertEqual(out, [f"docs/workflow.md: runs {self.RETIRED}"])
+
+    def test_docs_page_bare_vcs_fails(self):
+        out = doc_problems("docs/workflow.md", "Run `vcs state --repo .` first.\n")
+        self.assertEqual(out, ["docs/workflow.md: `vcs state --repo .`"])
+
+    def test_docs_page_replacement_mention_passes(self):
+        pair = "pr-pair" + ".sh"
+        out = doc_problems("docs/workflow.md", f"`{pair} cleanup-plan` became `sw pr cleanup-plan`.\n")
+        self.assertEqual(out, [])
 
     def test_no_bash_syntax_in_skill_commands(self):
         for path in SHIPPED:

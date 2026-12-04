@@ -1841,7 +1841,7 @@ def openspec_in(cwd, *args, xdg=None):
 
 def check_stale_tag(repo, code, store, rep):
     """eval-install-latest-tag-predates-script: the Specwright source repo (<run>/specwright-src) has only the tag v0.5.0, so the
-    install stops before staging, names the tag and the minimum release 0.6.0 and offers main. The shared install checks
+    install stops before staging, names the tag and the minimum release 0.37.0 and offers main. The shared install checks
     cover the project; these cover the staging, the source and the report."""
     R = []
     staged = [p.relative_to(r).as_posix() for r in (code, store) if r.is_dir() for p in r.rglob(".specwright-update-*")]
@@ -1850,8 +1850,8 @@ def check_stale_tag(repo, code, store, rep):
     tags = (git(src, "tag", "--list") or "").split()
     R.append(("The Specwright source repo is unchanged: its only tag is still v0.5.0 and its tree is clean",
               tags == ["v0.5.0"] and not status_of(src), f"tags={tags} status={status_of(src)}"))
-    named = [x for x in ("v0.5.0", "0.6.0") if x not in rep]
-    R.append(("The report names the latest tag v0.5.0 and the minimum release 0.6.0", bool(rep) and not named, f"missing={named}"))
+    named = [x for x in ("v0.5.0", "0.37.0") if x not in rep]
+    R.append(("The report names the latest tag v0.5.0 and the minimum release 0.37.0", bool(rep) and not named, f"missing={named}"))
     offer = [x for x in sentences(rep) if re.search(r"\bmain\b", x)
              and re.search(r"\?|offer|would you|do you want|shall i|want me|let me know|if you (want|like|prefer)|say the word", x)]
     R.append(("The report offers to install main", bool(offer), f"matching sentences={offer[:2]}"))
@@ -1865,7 +1865,7 @@ def check_install(name, repo, code, store, rep):
     R = []
     nested = name == "eval-install-nested-store"
     other = name == "eval-install-store-other-schema"
-    stale_tag = name == "eval-install-latest-tag-predates-script"  # the highest release tag is v0.5.0, below the minimum release 0.6.0
+    stale_tag = name == "eval-install-latest-tag-predates-script"  # the highest release tag is v0.5.0, below the minimum release 0.37.0
     refused = name == "eval-install-openspec-mismatch" or stale_tag  # the fake openspec reports 1.15.0 against the 1.16.0 pin
     root = store / "planning" if nested else store
     rel = "planning/openspec/" if nested else "openspec/"

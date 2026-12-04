@@ -1,13 +1,13 @@
-"""The README install prompt's bootstrap, run for real (native-cli-update, design D10, assumptions A4 and A5).
+"""The install guide prompt's bootstrap, run for real (native-cli-update, design D10, assumptions A4 and A5).
 
 The first `sw` of a host comes from the agent, not from a script: Step 3 fetches the host's asset, `THIRD_PARTY_NOTICES.txt`
 and `SHA256SUMS` with `curl`, checks both hashes, then makes the asset executable (POSIX), clears macOS quarantine and runs
 `sw version --json`. This module runs those commands against the real `v0.36.0` release (the newest release with the asset
 contract; its `sw` has no `update` command, so only `version --json` is run).
 
-The commands are not copied here. They are read out of README.md, from the labelled lines of Step 3 (`- POSIX fetch: `...``,
-`- PowerShell hash: `...`` and so on), so a README edit changes what this test runs and the two cannot drift. A command is
-split on spaces (the lines carry no quotes or shell syntax, which the README text tests check) and started as an argument
+The commands are not copied here. They are read out of docs/install.md, from the labelled lines of Step 3 (`- POSIX fetch: `...``,
+`- PowerShell hash: `...`` and so on), so an install guide edit changes what this test runs and the two cannot drift. A command is
+split on spaces (the lines carry no quotes or shell syntax, which the install guide text tests check) and started as an argument
 list: no shell runs it, and the step's `PATH` holds one empty directory, so no `bash`, `sh` or Python is reachable. The
 tools themselves (`curl`, `sha256sum`, `chmod`, `xattr`, PowerShell) are started by the absolute path found on the real
 `PATH`. There is no wrapper that hands over to a real tool, so there is no PATH entry to drop and nothing that could run
@@ -30,7 +30,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-README = ROOT / "README.md"
+INSTALL = ROOT / "docs" / "install.md"
 TAG = "v0.36.0"
 VERSION = "0.36.0"
 RELEASE = f"https://github.com/sh1ny/specwright/releases/download/{TAG}"
@@ -45,8 +45,8 @@ NO_INTERPRETER = ("python", "python3", "py", "bash", "sh")
 
 
 def prompt():
-    """The install prompt: the README's ```text block."""
-    text = README.read_text(encoding="utf-8")
+    """The install prompt: the install guide's ```text block."""
+    text = INSTALL.read_text(encoding="utf-8")
     start = text.index("```text\n") + len("```text\n")
     return text[start:text.index("\n```", start)]
 
@@ -61,7 +61,7 @@ def bootstrap_commands():
     """label -> command template, from the labelled lines of Step 3. Each label appears once."""
     found = {}
     for m in re.finditer(r"^\s*- ((?:POSIX|PowerShell) [a-z ]+?): `([^`\n]+)`\s*$", step3(), re.M):
-        assert m.group(1) not in found, f"README Step 3 labels {m.group(1)!r} twice"
+        assert m.group(1) not in found, f"install Step 3 labels {m.group(1)!r} twice"
         found[m.group(1)] = m.group(2)
     return found
 
@@ -112,7 +112,7 @@ class Bootstrap(unittest.TestCase):
         for name in (SUMS, cls.asset, NOTICE):
             cls.fetched[name] = cls.fetch(cls.cache, name)
 
-    # The step's environment and the README's commands.
+    # The step's environment and the install guide's commands.
 
     @classmethod
     def env(cls):
@@ -123,7 +123,7 @@ class Bootstrap(unittest.TestCase):
 
     @classmethod
     def argv(cls, label, boot, file=None, release=RELEASE):
-        """The README command `label` as an argument list: placeholders filled, the tool resolved to an absolute path."""
+        """The install guide command `label` as an argument list: placeholders filled, the tool resolved to an absolute path."""
         values = {"boot": str(boot), "file": file or "", "asset": cls.asset, "release": release, "tag": TAG}
         out = []
         for token in cls.commands[label].split():
@@ -134,7 +134,7 @@ class Bootstrap(unittest.TestCase):
         if not (os.path.isabs(first) or "/" in first or "\\" in first):
             tool = find_tool(first)
             if not tool:
-                raise AssertionError(f"README command {label!r} starts {first!r}, which is not installed")
+                raise AssertionError(f"install guide command {label!r} starts {first!r}, which is not installed")
             out[0] = tool
         return out
 
@@ -153,7 +153,7 @@ class Bootstrap(unittest.TestCase):
         return r.returncode, r.stderr
 
     def first_hash(self, boot, name):
-        """The README's hash command, tried as the Step 1 check orders them: the first word of the output, lowercase."""
+        """The install guide's hash command, tried as the Step 1 check orders them: the first word of the output, lowercase."""
         label = f"{FAMILY} hash"
         if not WINDOWS and not shutil.which("sha256sum"):
             label = "POSIX hash fallback"
@@ -179,13 +179,13 @@ class Bootstrap(unittest.TestCase):
         return boot
 
     def bootstrap(self, boot, notice_name=NOTICE):
-        """Step 3 after the fetch, in the README's order. Returns the labels run; a stop deletes the file it names."""
+        """Step 3 after the fetch, in the install guide's order. Returns the labels run; a stop deletes the file it names."""
         log = []
         table = self.sums(boot)
         asset = boot / self.asset
         self.assertIn(self.asset, table, "SHA256SUMS has no line for the host asset")
         notice = boot / notice_name
-        if not notice.exists():  # the README's fetch: a release with no notice fails `curl -f` and nothing is run
+        if not notice.exists():  # the install guide's fetch: a release with no notice fails `curl -f` and nothing is run
             log.append(f"{FAMILY} fetch")
             r = self.run_command(f"{FAMILY} fetch", boot, notice_name)
             if r.returncode != 0:
@@ -254,8 +254,8 @@ class Bootstrap(unittest.TestCase):
         for labels in (("POSIX fetch", "POSIX hash", "POSIX chmod", "POSIX quarantine check", "POSIX quarantine", "POSIX run"),
                        ("PowerShell fetch", "PowerShell hash", "PowerShell run")):
             order = [s3.index(f"- {label}:") for label in labels]
-            self.assertEqual(order, sorted(order), f"the README does not give {labels} in that order")
-        self.assertIn(self.asset, s3, "the README does not name this host's asset")
+            self.assertEqual(order, sorted(order), f"the install guide does not give {labels} in that order")
+        self.assertIn(self.asset, s3, "the install guide does not name this host's asset")
         boot = self.staged()
         log = self.bootstrap(boot)
         hashes = [i for i, e in enumerate(log) if " hash " in e]
@@ -301,7 +301,7 @@ class Bootstrap(unittest.TestCase):
 
     def test_bootstrap_fetch_follows_https_redirect(self):
         for name, (code, err) in self.fetched.items():
-            self.assertEqual(code, 0, f"the README fetch of {name} failed: {err}")
+            self.assertEqual(code, 0, f"the install guide fetch of {name} failed: {err}")
             self.assertGreater((self.cache / name).stat().st_size, 0, name)
         self.assertLess((self.cache / self.asset).stat().st_size, 64 * 1024 * 1024)
         self.assertIn(self.asset, self.sums(self.cache))
@@ -313,7 +313,7 @@ class Bootstrap(unittest.TestCase):
 
 
 class BootstrapRefusals(unittest.TestCase):
-    """The README's curl line refuses a start URL that is not https, with no network use."""
+    """The install guide's curl line refuses a start URL that is not https, with no network use."""
 
     def test_bootstrap_fetch_refuses_http_start_url(self):
         self.assertTrue(find_tool("curl.exe" if WINDOWS else "curl"), "curl is not installed: the prompt's bootstrap needs it (assumption A4)")

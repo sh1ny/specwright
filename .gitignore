@@ -2,7 +2,7 @@ __pycache__/
 *.pyc
 
 # Specwright installed into its own repo: copies of skills/, agents/,
-# schemas/ and VERSION, refreshed by the install prompt (see README).
+# schemas/ and VERSION, refreshed by the install prompt (see docs/install.md).
 /.claude/skills/specwright-*/
 /.claude/agents/specwright-*.md
 /.omp/agents/specwright-*.md

@@ -132,7 +132,7 @@ A decision added or changed after planning, by a review fix round or by drift fo
 - **THEN** the agent amends the decision, keeps `Chosen by: agent` and updates the summary table without asking, and the review step runs again as drift requires
 
 ### Requirement: The setting is documented where it is set
-The installed `openspec/specwright.yaml` template SHALL carry `decision_making: autonomous` with a comment naming the three values, and the README settings block SHALL describe it. Init SHALL NOT ask about it.
+The installed `openspec/specwright.yaml` template SHALL carry `decision_making: autonomous` with a comment naming the three values, and the settings example in the settings guide (`docs/settings.md`) SHALL describe it. Init SHALL NOT ask about it.
 
 #### Scenario: Fresh install
 - **WHEN** Specwright is installed into a project

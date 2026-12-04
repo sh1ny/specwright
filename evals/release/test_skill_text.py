@@ -63,7 +63,7 @@ class TestReleaseSkill(unittest.TestCase):
         self.assertRegex(text, r"(?i)backfill")
 
     def test_names_the_version_pattern_dialect(self):
-        # ADR 0037: the skill, the settings template and the README name the dialect and its stops.
+        # ADR 0037: the skill, the settings template and the settings guide name the dialect and its stops.
         text = read(SKILLS / "specwright-release" / "SKILL.md")
         dialect = line_with(text, r"^`release\.version_files` patterns are JavaScript regular expressions", "the dialect line")
         self.assertRegex(dialect, r"(?i)unicode and multiline mode")
@@ -76,7 +76,7 @@ class TestReleaseSkill(unittest.TestCase):
         template = read(ROOT / "templates" / "openspec" / "specwright.yaml")
         self.assertRegex(template, r"JavaScript regexes in\s*#?\s*Unicode and multiline mode")
         self.assertIn("bad_version_files", template)
-        readme = read(ROOT / "README.md")
+        readme = read(ROOT / "docs" / "settings.md")
         breaking = line_with(readme, r"^- \*\*BREAKING \(0\.35\.0\):\*\* `release\.version_files`", "the 0.35.0 note")
         for needle in ("JavaScript", "bad_settings", "UTF-8"):
             self.assertIn(needle, breaking)

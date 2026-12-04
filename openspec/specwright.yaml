@@ -130,5 +130,7 @@ release:
   tag: "v{version}"
   version_files:
     VERSION: '^(\d+\.\d+\.\d+)$'
+    # The README must hold the version badge exactly once: batch releases rewrite it here. Keep it in the README
+    # when its content moves to docs/ (C2, docs-readme-split).
     README.md: 'badge/version-(\d+\.\d+\.\d+)-blue'
     "skills/*/SKILL.md": '^  version: (\S+)$'

@@ -702,8 +702,8 @@ void main() {
       expect(doc, contains('names that differ only by Unicode normalization'));
     });
 
-    test('README Step 1 names the Git 2.40 floor of a resuming undo', () {
-      final text = File('../README.md').readAsStringSync();
+    test('Install guide Step 1 names the Git 2.40 floor of a resuming undo', () {
+      final text = File('../docs/install.md').readAsStringSync();
       final step1 = text.substring(
         text.indexOf('Step 1 - Check prerequisites'),
       );

@@ -26,7 +26,8 @@ RULES = (
     (MAP_TEST, "the map test"),
     (MILESTONE, "the milestone close"),
 )
-LOCAL_RUN_FILES = ("AGENTS.md", "CONTRIBUTING.md", "README.md")
+LOCAL_RUN_FILES = ("AGENTS.md", "CONTRIBUTING.md", "README.md", "docs/install.md", "docs/workflow.md", "docs/settings.md",
+                   "docs/reference.md", "docs/packs.md", "docs/stores.md", "docs/evals.md", "docs/uninstall.md")
 LOCAL_RUNS = ("python evals/run.py --changed main", "python -m unittest discover evals/")
 DART_RULE = "mise exec -- dart test <file>"
 DART_CI = "three OSes"
@@ -56,7 +57,9 @@ def problems(root):
 def local_runs(root):
     """Each whole-suite local run a file under `root` tells the reader to make, naming file and command."""
     out = []
-    for name in LOCAL_RUN_FILES:
+    pages = sorted(p.name for p in (Path(root) / "docs").glob("*.md"))
+    names = list(LOCAL_RUN_FILES) + [f"docs/{n}" for n in pages if f"docs/{n}" not in LOCAL_RUN_FILES]
+    for name in names:
         path = Path(root) / name
         if not path.is_file():
             out.append(f"{name} does not exist")
@@ -147,12 +150,23 @@ class TestAgentInstructions(unittest.TestCase):
             for command in LOCAL_RUNS:
                 with self.subTest(file=name, command=command), tempfile.TemporaryDirectory() as tmp:
                     for f in LOCAL_RUN_FILES:
+                        (Path(tmp) / f).parent.mkdir(parents=True, exist_ok=True)
                         shutil.copy(ROOT / f, Path(tmp) / f)
                     path = Path(tmp) / name
                     path.write_text(path.read_text(encoding="utf-8") + f"\nRun `{command}pr-pair`.\n", encoding="utf-8")
                     found = local_runs(tmp)
                     self.assertEqual(len(found), 1, found)
                     self.assertTrue(found[0].startswith(name) and command in found[0], found)
+
+    def test_an_unlisted_guide_page_is_scanned(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for f in LOCAL_RUN_FILES:
+                (Path(tmp) / f).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(ROOT / f, Path(tmp) / f)
+            (Path(tmp) / "docs" / "new-guide.md").write_text("Run `python -m unittest discover evals/pr-pair`.\n", encoding="utf-8")
+            found = local_runs(tmp)
+            self.assertEqual(len(found), 1, found)
+            self.assertTrue(found[0].startswith("docs/new-guide.md"), found)
 
 
 if __name__ == "__main__":
