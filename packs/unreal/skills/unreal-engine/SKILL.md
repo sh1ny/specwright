@@ -20,24 +20,36 @@ description: "Use for Unreal projects with a .uproject: find the associated engi
 
 ## Run the smallest check that proves the change
 
-Prefer the project's existing commands, test filters and CI target. Resolve the placeholders below before launch. The examples describe argument lists, not shell scripts; keep each substituted path or filter in one argument. Use a finite project or CI deadline that stops the process tree. If there is no configured deadline, choose a finite limit before starting or ask when the right limit is unclear. Wait for the process to exit before reading the final results or reusing its files.
+Prefer the project's existing commands, test filters and CI target. The JSON arrays below show process arguments, not shell commands. Decode the array, substitute within each element, and pass the launcher and its arguments to the process tool as separate fields. Never join the elements into shell source or paste substituted values into a shell command.
+
+On Windows, even a direct launcher may encode the list as a single command line. Check the matched release's documentation or a recorded check on that build for how the target receives values with spaces, including `-Project=`, `-ExecCmds=`, `-ReportExportPath=` and `-AbsLog=`. For `.bat` launchers, use a project-owned batch wrapper that bypasses the batch parser, or verified host-specific handling that preserves each literal argument through every parser. A wrapper that calls the batch file does not bypass the parser. If the required shell or target parsing is not verified, stop and ask.
+
+Use a finite project or CI deadline that stops the process tree. If there is no configured deadline, choose a finite limit before starting or ask when the right limit is unclear. Wait for the process to exit before reading the final results or reusing its files.
 
 ### Build without opening the editor
 
 For native changes, compile the project's Development Editor target before running editor tests. Use the target declared by its `*.Target.cs`, the host platform and the build launcher from the associated engine. On Windows that is `Build.bat` under `Engine/Build/BatchFiles/`; find the matching platform `Build.sh` on Linux or macOS. A Blueprint-only project may not have a native Editor target; don't invent one.
 
-```text unreal-build
-"{build-launcher}" "{target-stem}Editor" "{host-platform}" Development -Project="{project.uproject}"
+```json unreal-build
+["{build-launcher}", "{target-stem}Editor", "{host-platform}", "Development", "-Project={project.uproject}"]
 ```
 
 When the check needs cooked content or a packaged build, use the project's Automation Tool `BuildCookRun` command and target platform instead. A cook commandlet (`-run=cook`) checks cooking, not compilation or packaging; do not add `-NullRHI` indiscriminately to a cooker or rendering check. Keep its process output and the build/cook log. Fail on timeout, nonzero exit, or compiler, linker, cook or asset-load errors in the log. Report the first relevant error with the target and configuration.
 
 ### Run non-rendering Automation tests
 
-Use the matched command-line editor, `UnrealEditor-Cmd.exe` on Windows or the editor executable for the host, and a filter that selects the intended tests in that runtime. Make sure required project test modules and plugins are already enabled. `-Unattended` prevents prompts; `-NullRHI` disables rendering. Do not use this route for viewport, screenshot or rendering tests.
+Use the matched command-line editor, `UnrealEditor-Cmd.exe` on Windows or the editor executable for the host. Select one known test filter in that runtime, without engine command separators or line breaks. Make sure required project test modules and plugins are already enabled. `-Unattended` prevents prompts; `-NullRHI` disables rendering. Do not use this route for viewport, screenshot or rendering tests.
 
-```text unreal-automation
-"{editor-cli}" "{project.uproject}" -Unattended -NullRHI -ExecCmds="Automation RunTest {filter};Quit" -ReportExportPath="{report-dir}" -AbsLog="{log-file}"
+```json unreal-automation
+[
+  "{editor-cli}",
+  "{project.uproject}",
+  "-Unattended",
+  "-NullRHI",
+  "-ExecCmds=Automation RunTest {filter};Quit",
+  "-ReportExportPath={report-dir}",
+  "-AbsLog={log-file}"
+]
 ```
 
 Choose a new report directory and log file for each run. Resolve `-AbsLog` to the current run's log path at launch. Require a zero process exit, a completed report containing the intended tests with passing results, and a clean log for the check. Scan for test failures or crashes, `Fatal error`, `: Error:` and missing modules, maps or assets. A missing, empty or incomplete report, zero matching tests or a timeout is not a pass. If a filter finds nothing, check its full test name and runtime context before rerunning.
@@ -46,8 +58,8 @@ Choose a new report directory and log file for each run. Resolve `-AbsLog` to th
 
 For a player-visible change, put the `[evidence]` task before playtest. Name the screen or state, the map and actions or test that reach it, and one destination under the change's `evidence/`. Save a fresh log with the expected state or passing check, or capture a screenshot in a rendering session. Use the configured engine MCP server when it provides the required capture route. If there is none, use the editor, console or the project's runner; do not install a tool on your own.
 
-```text unreal-render
-"{editor}" "{project.uproject}" "{map}" -game -windowed
+```json unreal-render
+["{editor}", "{project.uproject}", "{map}", "-game", "-windowed"]
 ```
 
 Use a render-capable client or Play In Editor. Wait for the named state, then use `Shot` or `HighResShot` and take the newly written image from `Saved/Screenshots/`. For a UI check, use a window capture if the engine screenshot omits the UI. Open the image and verify the intended client, state and UI are visible before saving it as evidence. A null renderer or dedicated server cannot provide this image. If no rendering route works, report the screenshot as not assessed; a log does not replace it. A screenshot does not establish timing or feel; the player judges that in playtest.

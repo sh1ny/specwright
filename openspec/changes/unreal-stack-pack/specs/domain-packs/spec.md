@@ -98,15 +98,20 @@ The installed pack catalogue SHALL suggest `unreal` for root and nested `.uproje
 `unreal-engine` SHALL give unattended build and Automation routes with timeouts, captured exit status and log inspection. Automation must run the intended tests; a clean exit with no tests run is not a pass. A screenshot requires a rendering run. The skill SHALL describe bounded scripted input and a debug-only state dump as project-owned ways to reach and observe a state, without requiring an extra tool.
 
 #### Scenario: Command examples select the appropriate execution path
-- **WHEN** the three named build, Automation and render fences in the skill are parsed as argument-list templates
+- **WHEN** the three named build, Automation and render fences in the skill are parsed as JSON arrays of strings
 - **THEN** the Editor build starts with a target ending in `Editor` after the launcher and has a `-Project=` descriptor argument
 - **AND** Automation and rendering start with the project descriptor after the launcher
 - **AND** Automation includes `-Unattended`, `-NullRHI`, a nonempty `Automation RunTest` filter in `-ExecCmds`, and `-ReportExportPath=` with a value
 - **AND** rendering passes `-game` without a null renderer; flag names are compared without regard to case
 
 #### Scenario: Broken examples are refused by the pack eval
-- **WHEN** a rendering example adds `-NullRHI` in any case, a required template or Editor target is absent, Automation or rendering lacks its project descriptor, the export path is missing or empty, or an Epic documentation URL hardcodes a version
+- **WHEN** a rendering example adds `-NullRHI` in any case; a named template is missing, duplicated, not a JSON array of strings or left in a non-`json` fence; the Editor target, a required descriptor or a valued export path is missing; or an Epic documentation URL hardcodes a version
 - **THEN** the shipped-pack eval reports the bad or missing example
+
+#### Scenario: Command arguments cross a parser boundary
+- **WHEN** a check is launched with a substituted path or other value
+- **THEN** the instructions pass the argument elements directly rather than joining them into a shell command
+- **AND** if the host requires a shell or the target parses a single command line, launch only with verified literal argument handling through each parser; otherwise stop and ask
 
 #### Scenario: Results are incomplete or missing
 - **WHEN** the verification instructions are followed with a timeout, a nonzero exit, a logged failure, a missing or empty test result, or a missing image on its requested route

@@ -22,6 +22,7 @@
 | Engine association | A project change crosses an engine boundary | `evidence/pack-source-check.md` | Files and systems | n/a (D4 source walkthrough; no content edit) |
 | In-engine checks | Command examples select the appropriate execution path | `evals/packs/test_shipped_packs.py` | `test_unreal_command_and_docs_templates` | green |
 | In-engine checks | Broken examples are refused by the pack eval | `evals/packs/test_shipped_packs.py` | `test_unreal_template_errors_name_the_route` | green |
+| In-engine checks | Command arguments cross a parser boundary | `evidence/pack-source-check.md` | Launch boundary | n/a (D4 source walkthrough; no shell or engine launch) |
 | In-engine checks | Results are incomplete or missing | `evidence/pack-source-check.md` | Incomplete evidence | n/a (D4 source walkthrough; no engine run) |
 | In-engine checks | A reproducible run reaches a requested state | `evidence/pack-source-check.md` | Scripted input and debug dumps | n/a (D4 source walkthrough; no engine run) |
 | Multiplayer design | The shared reference is reachable and engine-neutral | `evals/packs/test_shipped_packs.py` | `test_multiplayer_reference_route`, `test_engine_neutral_lines_and_files` | green |

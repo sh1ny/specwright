@@ -17,6 +17,12 @@ Epic's 5.6 [Managing Game Code](https://dev.epicgames.com/documentation/unreal-e
 | Empty association | Verify an enclosing engine and its project layout. Look up metadata there; if no enclosing build is confirmed, ask. |
 | No page for the detected release, or Epic serves another release | Report the requested version and the served version if available. Stop before relying on mismatched examples. Verify against the associated engine or ask. |
 
+## Launch boundary
+
+The three examples decode to argument arrays. A descriptor path with a space stays in one element, including when it is the value of `-Project=`. No example is a shell command. Automation keeps its filter and quit instruction in one element, and refuses a filter with a command separator.
+
+On a direct argument route, keep those element boundaries. If the target reads a single command line, verify its parsing of valued flags with spaces first. For a required batch launcher, a wrapper that still calls the batch file leaves that parser in the path. Use a confirmed literal-argument route through every parser, or stop and ask. These are source walkthroughs; no shell, launcher or engine was invoked.
+
 ## Optional tools
 
 Followed the tasks rule for a visible menu: reach the menu from the chosen map with a named input, then save an image under `evidence/` before playtest. With a configured engine MCP capture tool, use it for the image. Without one, use the rendering editor, console or the project runner. Both paths require fresh evidence of the same state and leave the playtest separate.

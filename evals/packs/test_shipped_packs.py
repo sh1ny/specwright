@@ -9,7 +9,6 @@ Run: python -m unittest discover evals/packs -p "test_shipped_packs.py"
 """
 import json
 import re
-import shlex
 import shutil
 import subprocess
 import tempfile
@@ -254,15 +253,27 @@ def unreal_command_errors(text):
     def project(arg):
         return not arg.startswith("-") and arg.lower().rstrip("}").endswith(".uproject")
 
+    fences = [(info.split(), body) for _, _, info, body in re.findall(
+        r"^ {0,3}(?P<fence>(?P<mark>`|~)(?P=mark){2,})([^\r\n]*)\r?\n"
+        r"(.*?)^ {0,3}(?P=fence)(?P=mark)*[ \t]*\r?$", text, re.M | re.S)]
     for route in ("build", "automation", "render"):
-        blocks = re.findall(rf"^```text unreal-{route}[ \t]*\r?\n(.*?)^```[ \t]*\r?$", text, re.M | re.S)
+        name = f"unreal-{route}"
+        blocks = [(info, body) for info, body in fences if name in info]
+        if any(info != ["json", name] for info, _ in blocks):
+            out.append(f"{route}: expected a JSON fence, not a shell-form example")
         if len(blocks) != 1:
             out.append(f"{route}: expected one argument template")
             continue
+        if blocks[0][0] != ["json", name]:
+            continue
         try:
-            argv = shlex.split(blocks[0])
+            argv = json.loads(blocks[0][1])
         except ValueError as exc:
-            out.append(f"{route}: {exc}")
+            out.append(f"{route}: invalid JSON: {exc}")
+            continue
+        if (not isinstance(argv, list) or not argv or not all(isinstance(arg, str) for arg in argv)
+                or not argv[0].strip()):
+            out.append(f"{route}: expected a JSON array of strings with a launcher")
             continue
         args = argv[1:]
         first = args[0] if args else ""
@@ -278,7 +289,7 @@ def unreal_command_errors(text):
         if route == "automation":
             if not {"-nullrhi", "-unattended"} <= flags:
                 out.append("automation: requires -NullRHI and -Unattended")
-            if not re.fullmatch(r"Automation RunTest \S[^;]*;Quit", one_value(args, "-execcmds"), re.I):
+            if not re.fullmatch(r"Automation RunTest [^;,\s][^;,\r\n]*;Quit", one_value(args, "-execcmds"), re.I):
                 out.append("automation: missing Automation test filter and exit")
             if not one_value(args, "-reportexportpath").strip():
                 out.append("automation: missing report destination")
@@ -554,27 +565,32 @@ class SkillStatic(Tree):
         self.assertEqual(epic_doc_errors(text), [])
 
     def test_unreal_template_errors_name_the_route(self):
-        build = '{build} {target-stem}Editor {platform} Development -Project="{project.uproject}"'
-        automation = ('{editor} "{project.uproject}" -Unattended -NullRHI '
-                      '-ExecCmds="Automation RunTest {filter};Quit" -ReportExportPath="{report dir}"')
-        render = '{editor} "{project.uproject}" "{map}" -game'
+        build = ["{build}", "{target-stem}Editor", "{platform}", "Development", "-Project={project.uproject}"]
+        automation = ["{editor}", "{project.uproject}", "-Unattended", "-NullRHI",
+                      "-ExecCmds=Automation RunTest {filter};Quit", "-ReportExportPath={report dir}"]
+        render = ["{editor}", "{project.uproject}", "{map}", "-game"]
 
         def examples(b=build, a=automation, r=render):
-            return "\n".join(f"```text unreal-{name}\n{args}\n```" for name, args in
+            return "\n".join(f"```json unreal-{name}\n{json.dumps(args)}\n```" for name, args in
                              (("build", b), ("automation", a), ("render", r)) if args is not None)
-
-        def no_project(cmd):
-            return cmd.replace(' "{project.uproject}"', "")
 
         for example, parts in (
             (examples(b=None), ("build", "expected one")),
-            (examples(b=build.replace(" {target-stem}Editor", "")), ("build", "target")),
-            (examples(b=build.replace("-Project=", "-ProjectFiles=")), ("build", "-Project")),
-            (examples(a=no_project(automation)), ("automation", "descriptor")),
-            (examples(r=no_project(render)), ("render", "descriptor")),
-            (examples(a=automation.replace('="{report dir}"', "")), ("automation", "report")),
-            (examples(a=automation.replace("{report dir}", "")), ("automation", "report")),
-            (examples(r=render + " -nullrhi"), ("render", "-NullRHI")),
+            (examples() + "\n" + examples(a=None, r=None), ("build", "expected one")),
+            (examples() + "\n```text unreal-build\n{build} {target} Development\n```", ("build", "JSON fence")),
+            (examples(b=build[0]), ("build", "array of strings")),
+            (examples(b=[*build, 2]), ("build", "array of strings")),
+            (examples(b=["", *build[1:]]), ("build", "launcher")),
+            (examples().replace(json.dumps(build), "["), ("build", "invalid JSON")),
+            (examples(b=[build[0], *build[2:]]), ("build", "target")),
+            (examples(b=[*build[:-1], "-ProjectFiles={project.uproject}"]), ("build", "-Project")),
+            (examples(a=[automation[0], *automation[2:]]), ("automation", "descriptor")),
+            (examples(r=[render[0], *render[2:]]), ("render", "descriptor")),
+            (examples(a=[*automation[:4], "-ExecCmds=Automation RunTest A,B;Quit", automation[-1]]),
+             ("automation", "test filter")),
+            (examples(a=[*automation[:-1], "-ReportExportPath"]), ("automation", "report")),
+            (examples(a=[*automation[:-1], "-ReportExportPath="]), ("automation", "report")),
+            (examples(r=[*render, "-nullrhi"]), ("render", "-NullRHI")),
         ):
             with self.subTest(parts=parts):
                 self.assertFails(unreal_command_errors(example), *parts)
