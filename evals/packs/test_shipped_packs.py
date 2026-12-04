@@ -1,5 +1,4 @@
-"""The shipped packs (packs/ui-prototyping, packs/gamedev, packs/godot): static checks, pack-check, pack-docs and the
-Step 5 merge delivered through real `openspec instructions` (change gamedev-pack, design D6, D9, D10).
+"""Static checks, pack-check, pack-docs and real OpenSpec instruction delivery for the shipped packs.
 
 Each static check is a plain function over a packs tree (a directory holding pack directories) that returns a list of
 failure strings naming the pack, skill, path or setting. The happy-path tests run it on the repository's `packs/`; the
@@ -15,15 +14,17 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import packenv
 
 PACKS = packenv.ROOT / "packs"
-PACK_NAMES = ("ui-prototyping", "gamedev", "godot")
+PACK_NAMES = ("ui-prototyping", "gamedev", "godot", "unreal")
 SKILLS = {
     "ui-prototyping": ("ui-prototyping-html",),
     "gamedev": ("gamedev-design", "gamedev-narrative", "gamedev-ux", "gamedev-playtest"),
     "godot": ("godot-engine",),
+    "unreal": ("unreal-engine",),
 }
 ENGINE_NEUTRAL_PACKS = ("gamedev", "ui-prototyping")
 DESCRIPTION_MAX = 600
@@ -39,6 +40,16 @@ SETTINGS = ("question", "surfaces", "states", "stage", "scaling", "font", "input
             "placeholders", "safe-area guide", "token extensions", "save folder", "spec link")
 REQUIRED_SETTINGS = ("stage", "scaling", "font", "input model", "save folder")
 NAMED_PATH = re.compile(r"(?<![A-Za-z0-9_./-])(?:references|assets|templates)/[A-Za-z0-9._/-]*[A-Za-z0-9_-]")
+MULTIPLAYER_REF = "references/networking-and-multiplayer.md"
+UNREAL_MARKER = re.compile(
+    r"\b(?:Unreal|UnrealEditor|UE[45]|EngineAssociation|NullRHI|RepNotify|MetaSounds?)\b"
+    r"|\.(?:uproject|uasset|umap)\b", re.I
+)
+WEB_URL = re.compile(r"""https?://[^\s`<>()"']+""", re.I)
+ABSOLUTE_PATH = re.compile(
+    r"(?<![\w.~}$%:/\\])(?:[A-Za-z]:[\\/]|(?:\\\\|//)[\w.-]+[\\/]|"
+    r"/(?!(?:Game|Engine|Script)/)[\w.-]|(?i:file:/))"
+)
 
 
 # --- reading the trees ------------------------------------------------------------------------------------------------
@@ -209,15 +220,100 @@ def check_third_party_markers(root):
 
 def check_engine_neutral(root):
     out = []
-    bad = lambda s: [w for w, hit in (("godot", re.search("godot", s, re.I)), (".tres", ".tres" in s),
-                                      ("MCP", "MCP" in s)) if hit]
-    for pack in ENGINE_NEUTRAL_PACKS:
+
+    def bad(pack, text):
+        if pack in ENGINE_NEUTRAL_PACKS:
+            if re.search("godot", text, re.I):
+                yield "godot"
+            for word in (".tres", "MCP"):
+                if word in text:
+                    yield word
+        yield from dict.fromkeys(m.group() for m in UNREAL_MARKER.finditer(text))
+
+    for pack in PACK_NAMES:
+        if pack == "unreal":
+            continue
         for where, ln in manifest_lines(manifest(root, pack)):
-            out += [f"pack {pack} {where}: names {w}" for w in bad(ln)]
+            out += [f"pack {pack} {where}: names {w}" for w in bad(pack, ln)]
         for skill, p in pack_files(root, pack):
             for n, ln in enumerate(read(p).splitlines(), 1):
-                out += [f"pack {pack} skill {skill} file {rel(root, p)}:{n}: names {w}" for w in bad(ln)]
+                out += [f"pack {pack} skill {skill} file {rel(root, p)}:{n}: names {w}" for w in bad(pack, ln)]
     return out
+
+
+def unreal_command_errors(text):
+    """Read the three named command examples as arguments, not executable shell."""
+    out = []
+
+    def one_value(args, name):
+        values = [value for arg in args for flag, _, value in (arg.partition("="),)
+                  if flag.lower() == name]
+        return values[0] if len(values) == 1 else ""
+
+    def project(arg):
+        return not arg.startswith("-") and arg.lower().rstrip("}").endswith(".uproject")
+
+    fences = [(info.split(), body) for _, _, info, body in re.findall(
+        r"^ {0,3}(?P<fence>(?P<mark>`|~)(?P=mark){2,})([^\r\n]*)\r?\n"
+        r"(.*?)^ {0,3}(?P=fence)(?P=mark)*[ \t]*\r?$", text, re.M | re.S)]
+    for route in ("build", "automation", "render"):
+        name = f"unreal-{route}"
+        blocks = [(info, body) for info, body in fences if name in info]
+        if any(info != ["json", name] for info, _ in blocks):
+            out.append(f"{route}: expected a JSON fence, not a shell-form example")
+        if len(blocks) != 1:
+            out.append(f"{route}: expected one argument template")
+            continue
+        if blocks[0][0] != ["json", name]:
+            continue
+        try:
+            argv = json.loads(blocks[0][1])
+        except ValueError as exc:
+            out.append(f"{route}: invalid JSON: {exc}")
+            continue
+        if (not isinstance(argv, list) or not argv or not all(isinstance(arg, str) for arg in argv)
+                or not argv[0].strip()):
+            out.append(f"{route}: expected a JSON array of strings with a launcher")
+            continue
+        args = argv[1:]
+        first = args[0] if args else ""
+        flags = {arg.lower() for arg in args}
+        if route == "build":
+            if first.startswith("-") or not first.endswith("Editor"):
+                out.append("build: missing positional Editor target")
+            if not project(one_value(args, "-project")):
+                out.append("build: missing -Project descriptor")
+            continue
+        if not project(first):
+            out.append(f"{route}: missing positional project descriptor")
+        if route == "automation":
+            if not {"-nullrhi", "-unattended"} <= flags:
+                out.append("automation: requires -NullRHI and -Unattended")
+            if not re.fullmatch(r"Automation RunTest [^;,\s][^;,\r\n]*;Quit", one_value(args, "-execcmds"), re.I):
+                out.append("automation: missing Automation test filter and exit")
+            if not one_value(args, "-reportexportpath").strip():
+                out.append("automation: missing report destination")
+        elif "-game" not in flags or "-nullrhi" in flags:
+            out.append("render: requires -game without -NullRHI")
+    return out
+
+
+def epic_doc_errors(text):
+    urls = [urlsplit(m.group().rstrip(".,;")) for m in WEB_URL.finditer(text)]
+    docs = [u for u in urls if u.hostname == "dev.epicgames.com" and u.path.startswith("/documentation/")]
+    if not docs:
+        return ["no Epic documentation targets"]
+    return [f"unversioned Epic documentation target: {u.geturl()}" for u in docs
+            if parse_qs(u.query, keep_blank_values=True).get("application_version") != ["{major.minor}"]]
+
+
+def portable_path_errors(root):
+    shared = skill_dir(root, "gamedev-design") / MULTIPLAYER_REF
+    inputs = [(rel(root, shared), read(shared))]
+    inputs += [(rel(root, f), read(f)) for _, f in pack_files(root, "unreal")]
+    inputs += [(f"unreal/pack.json {where}", line) for where, line in manifest_lines(manifest(root, "unreal"))]
+    return [f"{where}: literal filesystem path" for where, text in inputs
+            if ABSOLUTE_PATH.search(WEB_URL.sub("", text))]
 
 
 CLICK_ACTIONS = ("data-goto", "data-replace", "data-back", "data-set-state", "data-open-modal", "data-close-modal")
@@ -315,7 +411,7 @@ def check_questions(root):
     for h in HEADINGS:
         if not re.search(rf"^#+\s+{re.escape(h)}\s*$", text, re.M):
             out.append(f"gamedev: documents/gdd.md has no heading {h!r}")
-    for pack in ("godot", "ui-prototyping"):
+    for pack in ("godot", "ui-prototyping", "unreal"):
         m = manifest(root, pack)
         if m.get("init", {}).get("questions"):
             out.append(f"{pack}: declares init questions but has no document")
@@ -440,6 +536,85 @@ class SkillStatic(Tree):
         self.edit_manifest(root, "ui-prototyping", lambda d: d.setdefault("context", []).append("Tunables live in .tres files."))
         self.assertFails(check_engine_neutral(root), "ui-prototyping", "context", ".tres")
 
+    def test_unreal_identifiers_do_not_leak(self):
+        self.assertEqual(check_engine_neutral(self.need_packs()), [])
+        root = self.scratch()
+        self.edit_manifest(root, "godot", lambda d: d.setdefault("context", []).append("Unreal"))
+        with (skill_dir(root, "gamedev-design") / MULTIPLAYER_REF).open("a", encoding="utf-8") as f:
+            f.write("\nEngineAssociation\n")
+        failures = check_engine_neutral(root)
+        self.assertFails(failures, "godot", "context", "Unreal")
+        self.assertFails(failures, MULTIPLAYER_REF, "EngineAssociation")
+
+    def test_multiplayer_reference_route(self):
+        root = self.need_packs()
+        design = skill_dir(root, "gamedev-design")
+        routing = section(read(design / "SKILL.md"), "## References and templates")
+        self.assertIsNotNone(routing)
+        _, order = table(routing, "| File |")
+        self.assertEqual(order.count(MULTIPLAYER_REF), 1)
+        self.assertTrue((design / MULTIPLAYER_REF).is_file())
+        engine = read(skill_dir(root, "unreal-engine") / "SKILL.md")
+        self.assertIn("`gamedev-design`", engine)
+        self.assertIn(f"`{Path(MULTIPLAYER_REF).name}`", engine)
+        self.assertNotIn(MULTIPLAYER_REF, engine)
+
+    def test_unreal_command_and_docs_templates(self):
+        text = read(skill_dir(self.need_packs(), "unreal-engine") / "SKILL.md")
+        self.assertEqual(unreal_command_errors(text), [])
+        self.assertEqual(epic_doc_errors(text), [])
+
+    def test_unreal_template_errors_name_the_route(self):
+        build = ["{build}", "{target-stem}Editor", "{platform}", "Development", "-Project={project.uproject}"]
+        automation = ["{editor}", "{project.uproject}", "-Unattended", "-NullRHI",
+                      "-ExecCmds=Automation RunTest {filter};Quit", "-ReportExportPath={report dir}"]
+        render = ["{editor}", "{project.uproject}", "{map}", "-game"]
+
+        def examples(b=build, a=automation, r=render):
+            return "\n".join(f"```json unreal-{name}\n{json.dumps(args)}\n```" for name, args in
+                             (("build", b), ("automation", a), ("render", r)) if args is not None)
+
+        for example, parts in (
+            (examples(b=None), ("build", "expected one")),
+            (examples() + "\n" + examples(a=None, r=None), ("build", "expected one")),
+            (examples() + "\n```text unreal-build\n{build} {target} Development\n```", ("build", "JSON fence")),
+            (examples(b=build[0]), ("build", "array of strings")),
+            (examples(b=[*build, 2]), ("build", "array of strings")),
+            (examples(b=["", *build[1:]]), ("build", "launcher")),
+            (examples().replace(json.dumps(build), "["), ("build", "invalid JSON")),
+            (examples(b=[build[0], *build[2:]]), ("build", "target")),
+            (examples(b=[*build[:-1], "-ProjectFiles={project.uproject}"]), ("build", "-Project")),
+            (examples(a=[automation[0], *automation[2:]]), ("automation", "descriptor")),
+            (examples(r=[render[0], *render[2:]]), ("render", "descriptor")),
+            (examples(a=[*automation[:4], "-ExecCmds=Automation RunTest A,B;Quit", automation[-1]]),
+             ("automation", "test filter")),
+            (examples(a=[*automation[:-1], "-ReportExportPath"]), ("automation", "report")),
+            (examples(a=[*automation[:-1], "-ReportExportPath="]), ("automation", "report")),
+            (examples(r=[*render, "-nullrhi"]), ("render", "-NullRHI")),
+        ):
+            with self.subTest(parts=parts):
+                self.assertFails(unreal_command_errors(example), *parts)
+
+        docs = "https://dev.epicgames.com/documentation/unreal-engine"
+        self.assertFails(epic_doc_errors(""), "no Epic")
+        self.assertFails(epic_doc_errors(
+            f"`{docs}?application_version={{major.minor}}`\n[Reference]({docs}?application_version=5.6)"
+        ), "unversioned", "5.6")
+
+    def test_unreal_guidance_uses_portable_paths(self):
+        self.assertEqual(portable_path_errors(self.need_packs()), [])
+        root = self.scratch()
+        engine = skill_dir(root, "unreal-engine") / "SKILL.md"
+        shared = skill_dir(root, "gamedev-design") / MULTIPLAYER_REF
+        before = shared.read_bytes()
+        with engine.open("a", encoding="utf-8") as f:
+            f.write("\n`/Game/Maps/Test` `~/Library/Config` `evidence/run.log`\n")
+        self.assertEqual(portable_path_errors(root), [])
+        for path in (r"Q:\fixture-only\entry", r"\\example.invalid\test-share\entry", "/home/example/run", "/opt/example/run"):
+            with self.subTest(path=path):
+                shared.write_bytes(before + f"\n`{path}`\n".encode("utf-8"))
+                self.assertFails(portable_path_errors(root), MULTIPLAYER_REF, "filesystem path")
+
     def test_neutral_prototype_template(self):
         root = self.need_packs()
         self.assertEqual(check_neutral_template(root), [])
@@ -522,7 +697,7 @@ class Questions(Tree):
 
 
 class ShippedPackCheck(Tree):
-    def test_three_packs_pass(self):
+    def test_shipped_packs_pass_pack_check(self):
         self.need_packs()
         dl = packenv.make_download(self.tmp, PACK_NAMES, source=PACKS)
         code, doc, out, err = packenv.run_script(dl, self.tmp, "pack-check")
@@ -700,6 +875,18 @@ class Delivered(Tree):
         got = self.outputs(("ui-prototyping", "gamedev", "godot"))["design"]
         self.no_duplicates(got, "design")
         self.assertOne(pack_lines(got, "godot"), ".tres")
+
+    def test_unreal_rules_reach_only_their_artifacts(self):
+        outputs = self.outputs(("unreal",))
+        rules = manifest(self.need_packs(), "unreal")["rules"]
+        self.assertEqual(set(rules), {"design", "tasks"})
+        for artifact, got in outputs.items():
+            lines = rules.get(artifact, [])
+            self.assertEqual(len(lines), int(artifact in {"design", "tasks"}), artifact)
+            self.assertEqual(pack_lines(got, "unreal"), [f"[pack:unreal] {line}" for line in lines], artifact)
+        self.assertRegex(rules["design"][0], r"\bData (?:Assets|Tables)\b")
+        self.assertIn("[evidence]", rules["tasks"][0])
+        self.assertIn("evidence/", rules["tasks"][0])
 
 
 if __name__ == "__main__":

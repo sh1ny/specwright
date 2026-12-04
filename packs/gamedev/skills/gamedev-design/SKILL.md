@@ -16,6 +16,7 @@ You never edit game data, code or tests. You never commit, review, verify, open 
 - the GDD must be filled, changed, reviewed or judged ready;
 - a gameplay request arrives and needs a class before the proposal;
 - an economy, difficulty curve, level or encounter needs design, or a balance problem needs a diagnosis;
+- multiplayer design needs decisions about shared state, responsiveness or joining and leaving;
 - the GDD may no longer match the build;
 - a design choice was made and should be logged;
 - the user asks which genre conventions apply or how two genres combine.
@@ -153,7 +154,8 @@ Load one at a time, when the work needs it.
 | `references/genre-guide.md` | setting the game type id, or raising genre questions and hybrid tensions |
 | `references/systems-and-balance.md` | an economy, curve, resource, randomness or difficulty is in play, or a balance problem needs diagnosis |
 | `references/levels-and-encounters.md` | designing a level, an encounter, a quest structure or the onboarding order |
-| `references/game-architecture.md` | the design mentions multiplayer, generation, mods, replays, cloud saves or save formats |
+| `references/networking-and-multiplayer.md` | designing multiplayer, including shared state, late joins, disconnections, lockstep or network rollback |
+| `references/game-architecture.md` | the design mentions generation, mods, offline replays, cloud saves or save formats |
 | `references/game-code-checks.md` | a design implies heavy simulation, a fail state changes, or game code is reviewed |
 | `templates/brief.md` | a pitch should go on paper and `brief.md` does not exist yet |
 | `templates/decisions.md` | the first decision needs logging and `decisions.md` does not exist yet |

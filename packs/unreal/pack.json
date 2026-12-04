@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "name": "unreal",
+  "description": "Unreal Engine stack pack for project setup, in-engine evidence and data-driven tuning.",
+  "skills": ["unreal-engine"],
+  "rules": {
+    "design": [
+      "In an Unreal project, keep tunables in Data Assets or Data Tables the game loads, not in code (unreal-engine)."
+    ],
+    "tasks": [
+      "For player-visible work in an Unreal project, put an [evidence] task before any playtest. Name the screen or state, how the run reaches it, and the log or screenshot to save under evidence/. Use an Unreal MCP server when one is configured."
+    ]
+  },
+  "signals": ["*.uproject", "**/*.uproject"]
+}
