@@ -31,14 +31,14 @@ The schema, skills, agents and `sw` commands that Specwright installs.
 
 `review.routes` is validated before any CLI probe: malformed controls stop with `bad_route_setting`, known unsafe tools/flags with `route_setting_unsafe`. Unsupported YAML stops with `bad_settings`, naming its line. Extra `args` never override fixed isolation. Receipts expose effective `tools`, `disabled`, `extra_args` and `overlay`; OMP adds `policy_id` and `policy_sha256`.
 
-Antigravity passes `--runtime agy` to `sw review select`. It skips `agy` with reason `current runtime` when `agy` is in `review.order`, and can use any other configured CLI reviewer below. Other harnesses can opt into `agy` as a reviewer route by adding `agy` to `review.order` (default remains `[codex, claude, omp]`).
+Antigravity passes `--runtime agy` to `sw review select`. It skips `agy` with reason `current runtime` when `agy` is in `review.order`, and can use any other configured CLI reviewer below.
 
 | Route | Fixed/default controls | Optional settings |
 |---|---|---|
 | `codex` | Fixed read-only isolation; disables `apps`, `browser_use`, `browser_use_external`, `computer_use`, `in_app_browser`, `image_generation`, `memories`, `hooks`, `plugins`, `remote_plugin`, `tool_suggest`, `skill_search`, `skill_mcp_dependency_install`, `goals`, `sleep_tool` | Project `disable` adds features to turn off; `args` adds unprotected tokens. Project arguments cannot choose a profile or change provider endpoints. The operator can opt into user provider settings below. |
 | `claude` | Restricted invocation; default tools `Read`, `Grep`, `Glob` | `tools` replaces the list (`[]` = none); `args` adds unprotected tokens. |
 | `omp` | ≥18.19.0; default `read`, `grep`, `glob`; private session; memory/auto-learning/find/fetch disabled; exactly one fixed trusted local-target module, user extensions disabled; bare open-ended reads forced explicitly local | `tools` replaces the list (`[]` = none); `args` adds unprotected tokens. Network `fetch` is refused in settings and the hook, not only disabled by the overlay. Optional LSP permits nine read-only actions. The policy is not an OS sandbox: provider transport, filesystem mounts, trusted native tools and language servers are outside its lexical target boundary. |
-| `agy` | Opt-in (not in default `review.order`); ≥1.5.21; skipped/refused before launch if the workspace has `hooks.json`, `mcp_config.json`, `plugins.json`, or `plugins/` under `.agents/`/`.agent/`/`_agents/`/`_agent/`; probed via `agy models`; `stream-json` stdin/stdout; `--disable-slash-commands`; `--add-dir`; `--json-schema` (pre-ship); temporary `--settings` denying `write_file(*)`, `command(*)`, `read_url(*)`, `execute_url(*)`, `download_url(*)`, `mcp(*)`; stops and fails closed on unblocked non-read-only tool steps in stdout | `args` adds unprotected tokens (no `tools` or `disable` keys). Known limits (ADR 0048): user-level global hooks (`~/.gemini/config/hooks.json`), global plugins (`~/.gemini/config/plugins/`), global MCP servers (`~/.gemini/config/mcp_config.json`), global rules, and `GEMINI.md`/`AGENTS.md` still load; `search_web` and MCP `list_resources` can complete before the stdout tool gate stops `agy` (so a query built from a private diff can leave the machine before the run fails), and the gate sees only steps in `agy`'s own stream; headless runs have no ephemeral switch; omitting `review.models.agy` leaves `actual_model: unknown`. |
+| `agy` | Opt-in (not in default `review.order`); ≥1.5.21; skipped/refused before launch if the workspace has `hooks.json`, `mcp_config.json`, `plugins.json`, or `plugins/` under `.agents/`/`.agent/`/`_agents/`/`_agent/`; probed via `agy models`; `stream-json` stdin/stdout; `--disable-slash-commands`; `--add-dir`; `--json-schema` (pre-ship); temporary `--settings` denying `write_file(*)`, `command(*)`, `read_url(*)`, `execute_url(*)`, `download_url(*)`, `mcp(*)`; stops and fails closed on unblocked non-read-only tool steps in stdout | Requires the operator's `review.routes.agy.executable`. Project `args` adds unprotected tokens (no `tools` or `disable` keys). Known limits (ADR 0048): user-level global hooks (`~/.gemini/config/hooks.json`), global plugins (`~/.gemini/config/plugins/`), global MCP servers (`~/.gemini/config/mcp_config.json`), global rules, and `GEMINI.md`/`AGENTS.md` still load; `search_web` and MCP `list_resources` can complete before the stdout tool gate stops `agy` (so a query built from a private diff can leave the machine before the run fails), and the gate sees only steps in `agy`'s own stream; headless runs have no ephemeral switch; omitting `review.models.agy` leaves `actual_model: unknown`. |
 | Custom name | No Specwright sandbox. Bounded execution and the same result validation as built-ins. | Operator-owned `command` and `output`; include the name in project `review.order` to use it. |
 
 ### Register a custom reviewer or use Codex provider settings
@@ -61,6 +61,26 @@ In the project's `openspec/specwright.yaml`, set `review.order`, for example `[t
 The command runs outside the checked-out repositories and reads the prompt on stdin. `SPECWRIGHT_REVIEW_KIND` is `design` or `preship`. Use `SPECWRIGHT_REVIEW_CODE` for relative paths in the prompt and `SPECWRIGHT_REVIEW_STORE` for a separate planning store. With `output: text`, print design Markdown or the pre-ship findings JSON. With `output: json`, put that Markdown string or findings object under `result`. Keep logs on stderr. Only register a trusted command that enforces read-only access. Specwright bounds its time and output but does not sandbox its tools or strip its inherited environment.
 
 The Codex opt-in reads `config.toml` from `CODEX_HOME` (default `~/.codex`). It applies `<profile>.config.toml` or the legacy `[profiles.<profile>]` entry only when `profile` is named in the operator YAML. It imports the model, reasoning level and selected provider, leaving `--ignore-user-config` and the read-only controls on. Use `name`, `base_url`, `env_key`, `wire_api`, `requires_openai_auth` and `env_http_headers` in the selected provider table. Use HTTPS for `base_url` except on `127.0.0.1`, `::1` or `localhost`. Do not put credentials in the URL or use literal-token or command-backed credentials. Other fields in the provider table stop the review. Unusable opt-in data stops route selection before checking if Codex is installed. `review.models.codex` and `review.thinking.codex` override the imported defaults.
+
+### Enable Antigravity as a reviewer
+
+Find the actual installed binary from a trusted directory, outside the repositories under review:
+
+- **macOS and Linux:** `command -v agy` shows the path when it is on `PATH`. The official installer defaults to `$HOME/.local/bin/agy`.
+- **Windows:** In PowerShell, `(Get-Command agy.exe -CommandType Application).Source` shows the path when it is on `PATH`. The official installer defaults to `$env:LOCALAPPDATA\agy\bin\agy.exe`. If the result is a launcher shim, find the installed `agy.exe` instead.
+
+Put the full path, with no `~` or environment variable, in the operator YAML file named by `SPECWRIGHT_REVIEW_CONFIG`. For example:
+
+```yaml
+review:
+  routes:
+    agy:
+      executable: '/opt/antigravity/bin/agy'
+```
+
+Both the path and its resolved target must be outside the code and planning checkouts. Windows `.bat` and `.cmd` paths are refused. Specwright uses this executable for all Antigravity probes and reviews; it does not search `PATH` for `agy`.
+
+Add `agy` to the project's `review.order`, for example `[agy, claude]`. Without `review.routes.agy.executable` in the operator file, selection skips `agy` and an explicit `sw review run --route agy` stops. Using Antigravity as the host does not require this setting.
 
 The fallback uses a fresh `specwright-reviewer` available by name in the running harness. Specwright does not ship a Codex fallback reviewer. If you have no compatible native one in Codex, enable cross-model review and put an available reviewer CLI in `review.order`.
 

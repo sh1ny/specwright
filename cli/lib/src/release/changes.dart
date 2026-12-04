@@ -56,7 +56,7 @@ Future<List<RangeCommit>> rangeCommits(
     '--first-parent',
     '--reverse',
     '-z',
-    '--format=%H%x00%s%x00%P%x00${workflowTrailer(mergeTrailer)}%x00${workflowTrailer(changeTrailer)}',
+    '--format=%H%x00%s%x00%P%x00${workflowTrailer(mergeTrailer)}%x00${workflowTrailer(changeTrailer)}%x00${workflowTrailer(archiveTrailer)}',
     spec,
   ]);
   if (r.exitCode != 0) {
@@ -67,7 +67,7 @@ Future<List<RangeCommit>> rangeCommits(
     );
   }
   final fields = lossy(r.stdout).split('\x00');
-  if (fields.last.isNotEmpty || (fields.length - 1) % 5 != 0) {
+  if (fields.last.isNotEmpty || (fields.length - 1) % 6 != 0) {
     throw ReleaseStop(
       'git_failed',
       'invalid release history from git log',
@@ -75,7 +75,7 @@ Future<List<RangeCommit>> rangeCommits(
     );
   }
   return [
-    for (var i = 0; i + 4 < fields.length; i += 5)
+    for (var i = 0; i + 5 < fields.length; i += 6)
       (
         sha: fields[i],
         subject: fields[i + 1],
@@ -84,6 +84,7 @@ Future<List<RangeCommit>> rangeCommits(
           fields[i + 2],
           fields[i + 3],
           fields[i + 4],
+          fields[i + 5],
         ),
       ),
   ];
@@ -91,11 +92,19 @@ Future<List<RangeCommit>> rangeCommits(
 
 final _legacyMerge = RegExp(r'^merge: (\S+)$');
 
-String? _mergeName(String subject, String parents, String merge, String scope) {
-  if (merge.isNotEmpty && !parents.contains(' ')) return null;
-  final name = merge.isEmpty
-      ? _legacyMerge.firstMatch(subject.trim())?.group(1)
-      : singleWorkflowTrailer(merge);
+String? _mergeName(
+  String subject,
+  String parents,
+  String merge,
+  String scope,
+  String archive,
+) {
+  if (merge.isEmpty) {
+    if (scope.isNotEmpty || archive.isNotEmpty) return null;
+    return _legacyMerge.firstMatch(subject.trim())?.group(1);
+  }
+  if (!parents.contains(' ')) return null;
+  final name = singleWorkflowTrailer(merge);
   return scope.isEmpty || singleWorkflowTrailer(scope) == name ? name : null;
 }
 

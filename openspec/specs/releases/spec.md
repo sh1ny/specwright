@@ -151,15 +151,31 @@ Per-change notes for V SHALL cover changes from the previous release to V. Use t
 - **THEN** the notes are byte-for-byte what they were before sections existed: `Changes in <tag>:`, then one `- <name> (#<pr>): <why>` line per change
 
 ### Requirement: Store-backed notes use the code-merge proof
-A store archive SHALL contribute notes only if it is on selected store main, includes code work and has in-range code-merge evidence. Locally, use the custom trailer on a first-parent merge or the legacy subject. Use the same rule for batches without a supported PR interface. For a PR, use the code repo's own recorded branch, or the legacy derived branch if absent. Prefer remote store main to local main.
+A store archive SHALL contribute notes only when on selected store main (prefer remote), with code work and in-range merge proof. For a PR, use the code repo's recorded branch, or the legacy derived branch if absent. Locally or for batches without PR support, use a first-parent merge with one matching `Specwright-Merge`. If present, `Specwright-Change` SHALL be single and match. Use the legacy merge subject only if `Specwright-Change`, `Specwright-Archive` and `Specwright-Merge` are absent.
 
 #### Scenario: Code PR merged in the range
 - **WHEN** store-backed `add-x` is archived on the store's main and its code PR from `feat/add-x` merged in the range
 - **THEN** the notes list `add-x`
 
 #### Scenario: Batch with no supported PR interface
-- **WHEN** a project uses `finish: pr` but the selected code remote has no supported PR interface, and an archive on store main matches an in-range `merge: add-x` commit
+- **WHEN** a project uses `finish: pr` but the selected code remote has no supported PR interface, and an archive on store main matches an in-range `merge: add-x` commit without any of the three markers
 - **THEN** batch preparation includes `add-x` in the notes and returns no PR handoff
+
+#### Scenario: Legacy local merge with identity attribution
+- **WHEN** a store archive matches an in-range first-parent commit with the legacy merge subject and only identity trailers
+- **THEN** the local release notes list the change
+
+#### Scenario: First-parent merge with role evidence
+- **WHEN** an in-range first-parent merge has a single `Specwright-Merge` trailer naming the archived change and any `Specwright-Change` trailer agrees
+- **THEN** the local release notes list the change regardless of the subject
+
+#### Scenario: Marked commit lacks merge evidence
+- **WHEN** an in-range first-parent commit has the legacy merge subject and a matching `Specwright-Change` trailer or a `Specwright-Archive` trailer, but no `Specwright-Merge` trailer
+- **THEN** the commit is not local code-merge evidence and the notes leave the archive out unless another commit proves its merge
+
+#### Scenario: Merge marker on a commit with one parent
+- **WHEN** an in-range first-parent commit with only one parent carries a `Specwright-Merge` trailer
+- **THEN** the commit is not local code-merge evidence
 
 #### Scenario: PR from another prefix
 - **WHEN** a merged PR from `docs/add-x` has its merge commit in the range and `add-x`'s branch is `feat/add-x`

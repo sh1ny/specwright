@@ -408,7 +408,7 @@ FULL change-design briefs SHALL include all declared `review.standing_rules` as 
 - **THEN** it selects `subagent` without probing any reviewer CLI
 
 #### Scenario: Antigravity is configured as a reviewer CLI
-- **WHEN** `review.order` contains `agy`, the host is not `agy`, and `agy` is installed and passes its probe
+- **WHEN** `review.order` contains `agy`, the host is not `agy`, and the operator-approved executable is installed and passes its probes
 - **THEN** selection chooses `agy` instead of rejecting it as an unknown route
 
 ### Requirement: The native Antigravity reviewer follows the fallback output contract
@@ -490,7 +490,7 @@ The `agy` route SHALL send one `user` event on stdin (`--input-format stream-jso
 
 ### Requirement: Operators register custom reviewer commands outside the checkout
 
-`SPECWRIGHT_REVIEW_CONFIG` SHALL optionally name absolute-path operator YAML, read by the standard settings reader with a 64 KiB limit. It SHALL allow only custom `review.routes.<name>.{command,output}` and `review.routes.codex.{user_config,profile}`. Custom names SHALL be lowercase kebab-case and SHALL NOT shadow a built-in, `other` or `subagent`. The project SHALL select custom routes by name only. On Windows, network-path or `.bat`/`.cmd` executables SHALL be refused with `bad_settings`.
+`SPECWRIGHT_REVIEW_CONFIG` MAY name absolute operator YAML (standard settings reader, 64 KiB limit). It SHALL allow only `review.routes.<name>.{command,output}`, `review.routes.codex.{user_config,profile}` and `review.routes.agy.executable`. Custom names SHALL be lowercase kebab-case and SHALL NOT shadow built-ins, `other` or `subagent`. Projects SHALL select custom routes by name only. On Windows, network-path and `.bat`/`.cmd` executables SHALL be refused with `bad_settings`.
 
 #### Scenario: Configured route is selected
 - **WHEN** `review.order` names a registered route with an available executable before an available built-in
@@ -577,3 +577,32 @@ The operator MAY set `review.routes.codex.user_config: true` and a `profile`. Th
 #### Scenario: Project cannot opt in on its own
 - **WHEN** a project settings file sets `review.routes.codex.user_config` or `profile`
 - **THEN** `select` and `run` refuse the setting before a reviewer starts
+
+### Requirement: Operators approve the Antigravity reviewer executable
+
+`sw review select` and `sw review run --route agy` SHALL use only the operator-approved `review.routes.agy.executable` from `SPECWRIGHT_REVIEW_CONFIG` for `agy`. When `agy` equals `--runtime`, selection SHALL skip it with reason `current runtime` before checking approval. An invalid `review.routes.agy.executable` SHALL stop `select` and `run` with `bad_settings` whenever the operator file is read, regardless of the requested or selected route.
+
+#### Scenario: The project orders agy without operator approval
+- **WHEN** a project orders `agy`, `--runtime` is not `agy`, and the operator has not set `review.routes.agy.executable`
+- **THEN** selection skips `agy` with a reason naming `review.routes.agy.executable` and moves on without starting it
+- **AND** a direct `run --route agy` exits 1 with `error: agy_executable_required`, naming that setting without starting `agy`
+
+#### Scenario: Project settings cannot approve agy
+- **WHEN** the project sets `review.routes.agy.executable`
+- **THEN** `select` and `run` stop with `bad_route_setting`, naming `review.routes.agy.executable` before a reviewer starts
+
+### Requirement: Antigravity launches the resolved executable outside reviewed workspaces
+
+Before any `agy` probe, `select` and `run` SHALL validate the absolute local path by name and after resolving links, excluding the code checkout, the supplied `--store` workspace, and any materialized pre-ship tip. On Windows they SHALL refuse `.cmd` and `.bat` paths, by name or resolved target. Within one invocation, version and model probes and the review SHALL use the same validated, resolved path. They SHALL NOT search `PATH` for `agy`.
+
+#### Scenario: Approved agy runs without PATH lookup
+- **WHEN** the operator sets an existing trusted executable outside the reviewed workspaces, reached through a link, and `PATH` (including a relative entry) provides a different `agy`
+- **THEN** selection's version and `agy models` probes, and a direct run's version probe and review launch, all start the link's resolved target, and the `agy` found on `PATH` never starts
+
+#### Scenario: The approved path is invalid or inside a reviewed workspace
+- **WHEN** the configured path is relative, names a Windows batch file or resolves to one on Windows, or is in a reviewed workspace by name or after resolving links
+- **THEN** `select` and `run` stop with `bad_settings`, naming `review.routes.agy.executable` before any `agy` process starts
+
+#### Scenario: The approved executable is missing
+- **WHEN** the operator sets a valid path to an executable that is not installed there
+- **THEN** selection skips `agy` with a reason naming `review.routes.agy.executable`, and a direct run exits 1 with `error: not_installed`, without trying another executable

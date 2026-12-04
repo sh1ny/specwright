@@ -42,7 +42,8 @@ review:
   cross_model: true
   # Reviewer CLIs tried in order; the current harness is skipped, and the
   # first one installed (OMP/agy: whose probe passes) runs the review.
-  # Antigravity (agy) is an accepted opt-in route; add it to order to use it.
+  # For Antigravity, set review.routes.agy.executable to a trusted absolute
+  # executable path in SPECWRIGHT_REVIEW_CONFIG, then add agy to order here.
   # For a custom reviewer, register its command in operator YAML selected by
   # SPECWRIGHT_REVIEW_CONFIG, then add its name to order here. Use that operator
   # file for codex.user_config and profile, not this project file.
@@ -101,6 +102,7 @@ review:
   preship: true
 
 # Optional. Replace the built-in prefix map and name a fallback in the map.
+# Use only ASCII letters, digits, ., _, - and / in a Git-valid prefix.
 # Without a map, keep the built-in prefixes and the feat fallback.
 # branch:
 #   prefixes:

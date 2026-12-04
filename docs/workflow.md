@@ -19,10 +19,10 @@ flowchart LR
 | Start a change | [`specwright-branch`](../skills/specwright-branch/SKILL.md) | Clean `main` check, then `<prefix>/<change-name>` branch |
 | proposal → specs → design → review → tasks | [`schemas/specwright`](../schemas/specwright/schema.yaml) | Artifacts with architecture triage and a review gate |
 | Apply | [`specwright-commit`](../skills/specwright-commit/SKILL.md) and the [implementer agents](reference.md#agents) | The orchestrator verifies delegated work and commits each task or group. In Antigravity it uses the loaded agent catalog and waits for each worker's result. |
-| Pre-ship review | [`specwright-review`](../skills/specwright-review/SKILL.md) | Ship and local merge wait for a pass. `sw` disables Git external diff drivers and text conversion when reading pre-ship patches and changed paths; binary files appear as binary diff summaries. Antigravity's native fallback reviews pinned Git commits and writes a fresh, standalone JSON report. It needs no change bundle for roadmap branches. |
+| Pre-ship review | [`specwright-review`](../skills/specwright-review/SKILL.md) | Ship and local merge wait for a pass. An archive commit with a Specwright change, archive or merge trailer needs `Specwright-Archive` to carry its review forward. `sw` disables Git external diff drivers and text conversion when reading pre-ship patches and changed paths; binary files appear as binary diff summaries. Antigravity's native fallback reviews pinned Git commits and writes a fresh, standalone JSON report. It needs no change bundle for roadmap branches. |
 | PR | [`specwright-pr`](../skills/specwright-pr/SKILL.md) | Ship, address feedback, watch CI (`finish: pr`) |
 | Archive | [`specwright-finish`](../skills/specwright-finish/SKILL.md) | Archive commit, then local `--no-ff` merge or push to the PR |
-| Release (opt-in) | [`specwright-release`](../skills/specwright-release/SKILL.md) | Version bump as the last task, tag and GitHub release after merge |
+| Release (opt-in) | [`specwright-release`](../skills/specwright-release/SKILL.md) | Version bump as the last task, tag and GitHub release after merge. Store-backed local releases require `Specwright-Merge` when a commit has a Specwright change, archive or merge trailer. |
 | Across changes | [`specwright-roadmap`](../skills/specwright-roadmap/SKILL.md) | Strategy, architecture baseline, milestones |
 
 The decision settings that control how much you are asked are in [Settings](settings.md#decision-settings).
@@ -113,7 +113,10 @@ The second counts consecutive `REVISE` results for roadmap baseline reviews. A p
 These are the defaults. To replace the map, give `branch.prefixes` a map
 from branch prefixes to lists of keywords and set `branch.default_prefix`
 to one of those prefixes. Specwright matches the first part of the change
-name before `-`. A prefix can have more than one path segment.
+name before `-`. A prefix can have more than one path segment. Use only
+ASCII letters, digits, `.`, `_`, `-` and `/` in a Git-valid prefix. Specwright
+reports invalid settings before creating any branch or change files.
+If `sw update` refuses an older prefix setting, correct the map and rerun the update.
 
 ```yaml
 branch:

@@ -270,13 +270,6 @@ class SelectTests(Base):
         self.assertEqual(out["route"], "subagent")
         self.assertEqual(self.calls("codex"), [])
 
-    def test_antigravity_configured_as_reviewer_route(self):
-        self.install("agy")
-        self.set_settings("review:\n  order: [agy]\n")
-        out = self.select("claude")
-        self.assertEqual(out["route"], "agy")
-        self.assertEqual(out["skipped"], [])
-
     def test_select_unset_order_does_not_select_agy(self):
         self.install("agy")
         out = self.select("claude")
@@ -1765,10 +1758,24 @@ class RecordGateTests(Base):
         self.assertEqual(out["reviewed_heads"], {"code": reviewed})
         self.assertEqual(out["heads"], {"code": self.head(self.code)})
 
-    def test_gate_accepts_legacy_archive_with_scope_trailer(self):
+    def test_gate_accepts_legacy_archive_with_identity_trailer(self):
+        reviewed = self.head(self.code)
+        self.record({"summary": "ok", "findings": []})
+        self.archive(self.code, subject=ARCHIVE_SUBJECT + "\n\nCo-authored-by: A <a@example.com>")
+        self.assertTrue(self.archive_only(reviewed, self.head(self.code))["archive_only"])
+        out = self.gate()
+        self.assertEqual(out["status"], "pass")
+        self.assertEqual(out["reviewed_heads"], {"code": reviewed})
+
+    def test_archive_only_rejects_missing_archive_trailer(self):
         base = self.head(self.code)
-        self.archive(self.code, subject=ARCHIVE_SUBJECT + f"\n\nSpecwright-Change: {CHANGE}")
-        self.assertTrue(self.archive_only(base, self.head(self.code))["archive_only"])
+        self.archive(self.code)
+        for marker in ("Specwright-Change", "Specwright-Merge"):
+            with self.subTest(marker=marker):
+                self.git(self.code, "commit", "--amend", "-qm", f"{ARCHIVE_SUBJECT}\n\n{marker}: {CHANGE}")
+                out = self.archive_only(base, self.head(self.code))
+                self.assertFalse(out["archive_only"], out)
+                self.assertIn(f"Specwright-Archive: {CHANGE}", out["reason"])
 
     def test_gate_accepts_archive_trailer(self):
         reviewed = self.head(self.code)
@@ -2093,12 +2100,134 @@ class AgyRouteTests(Base):
         "download_url(*)",
         "mcp(*)",
     ]
+    EXECUTABLE_KEY = "review.routes.agy.executable"
+
+    def setUp(self):
+        super().setUp()
+        self.install("agy")
+        self.agy = self.bin / ("agy.exe" if os.name == "nt" else "agy")
+        self.approve_agy(self.agy)
+
+    def approve_agy(self, path):
+        operator = self.put("reviewers.yaml", "review:\n  routes:\n    agy:\n"
+                            f"      executable: {json.dumps(str(path))}\n")
+        self.extra_env["SPECWRIGHT_REVIEW_CONFIG"] = str(operator)
+
+    def test_agy_without_approval_does_not_probe(self):
+        del self.extra_env["SPECWRIGHT_REVIEW_CONFIG"]
+        self.install("claude")
+        # Exercise the default checkout settings lookup, not just --settings.
+        config = self.code / "openspec" / "specwright.yaml"
+        config.write_text("review:\n  order: [agy, claude]\n", encoding="utf-8")
+        with self.subTest(operation="select"):
+            result = self.script("select", "--runtime", "codex")
+            self.assertEqual(result["route"], "claude")
+            self.assertIn(self.EXECUTABLE_KEY, self.by_route(result)["agy"])
+            self.assertEqual(self.calls("agy"), [])
+        with self.subTest(operation="run"):
+            self.stdout_file("agy", VERDICT_OK)
+            result = self.design("agy", expect=1)
+            self.assertEqual(result["error"], "agy_executable_required")
+            self.assertIn(self.EXECUTABLE_KEY, result["message"])
+            self.assertEqual(self.calls("agy"), [])
+
+    def test_project_executable_setting_does_not_approve_agy(self):
+        del self.extra_env["SPECWRIGHT_REVIEW_CONFIG"]
+        self.set_settings("review:\n  order: [agy]\n  routes:\n    agy:\n"
+                          f"      executable: {json.dumps(str(self.agy))}\n")
+        for result in (self.select(expect=1), self.design("agy", expect=1)):
+            self.assertEqual(result["error"], "bad_route_setting")
+            self.assertIn(self.EXECUTABLE_KEY, result["message"])
+        self.assertEqual(self.calls("agy"), [])
+
+    def assert_pinned_agy(self, *, linked):
+        approved = self.tmp / "approved agy"
+        log = self.tmp / "approved.log"
+        path = fakeexe.write_python_fake(approved, (
+            "import os, runpy, sys\n"
+            f"if {linked!r} and sys.argv[0] != {str(approved)!r}:\n"
+            "    raise SystemExit('launched through an alias')\n"
+            f"os.environ['FAKE_AGY_ARGV_LOG'] = {str(log)!r}\n"
+            f"sys.argv = [{str(FAKE)!r}, 'agy', *sys.argv[1:]]\n"
+            f"runpy.run_path({str(FAKE)!r}, run_name='__main__')\n"
+        ))
+        if linked:
+            path = self.tmp / "agy-link"
+            path.symlink_to(approved)
+        self.approve_agy(path)
+        self.extra_env["PATH"] = str(Path("..") / "bin") + os.pathsep + clean_path()
+        self.set_settings("review:\n  order: [agy]\n")
+        self.stdout_file("agy", VERDICT_OK)
+        self.assertEqual(self.select()["route"], "agy")
+        self.assertEqual(self.design("agy")["status"], "ok")
+        self.assertEqual(self.calls("agy"), [], "the PATH fixture must never start")
+        args = [json.loads(line)["argv"][0] for line in log.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(args, ["--version", "models", "--version", "--input-format"])
+
+    def test_agy_uses_pinned_executable_with_alternative_on_path(self):
+        self.assert_pinned_agy(linked=False)
+
+    @unittest.skipIf(os.name == "nt", "platform: symlink creation requires Windows privileges")
+    def test_agy_launches_resolved_symlink_target(self):
+        self.assert_pinned_agy(linked=True)
+
+    def test_bad_agy_executable_stops_other_routes(self):
+        self.approve_agy("agy")
+        self.install("claude")
+        self.set_settings("review:\n  order: [claude]\n")
+        for result in (self.select(runtime="agy", expect=1), self.design("claude", expect=1)):
+            self.assertEqual(result["error"], "bad_settings")
+            self.assertIn(self.EXECUTABLE_KEY, result["message"])
+        self.assertEqual(self.calls("claude"), [])
+        self.assertEqual(self.calls("agy"), [])
+
+    def assert_agy_path_refused(self, path, *, store=False):
+        self.approve_agy(path)
+        self.set_settings("review:\n  order: [agy]\n")
+        args = ("--store", self.store) if store else ()
+        selection = self.script("select", "--runtime", "codex", "--settings", self.settings, *args, expect=1)
+        for result in (selection, self.design("agy", expect=1, store=store)):
+            self.assertEqual(result["error"], "bad_settings")
+            self.assertIn(self.EXECUTABLE_KEY, result["message"])
+        self.assertEqual(self.calls("agy"), [])
+
+    def test_agy_executable_inside_workspace_never_probed(self):
+        for root, store in ((self.code, False), (self.store, True)):
+            with self.subTest(root=root):
+                path = root / self.agy.name
+                path.touch()
+                self.assert_agy_path_refused(path, store=store)
+
+    @unittest.skipIf(os.name == "nt", "platform: symlink creation requires Windows privileges")
+    def test_agy_executable_link_into_workspace_refused(self):
+        target = self.store / self.agy.name
+        target.touch()
+        alias = self.tmp / "linked-agy"
+        alias.symlink_to(target)
+        self.assert_agy_path_refused(alias, store=True)
+
+    @unittest.skipUnless(os.name == "nt", "platform: Windows batch paths")
+    def test_agy_batch_executable_refused(self):
+        for extension in (".cmd", ".bat"):
+            with self.subTest(extension=extension):
+                self.assert_agy_path_refused(self.put(f"review{extension}", ""))
+
+    def test_agy_missing_approved_executable_does_not_fall_back_to_path(self):
+        self.approve_agy(self.tmp / "not-installed" / self.agy.name)
+        self.set_settings("review:\n  order: [agy]\n")
+        selection = self.select()
+        self.assertEqual(selection["route"], "subagent")
+        self.assertIn(self.EXECUTABLE_KEY, self.by_route(selection)["agy"])
+        result = self.design("agy", expect=1)
+        self.assertEqual(result["error"], "not_installed")
+        self.assertIn(self.EXECUTABLE_KEY, result["message"])
+        self.assertEqual(self.calls("agy"), [])
 
     def by_route(self, out):
         return {s["route"]: s["reason"] for s in out["skipped"]}
 
     def test_agy_version_below_floor_skipped_and_refused(self):
-        self.install("agy", "claude")
+        self.install("claude")
         self.extra_env["FAKE_AGY_VERSION"] = "1.5.20"
         self.set_settings("review:\n  order: [agy, claude]\n")
         sel = self.select("codex")
@@ -2112,7 +2241,7 @@ class AgyRouteTests(Base):
         self.assertEqual(self.runs("agy"), [])
 
     def test_agy_not_signed_in_skipped(self):
-        self.install("agy", "claude")
+        self.install("claude")
         self.extra_env["FAKE_AGY_MODELS_EXIT"] = "1"
         self.set_settings("review:\n  order: [agy, claude]\n")
         sel = self.select("codex")
@@ -2120,7 +2249,7 @@ class AgyRouteTests(Base):
         self.assertIn("agy models exited 1", self.by_route(sel)["agy"])
 
     def test_agy_models_empty_stdout_skipped(self):
-        self.install("agy", "claude")
+        self.install("claude")
         self.extra_env["FAKE_AGY_MODELS"] = str(self.put("empty-models.txt", ""))
         self.set_settings("review:\n  order: [agy, claude]\n")
         sel = self.select("codex")
@@ -2128,14 +2257,13 @@ class AgyRouteTests(Base):
         self.assertIn("no models", self.by_route(sel)["agy"])
 
     def test_agy_missing_model_skipped(self):
-        self.install("agy", "claude")
+        self.install("claude")
         self.set_settings("review:\n  order: [agy, claude]\n  models:\n    agy: no-such-model\n")
         sel = self.select("codex")
         self.assertEqual(sel["route"], "claude")
         self.assertIn("no-such-model", self.by_route(sel)["agy"])
 
     def test_agy_configured_model_selected(self):
-        self.install("agy")
         self.set_settings("review:\n  order: [agy]\n  models:\n    agy: gemini-4-neon-medium\n")
         sel = self.select("claude")
         self.assertEqual(sel["route"], "agy")
@@ -2143,7 +2271,6 @@ class AgyRouteTests(Base):
         self.assertNotIn("warning", sel)
 
     def test_agy_non_gemini_model_warns_and_runs(self):
-        self.install("agy")
         self.set_settings("review:\n  order: [agy]\n  models:\n    agy: claude-opus-5-5-medium\n")
         sel = self.select("codex")
         self.assertEqual(sel["route"], "agy")
@@ -2156,7 +2283,6 @@ class AgyRouteTests(Base):
         self.assertIn("claude-opus-5-5-medium", out["warning"])
 
     def test_agy_design_review_valid_and_receipt(self):
-        self.install("agy")
         self.set_settings("review:\n  order: [agy]\n  models:\n    agy: gemini-4-neon-medium\n  thinking:\n    agy: high\n")
         self.stdout_file("agy", VERDICT_OK)
         out = self.design("agy")
@@ -2176,7 +2302,6 @@ class AgyRouteTests(Base):
         self.assertIn("Review the design.", stdin_event["message"]["content"])
 
     def test_agy_preship_review_structured_output(self):
-        self.install("agy")
         self.set_settings("review:\n  order: [agy]\n")
         self.extra_env["FAKE_AGY_STRUCTURED"] = str(self.put("structured.json", json.dumps(VALID)))
         self.stdout_file("agy", "extra prose before json")
@@ -2191,7 +2316,6 @@ class AgyRouteTests(Base):
         self.assertIn("--add-dir", run_call["argv"])
 
     def test_agy_permission_denied_tool_attempt_counted(self):
-        self.install("agy")
         self.set_settings("review:\n  order: [agy]\n")
         events = [
             {"event": "init", "init": {"model": "gemini-4-neon-medium"}},
@@ -2220,7 +2344,6 @@ class AgyRouteTests(Base):
         self.assertEqual(out["receipt"]["denied_attempts"], 1)
 
     def test_agy_unblocked_non_readonly_tool_stops_and_fails(self):
-        self.install("agy")
         self.set_settings("review:\n  order: [agy]\n  timeout: 60s\n")
         pid_file = self.tmp / "agy.pid"
         hold_done = self.tmp / "agy.hold_done"
@@ -2245,7 +2368,6 @@ class AgyRouteTests(Base):
         self.assertFalse(pid_alive(int(pid_file.read_text(encoding="utf-8").strip())))
 
     def test_agy_empty_success_and_denied_actions_invalid(self):
-        self.install("agy")
         self.set_settings("review:\n  order: [agy]\n")
         self.stdout_file("agy", "")
         self.extra_env["FAKE_AGY_DENIED_ACTIONS"] = json.dumps(["write_file(a.txt)"])
@@ -2254,7 +2376,6 @@ class AgyRouteTests(Base):
         self.assertFalse((self.tmp / "review.md").exists())
 
     def test_agy_missing_result_event_invalid(self):
-        self.install("agy")
         self.set_settings("review:\n  order: [agy]\n")
         events = [{"event": "init", "init": {"model": "gemini-4-neon-medium"}}]
         self.extra_env["FAKE_AGY_EVENTS"] = str(self.put("agy-no-result.jsonl", "\n".join(json.dumps(e) for e in events) + "\n"))
@@ -2264,7 +2385,6 @@ class AgyRouteTests(Base):
         self.assertFalse((self.tmp / "review.md").exists())
 
     def test_agy_answer_over_bound(self):
-        self.install("agy")
         self.set_settings("review:\n  order: [agy]\n")
         self.stdout_file("agy", ("a" * (2 * 1024 * 1024 + 100)) + "\nVERDICT: APPROVE\nCHANGES_APPLIED: n/a\n")
         out = self.design("agy", expect=3)
@@ -2273,7 +2393,6 @@ class AgyRouteTests(Base):
         self.assertFalse((self.tmp / "review.md").exists())
 
     def test_agy_reviewer_tries_to_write_checkout_unchanged(self):
-        self.install("agy")
         self.set_settings("review:\n  order: [agy]\n")
         before = self.status()
         self.extra_env["FAKE_AGY_TRY_WRITE"] = "hacked.txt"
@@ -2285,14 +2404,12 @@ class AgyRouteTests(Base):
         self.assertFalse((self.code / "hacked.txt").exists())
 
     def test_agy_refused_setting_stops_before_probe(self):
-        self.install("agy")
         self.set_settings("review:\n  order: [agy]\n  routes:\n    agy:\n      args: [--dangerously-skip-permissions]\n")
         out = self.select("claude", expect=1)
         self.assertEqual(out["error"], "route_setting_unsafe")
         self.assertEqual(self.calls("agy"), [])
 
     def test_agy_timeout_stops_process(self):
-        self.install("agy")
         self.set_settings("review:\n  order: [agy]\n  timeout: 1s\n")
         self.extra_env["FAKE_AGY_DELAY"] = "30"
         out = self.design("agy", expect=3)
@@ -2300,7 +2417,6 @@ class AgyRouteTests(Base):
         self.assertFalse((self.tmp / "review.md").exists())
 
     def test_agy_workspace_hooks_skipped_and_refused(self):
-        self.install("agy")
         self.install("claude")
         self.set_settings("review:\n  order: [agy, claude]\n")
         hooks = self.code / ".agents" / "hooks.json"
@@ -2319,7 +2435,6 @@ class AgyRouteTests(Base):
         self.assertFalse(any("-p" in call["argv"] for call in self.calls("agy")))
 
     def test_agy_workspace_plugins_skipped_and_refused(self):
-        self.install("agy")
         self.install("claude")
         self.set_settings("review:\n  order: [agy, claude]\n")
         plugin = self.code / ".agents" / "plugins" / "demo" / "plugin.json"
@@ -2337,7 +2452,6 @@ class AgyRouteTests(Base):
         self.assertFalse(any("-p" in call["argv"] for call in self.calls("agy")))
 
     def test_agy_workspace_mcp_config_skipped_and_refused(self):
-        self.install("agy")
         self.install("claude")
         self.set_settings("review:\n  order: [agy, claude]\n")
         mcp_cfg = self.code / ".agents" / "mcp_config.json"
@@ -2355,7 +2469,6 @@ class AgyRouteTests(Base):
         self.assertFalse(any("-p" in call["argv"] for call in self.calls("agy")))
 
     def test_agy_preship_tip_only_hook_refused_on_snapshot(self):
-        self.install("agy")
         self.set_settings("review:\n  order: [agy]\n")
         # Commit .agents/hooks.json only on a branch tip while HEAD stays clean.
         self.git(self.code, "checkout", "-b", "feat/tip-hook")
