@@ -2,7 +2,7 @@
 name: specwright-review
 description: "Reviewer routes and the pre-ship review for Specwright changes. Chooses a built-in CLI, a registered custom command, or the specwright-reviewer subagent from review.order. Uses sw to run bounded reviews and fail closed on invalid results. Pre-ship reviews main...<change branch tip>, blocks on P0/P1 findings, and governs fixes, waivers and spec amendments. Triggers: 'review before ship', FULL design or roadmap baseline review, and pre-ship calls from specwright-commit, specwright-pr and specwright-finish."
 metadata:
-  version: 0.44.0
+  version: 0.45.0
 ---
 
 # Specwright Review
