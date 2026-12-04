@@ -19,12 +19,13 @@ _spec.loader.exec_module(tp)
 fx = tp.fx
 
 REPO_PACKS = HERE.parents[1] / "packs"
-THREE = ("ui-prototyping", "gamedev", "godot")
-SIX = {
+PACK_SKILLS = {
     "ui-prototyping": ["ui-prototyping-html"],
     "gamedev": ["gamedev-design", "gamedev-narrative", "gamedev-ux", "gamedev-playtest"],
     "godot": ["godot-engine"],
+    "unreal": ["unreal-engine"],
 }
+PACK_NAMES = tuple(PACK_SKILLS)
 GDD = "docs/game/gdd.md"
 
 
@@ -49,8 +50,8 @@ class Shipped(tp.Base):
         self.dl0 = co.download  # version 0.5.0, no pack
         return co
 
-    def download(self, packs=THREE, version="0.6.0", name="dl-shipped"):
-        for p in THREE:
+    def download(self, packs=PACK_NAMES, version="0.6.0", name="dl-shipped"):
+        for p in packs:
             self.assertTrue((REPO_PACKS / p / "pack.json").is_file(), f"packs/{p}/pack.json does not exist")
         self.dl = fx.make_mini_download(self.tmp / name, version, 1)
         (self.dl / "packs").mkdir()
@@ -63,20 +64,19 @@ class Shipped(tp.Base):
 
 
 class ShippedInstall(Shipped):
-    def test_all_three_install_six_skills(self):
+    def test_all_shipped_packs_install_only_their_skills(self):
         co = self.checkout()
         self.download()
-        self.finished(co, *self.packs(*THREE))
-        every = sorted(s for names in SIX.values() for s in names)
-        self.assertEqual(len(every), 6)
+        self.finished(co, *self.packs(*PACK_NAMES))
+        every = sorted(s for names in PACK_SKILLS.values() for s in names)
         for d in co.skills:
             self.assertEqual(self.pack_skill_names(d), every, d)
-            for pack, names in SIX.items():
+            for pack, names in PACK_SKILLS.items():
                 for skill in names:
                     self.assertEqual(fx.tree(d / skill), fx.tree(self.dl / "packs" / pack / "skills" / skill), (d, skill))
         recorded = self.record_of(co)["packs"]
-        self.assertEqual(sorted(recorded), sorted(THREE))
-        for pack, names in SIX.items():
+        self.assertEqual(sorted(recorded), sorted(PACK_NAMES))
+        for pack, names in PACK_SKILLS.items():
             self.assertEqual(sorted(recorded[pack]["skills"]), sorted(names), pack)
         self.assertEqual(self.leftovers(co), [])
 
@@ -106,6 +106,18 @@ class ShippedInstall(Shipped):
         self.finished(co, *self.packs("godot"))
         for d in co.skills:
             self.assertEqual(self.pack_skill_names(d), ["godot-engine"], d)
+
+    def test_unreal_alone(self):
+        co = self.checkout()
+        self.download()
+        plan, docs = self.one_run(co, "unreal")
+        self.assertEqual([(p["name"], p["skills"]) for p in plan["packs"]], [("unreal", ["unreal-engine"])])
+        self.assertEqual(docs["documents"], [])
+        recorded = self.record_of(co)["packs"]
+        self.assertEqual(list(recorded), ["unreal"])
+        self.assertEqual(recorded["unreal"]["init"]["questions"], [])
+        for d in co.skills:
+            self.assertEqual(self.pack_skill_names(d), ["unreal-engine"], d)
 
     def test_removal_keeps_gdd_drops_lines(self):
         # Step 5 (the config.yaml merge) is an agent prompt step, not part of the scripted install: one_run applies it
@@ -153,7 +165,7 @@ class Signals(Shipped):
     def catalogue(self):
         co = self.checkout()
         self.download()
-        self.finished(co, *self.packs(*THREE))
+        self.finished(co, *self.packs(*PACK_NAMES))
         self.cat = {e["name"]: e for e in self.record_of(co)["catalogue"]}
         return list(self.cat.values())
 
@@ -181,6 +193,26 @@ class Signals(Shipped):
             got = offered(cat, ["project.godot"], strict)
             self.assertIn("gamedev", got, strict)
             self.assertIn("godot", got, strict)
+
+    def test_unreal_project_signals(self):
+        co = self.checkout()
+        projects = (
+            ("project.uproject", "5.6", True),
+            ("Source/Game/project.uproject", "{00000000-0000-4000-8000-000000000001}", True),
+            ("Source/Game/project.uproject.bak", "5.6", False),
+        )
+        for path, association, _ in projects:
+            fx.write(co.code, path, tp.json.dumps({"FileVersion": 3, "EngineAssociation": association}))
+        self.download()
+        self.finished(co)
+        installed = self.record_of(co)
+        self.assertEqual(installed["packs"], {})
+        for path, _, expected in projects:
+            fixture = co.code / path
+            for strict in (False, True):
+                with self.subTest(path=path, strict=strict):
+                    got = offered(installed["catalogue"], [fixture.relative_to(co.code).as_posix()], strict)
+                    self.assertEqual("unreal" in got, expected, got)
 
 
 if __name__ == "__main__":

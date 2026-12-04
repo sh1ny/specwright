@@ -6,18 +6,6 @@ When a stack pack is enabled, its skill owns the engine-side details.
 
 Each trigger lists the design signal, why it is expensive to add late, and the questions to bring to the baseline.
 
-## Multiplayer
-
-**Signal.** Co-op, versus, shared world, leaderboards with live play, "play with friends".
-
-**Why late is expensive.** Who decides what is true shapes every system. Adding it after the fact usually means rewriting movement, combat and saves.
-
-**Questions.**
-- Which machine is the authority on what happened: one player, a server, or each in turn?
-- What latency can the design tolerate before play feels wrong, and what does the game do beyond it?
-- What is the stance on cheating, and what does it cost to enforce?
-- Can a player drop in, drop out and reconnect mid-session? What do the others see?
-
 ## Procedural generation
 
 **Signal.** Random levels, generated worlds, runs that differ, seeds.
@@ -42,11 +30,11 @@ Each trigger lists the design signal, why it is expensive to add late, and the q
 - What is the trust model: can user content run code, and what can it touch?
 - Who supports broken content?
 
-## Replays, rollback and lockstep
+## Replays and deterministic simulation
 
-**Signal.** Replays, kill-cams, rollback netcode, lockstep strategy, deterministic puzzles, "share a run".
+**Signal.** Offline replays, kill-cams, deterministic puzzles, "share a run".
 
-**Why late is expensive.** Replays and rollback need the simulation to produce the same result from the same inputs. That requires a fixed step and care with randomness and ordering from the first line of gameplay code.
+**Why late is expensive.** A replay that reconstructs play from inputs needs the simulation to produce the same result from the same inputs. That constrains time steps, randomness and ordering.
 
 **Questions.**
 - Must the simulation be deterministic? On the same machine, or across machines?
