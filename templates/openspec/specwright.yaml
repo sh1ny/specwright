@@ -102,6 +102,7 @@ review:
   preship: true
 
 # Optional. Replace the built-in prefix map and name a fallback in the map.
+# Use only ASCII letters, digits, ., _, - and / in a Git-valid prefix.
 # Without a map, keep the built-in prefixes and the feat fallback.
 # branch:
 #   prefixes:

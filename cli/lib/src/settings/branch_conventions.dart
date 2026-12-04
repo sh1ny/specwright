@@ -14,6 +14,10 @@ const _legacyPrefixes = <String, List<String>>{
 final _keyword = RegExp(r'^[a-z0-9]+$');
 final _name = RegExp(r'^[a-z0-9]+(?:-[a-z0-9]+)*$');
 final _refChars = RegExp(r'[\x00-\x20\x7f~^:?*\[\\]');
+final _invalidConfiguredPrefixChar = RegExp(r'[^A-Za-z0-9._/-]');
+const _prefixCharacterRule =
+    'use only ASCII letters, digits, dot (.), underscore (_), hyphen (-), '
+    'and slash (/)';
 
 bool isChangeName(String name) => _name.hasMatch(name);
 
@@ -69,6 +73,9 @@ class BranchConventions {
     final prefixes = <String, List<String>>{};
     final seen = <String>{};
     for (final e in entries.entries) {
+      if (_invalidConfiguredPrefixChar.hasMatch(e.key)) {
+        _bad('prefixes', _prefixCharacterRule);
+      }
       final value = e.value;
       if (!_safePrefix(e.key) || e.key.length > 200) {
         _bad('prefixes', 'invalid Git branch prefix ${e.key}');
@@ -90,6 +97,9 @@ class BranchConventions {
         keys.add(token);
       }
       prefixes[e.key] = keys;
+    }
+    if (fallback is String && _invalidConfiguredPrefixChar.hasMatch(fallback)) {
+      _bad('default_prefix', _prefixCharacterRule);
     }
     if (fallback is! String || !prefixes.containsKey(fallback)) {
       _bad('default_prefix', 'name a prefix in branch.prefixes');
