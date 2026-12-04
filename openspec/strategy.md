@@ -38,7 +38,7 @@ Specwright is a spec-driven development bundle for AI coding agents, built on un
 - close M6 2026-11-04: important (source: setting)
 - close M7 2026-11-07: important (source: setting)
 - close M8 2026-11-19: important (source: setting)
-- close M9 2026-12-03: important (source: setting)
+- close M9 2026-12-04: important (source: setting)
 
 | # | Run | Decision | Choice | Rejected | Reason | Important | Chosen by |
 |---|---|---|---|---|---|---|---|
@@ -54,6 +54,6 @@ Specwright is a spec-driven development bundle for AI coding agents, built on un
 | R10 | close M9 | Engine pack naming and scope | Pack `unreal` with skill `unreal-engine` (likewise `unity` and `defold` in M12), with the `godot` pack's run-and-check scope plus where input, UI, audio and networking live and docs pinned to the detected version | `unreal-engine` as the pack name; engine facts only | Matches the shipped `godot` pack and its `godot-engine` skill; the `[evidence]` task needs a run-and-check route | yes | user |
 | R11 | close M9 | Networking reference | Engine-neutral reference in `gamedev-design`; the `unreal` pack stays standalone, with its own replication section that names the reference when `gamedev` is installed | `unreal` requires `gamedev` | A non-game Unreal project works without `gamedev`, as with `godot`; the Unity and Defold packs reuse the reference | yes | user |
 | R12 | close M9 | Unreal dogfood | A real Unreal project's own skill is brief input only; its run in that project is a deferred follow-up that never blocks the M10 close, and shipped files name no project | Make the dogfood run an exit criterion | A user-verified check against a published release cannot pass before close (M3) | yes | user |
-| R13 | close M9 | M10 split | Two changes: `unreal-stack-pack`, then `skill-progressive-loading` for all six skills; existing eval assertions are kept and read through one shared skill-text loader | Split the skill change in two; keep "existing evals pass unchanged" | The routing eval needs all six skills; 28 eval files read `SKILL.md` directly, so the text they check must be read from the references too | yes | user |
+| R13 | close M9 | M10 split | Two changes: `unreal-stack-pack`, then `skill-progressive-loading` for all six skills; existing eval assertions are kept: hard-rule, front-matter, version and `interface` assertions read `SKILL.md` alone, mode-specific ones read through one shared skill-text loader | Split the skill change in two; keep "existing evals pass unchanged" | The routing eval needs all six skills; Evals read `SKILL.md` directly, so mode-specific text they check must be read from the references too, while hard rules must stay in the entry | yes | user |
 | R14 | close M9 | Issues left open by M9 changes | Close #232 with the reason recorded by `fix-sw-port-gaps` and #222 with the evidence that `native-cli-review` fixed it | Leave them open until a later change | Both were settled by merged changes; only their issue state was stale | no | user |
-| R15 | close M9 | Gaps filed during M9 | The open bugs open M11 as a gap-fix change; the documentation and test-coverage issues stay unscheduled in Later | A third M10 change | Keeps the Unreal pack first and M10 at two changes | yes | user |
+| R15 | close M9 | Gaps filed during M9 | The open bugs open M11 as a gap-fix change; the other issues (documentation, test coverage, maintenance, hardening and enhancements) stay unscheduled in Later | A third M10 change | Keeps the Unreal pack first and M10 at two changes | yes | user |
