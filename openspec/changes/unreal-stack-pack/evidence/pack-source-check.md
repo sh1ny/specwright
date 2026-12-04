@@ -6,7 +6,7 @@ This is a walkthrough of the shipped instructions, not a build, engine run or do
 
 Followed **Read the project first** with the two synthetic descriptor values used by the signal eval. Engine registrations and metadata in this table are hypothetical inputs, not machine observations.
 
-Epic's 5.6 [Managing Game Code](https://dev.epicgames.com/documentation/unreal-engine/managing-game-code-in-unreal-engine?application_version=5.6#foreign-projects) also names the per-user Linux registration file. The Linux walkthrough reads the existing GUID entry there, follows it to the registered build and uses the same missing-registration stop as on Windows and macOS. It does not create a registration or open the editor.
+Epic's 5.6 [Managing Game Code](https://dev.epicgames.com/documentation/unreal-engine/managing-game-code-in-unreal-engine?application_version=5.6#foreign-projects) lists the Linux registration file and the Windows registry key. Use its spelling `Unreal Engine` for the registry key, not the unspaced name in the Installed Build Reference Guide. macOS and Linux still use `UnrealEngine` for the directory. All three walkthroughs follow the exact registered ID and stop if it does not resolve; none creates a registration or opens the editor.
 
 | Input | Result prescribed by the skill |
 |---|---|

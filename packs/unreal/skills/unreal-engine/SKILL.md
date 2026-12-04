@@ -11,7 +11,7 @@ description: "Use for Unreal projects with a .uproject: find the associated engi
 2. Resolve the associated engine before running anything:
    - **Version:** For a value such as `5.6`, locate the matching Launcher or project-pinned installation. Read `Engine/Build/Build.version` in that installation and confirm the major/minor, and the patch if the association pins one.
    - **Build GUID or other registered ID:** Look up the exact ID, including any braces. Follow its entry to the engine root and read `Engine/Build/Build.version`. The ID is not a version. A different install with the same version is not the same build.
-     - Windows: read the value named by the ID under `SOFTWARE\Epic Games\UnrealEngine\Builds` in `HKEY_CURRENT_USER`.
+     - Windows: read the value named by the ID under `SOFTWARE\Epic Games\Unreal Engine\Builds` in `HKEY_CURRENT_USER`.
      - macOS: read the `[Installations]` entry in `Library/Application Support/Epic/UnrealEngine/Install.ini` under the current user's home.
      - Linux: look up the ID in the user's engine registration file, normally `~/.config/Epic/UnrealEngine/Install.ini`.
    - **Empty:** For a project kept inside the engine tree, confirm the enclosing engine and that the project belongs to its `.uprojectdirs` layout. Read that engine's `Engine/Build/Build.version`. Do not substitute an unrelated installation.
@@ -80,7 +80,7 @@ Replace `{major.minor}` in these Epic URL templates with the confirmed engine re
 
 | Need | Epic URL template |
 |---|---|
-| Build registration | `https://dev.epicgames.com/documentation/unreal-engine/managing-game-code-in-unreal-engine?application_version={major.minor}` and `https://dev.epicgames.com/documentation/unreal-engine/installed-build-reference-guide-for-unreal-engine?application_version={major.minor}` |
+| Build registration | `https://dev.epicgames.com/documentation/unreal-engine/managing-game-code-in-unreal-engine?application_version={major.minor}` |
 | Engine and package versions | `https://dev.epicgames.com/documentation/unreal-engine/versioning-of-assets-and-packages-in-unreal-engine?application_version={major.minor}` |
 | Build targets and cooking | `https://dev.epicgames.com/documentation/unreal-engine/build-configurations-reference-for-unreal-engine?application_version={major.minor}` and `https://dev.epicgames.com/documentation/unreal-engine/build-operations-cooking-packaging-deploying-and-running-projects-in-unreal-engine?application_version={major.minor}` |
 | CLI, Automation and capture | `https://dev.epicgames.com/documentation/unreal-engine/unreal-engine-command-line-arguments-reference?application_version={major.minor}`, `https://dev.epicgames.com/documentation/unreal-engine/run-automation-tests-in-unreal-engine?application_version={major.minor}` and `https://dev.epicgames.com/documentation/unreal-engine/taking-screenshots-in-unreal-engine?application_version={major.minor}` |
