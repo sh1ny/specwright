@@ -15,8 +15,15 @@ import re
 import unittest
 from pathlib import Path
 
+from evals.skill_text import all_text, mode_text
+
 SKILL = Path(__file__).resolve().parents[2] / "skills" / "specwright-pr" / "SKILL.md"
-TEXT = SKILL.read_text(encoding="utf-8")
+ENTRY = SKILL.read_text(encoding="utf-8")
+TEXT = all_text(SKILL)
+SHIP = mode_text(SKILL, "ship", "store", "gitbutler")
+WATCH = mode_text(SKILL, "watch", "store", "gitbutler")
+FEEDBACK = mode_text(SKILL, "feedback", "fresh", "resume", "limit", "store")
+CLEANUP = mode_text(SKILL, "cleanup", "store", "gitbutler")
 
 
 def sub(name):
@@ -34,7 +41,12 @@ def sections(text):
     return out
 
 
-SECTIONS = sections(TEXT)
+SECTIONS = sections(ENTRY)
+for view in (SHIP, WATCH, FEEDBACK, CLEANUP):
+    SECTIONS.update(sections(view))
+SECTIONS["feedback"] = (0, FEEDBACK[FEEDBACK.index("## feedback\n"):])
+# The Never block remains entry-only inside Hard rules.
+NEVER = re.search(r"(?ms)^### Never\n.*?(?=^#{1,3} |\Z)", ENTRY).group(0)
 # The ship step that pushes each repo. The push itself is a script call (vcs.sh push) whose behaviour the evals/vcs tests own;
 # this anchor only orders the step among the others.
 PUSH = re.compile(r"<sw> vcs push --branch\b")
@@ -63,10 +75,14 @@ def positions(pattern, text=TEXT):
     return [m.start() for m in pattern.finditer(text)]
 
 
+def request_post():
+    return re.search(r"^\*\*Post a request\.\*\* .*$", SHIP, re.M).group(0)
+
+
 class SkillText(unittest.TestCase):
     def test_store_callers_select_both_resolvers(self):
         finish = SKILL.parents[1] / 'specwright-finish' / 'SKILL.md'
-        for path, text in ((SKILL, TEXT), (finish, finish.read_text(encoding='utf-8'))):
+        for path, text in ((SKILL, SHIP), (finish, mode_text(finish, "fresh-pr", "store"))):
             with self.subTest(skill=path.name, folder=path.parent.name):
                 self.assertRegex(text, r'<sw> --project "<code toplevel>" as <store login>')
                 self.assertRegex(text, r'<sw> --project "<code toplevel>" pr discover --repo')
@@ -77,10 +93,10 @@ class SkillText(unittest.TestCase):
 
     def test_store_snapshot_and_reply_take_the_selector_and_no_gap_notes_remain(self):
         finish = SKILL.parents[1] / 'specwright-finish' / 'SKILL.md'
-        self.assertRegex(TEXT, r'<sw> --project "<code toplevel>" pr snapshot <pr>')
-        self.assertRegex(TEXT, r'pr snapshot --full <node id> --repo')
-        self.assertRegex(TEXT, r'pr reply <pr> comment <id> <file>')
-        for text in (TEXT, finish.read_text(encoding='utf-8')):
+        self.assertRegex(FEEDBACK, r'<sw> --project "<code toplevel>" pr snapshot <pr>')
+        self.assertRegex(FEEDBACK, r'pr snapshot --full <node id> --repo')
+        self.assertRegex(FEEDBACK, r'pr reply <pr> comment <id> <file>')
+        for text in (TEXT, all_text(finish)):
             for gone in ('S-1', 'C11'):
                 self.assertNotIn(gone, text)
 
@@ -134,12 +150,14 @@ class SkillText(unittest.TestCase):
 
     def test_link_after_both_prs_exist(self):
         ship = self.section("ship")
-        links, ensures, pushes = positions(sub("link"), ship), positions(sub("ensure-pr"), ship), positions(PUSH, ship)
-        self.assertTrue(links, "the ship section never runs `<sw> pr link`")
-        self.assertTrue(ensures, "the ship section never runs `<sw> pr ensure-pr`")
-        self.assertLess(max(ensures), links[0], "`link` runs before the last PR is found or created (`ensure-pr`)")
+        handoff = ship.find("**Link the pair**")
+        links = positions(sub("link"), SHIP)
+        ensures, pushes = positions(sub("ensure-pr"), ship), positions(PUSH, ship)
+        self.assertTrue(links, "the store-backed ship route never loads `<sw> pr link`")
+        self.assertTrue(ensures, "the store-backed ship route never loads `<sw> pr ensure-pr`")
+        self.assertLess(max(ensures), handoff, "`link` runs before the last PR is found or created (`ensure-pr`)")
         self.assertTrue(pushes, "the ship section has no push command")
-        self.assertLess(pushes[0], links[0], "`link` runs before the first push")
+        self.assertLess(pushes[0], handoff, "`link` runs before the first push")
 
     def test_watch_uses_pair_state_and_cleanup_plan(self):
         watch = self.section("watch")
@@ -183,7 +201,7 @@ class SkillText(unittest.TestCase):
         # PR #174 security review: a PR branch must not shorten main's quiet window.
         self.assertRegex(watch_step1(), r"(?is)`--timeout <pr\.settle in seconds>` \(`settle` from `policy`[^)]*main's value, never the work tree's",
                          "the settle wait does not take main's value from `policy`")
-        self.assertRegex(TEXT, r"(?is)`pr\.settle`[^.]*merge policy[^.]*main's value from `policy`[^.]*drift",
+        self.assertRegex(WATCH, r"(?is)`pr\.settle`[^.]*merge policy[^.]*main's value from `policy`[^.]*drift",
                          "the Reviewers settings text does not make pr.settle merge policy")
 
     def test_watch_uses_1800_until_otherwise_ready(self):
@@ -270,7 +288,7 @@ class SkillText(unittest.TestCase):
         self.assertTrue(resume, "feedback step 2 has no `resume` bullet")
         self.assertRegex(resume, r"`todo` `?react`? rows?[^.;]*<sw> pr reply[^.;]*react",
                          "`resume` does not run `todo` react rows with `<sw> pr reply react`")
-        self.assertRegex(resume, r"ship step 5[^.;]*`link` row", "`resume` does not run ship step 5 for a `todo` link row")
+        self.assertRegex(resume, r"\*\*Link the pair\*\*[^.;]*`link` row", "`resume` does not link the pair for a `todo` link row")
         for token in ("code.url", "store.url", "--peer-url"):
             self.assertIn(token, resume, f"`resume` does not pass the link row's {token}")
         self.assertLess(resume.index("react"), resume.rindex("plan again"), "`resume` does not plan again after the react and link rows")
@@ -437,7 +455,7 @@ class RunLogin(unittest.TestCase):
     """The run login: resolved once at a user-started step, handed on, never re-resolved (default-identity-fencing)."""
 
     def ident(self):
-        m = re.search(r"^\*\*Run login and host\.\*\*.*$", TEXT, re.M)
+        m = re.search(r"^\*\*Run login and host\.\*\*.*$", SHIP, re.M)
         self.assertTrue(m, "Settings and identity has no **Run login** paragraph")
         return m.group(0)
 
@@ -452,7 +470,7 @@ class RunLogin(unittest.TestCase):
 
     def test_no_drop_it_or_ambient_fallback(self):
         self.assertNotRegex(TEXT, r"(?i)drop it when", "SKILL.md still drops `<sw> as` when github.login is empty")
-        self.assertRegex(TEXT, r"With `github_fence: false`, omit every `as` prefix and login flag")
+        self.assertRegex(SHIP, r"With `github_fence: false`, omit every `as` prefix and login flag")
         self.assertRegex(self.ident(), r"Never switch accounts or fall back on refusal")
 
     def test_handed_off_step_without_login_stops_and_asks(self):
@@ -517,16 +535,16 @@ class RunLogin(unittest.TestCase):
         self.assertRegex(fb9, r"(?i)run login", "feedback's ship hand-off does not pass the run login")
 
     def test_review_request_poster_falls_back_to_run_login_fenced(self):
-        m = re.search(r"^\*\*Review requests\*\*.*$", TEXT, re.M)
+        m = re.search(r"^\*\*Review requests\*\*.*$", SHIP, re.M)
         self.assertTrue(m, "no **Review requests** paragraph")
         p = m.group(0)
         self.assertRegex(p, r"request_as[^.]*review_request\.login[^.]*run login", "the poster chain does not end at the run login")
         self.assertRegex(p, r"(?i)fenced|<sw> as", "the request is not posted fenced")
         self.assertRegex(p, r"exits? 3", "a poster without a credential does not stop on exit 3")
         self.assertRegex(p, r"(?i)never[^.]*(another|other|active) account", "the poster may fall back to another account")
-        ship6 = re.search(r"^6\. .*$", SECTIONS["ship"][1], re.M).group(0)
-        self.assertRegex(ship6, r"<sw> as <poster>", "ship step 6 does not post through <sw> as with the poster")
-        self.assertNotRegex(ship6, r"(?i)plain|ambient", "ship step 6 still posts plain for the ambient account")
+        post = request_post()
+        self.assertRegex(post, r"<sw> as <poster>", "the request procedure does not post through <sw> as with the poster")
+        self.assertNotRegex(post, r"(?i)plain|ambient", "the request procedure still posts plain for the ambient account")
 
     def test_cleanup_pulls_are_fenced_and_stop(self):
         local = re.search(r"^- Repo-local: .*$", SECTIONS["cleanup after merge"][1], re.M).group(0)
@@ -561,7 +579,7 @@ class AgentMerge(unittest.TestCase):
         return SECTIONS["cleanup after merge"][1]
 
     def never(self):
-        return SECTIONS["never"][1]
+        return NEVER
 
     def remote_bullet(self):
         c = self.cleanup()
@@ -572,7 +590,7 @@ class AgentMerge(unittest.TestCase):
         return c[start:end if end != -1 else len(c)]
 
     def test_settings_block_lists_the_merge_keys(self):
-        block = TEXT[TEXT.index("```yaml"):TEXT.index("```", TEXT.index("```yaml") + 8)]
+        block = ENTRY[ENTRY.index("```yaml"):ENTRY.index("```", ENTRY.index("```yaml") + 8)]
         for key in ("merge:", "merge_method:", "delete_branch:"):
             self.assertIn(key, block, f"the settings block has no `{key}`")
         self.assertRegex(block, r"merge:\s*user", "pr.merge does not default to user in the settings block")
@@ -849,17 +867,17 @@ class AgentMerge(unittest.TestCase):
         self.assertIn("--reviewer-config <config file>", fb1, "feedback step 1 does not pass its repo's `--reviewer-config`")
 
     def test_reviewers_paragraph_is_generic(self):
-        m = re.search(r"^\*\*Reviewers\.\*\*.*$", TEXT, re.M)
+        m = re.search(r"^\*\*Reviewers\.\*\*.*$", WATCH, re.M)
         self.assertTrue(m, "no **Reviewers** paragraph")
         p = m.group(0)
         for key in ("report", "sha_pattern", "check", "marker", "ignore", "by", "evidence", "now", "reviewer_config", "pr.settle"):
             self.assertIn(f"`{key}`", p, f"the Reviewers paragraph never names `{key}`")
         self.assertRegex(p, r"(?i)review on the head commit", "generic detection by a review on the head commit is not described")
-        self.assertRegex(TEXT, r"(?i)single quotes", "patterns in YAML single quotes are not mentioned")
+        self.assertRegex(WATCH, r"(?i)single quotes", "patterns in YAML single quotes are not mentioned")
         self.assertNotRegex(TEXT, r"(?i)\b(codex|kody|mira)\b", "SKILL.md still names a review bot")
 
     def test_settings_block_has_report_example_and_settle(self):
-        block = TEXT[TEXT.index("```yaml"):TEXT.index("```", TEXT.index("```yaml") + 8)]
+        block = ENTRY[ENTRY.index("```yaml"):ENTRY.index("```", ENTRY.index("```yaml") + 8)]
         self.assertRegex(block, r"(?m)^\s+report:", "the settings block has no `report:` example")
         self.assertRegex(block, r"(?m)^\s+settle:", "the settings block has no `settle:`")
         self.assertRegex(block, r"sha_pattern: '", "the example pattern is not in YAML single quotes")
@@ -974,7 +992,7 @@ class CleanupClosingReferences(unittest.TestCase):
         self.assertRegex(b[close.start() - 40:close.start()], r"<sw> as", "the close does not run under the repository's identity")
         self.assertRegex(b, r"(?i)each `open` issue", "only `open` issues are closed")
         self.assertRegex(b, r"(?i)Related", "the text never says a `Related:` issue is not closed")
-        fin = FINISH.read_text(encoding="utf-8")
+        fin = mode_text(FINISH, "cleanup", "store", "gitbutler")
         merged = fin[fin.index("- **After the PR is merged**"):]
         merged = merged[:merged.index("\n\n")]
         self.assertRegex(merged, r"specwright-pr\W+\*\*Cleanup after merge\*\*", "finish does not point to `specwright-pr` Cleanup after merge")
@@ -1049,7 +1067,7 @@ class BodyFiles(unittest.TestCase):
     def test_every_body_file_step_removes_its_file(self):
         passages = {
             "ship 4b (description and closing-line rewrite)": self.step("ship", "4b.", "5."),
-            "ship 6 (review request)": self.step("ship", "6.", "7."),
+            "post a review request": request_post(),
             "feedback 8 (replies)": self.step("feedback", "8.", "9."),
         }
         limit = SECTIONS["feedback"][1]
@@ -1079,7 +1097,7 @@ class FeedbackRerequest(unittest.TestCase):
         return fb[at:fb.index("\n   - `stop`", at)]
 
     def settings_rule(self):
-        m = re.search(r"^\*\*Re-request review\*\*.*$", TEXT, re.M)
+        m = re.search(r"^\*\*Re-request review\*\*.*$", FEEDBACK, re.M)
         self.assertTrue(m, "SKILL.md has no **Re-request review** paragraph")
         return m.group(0)
 
@@ -1250,8 +1268,8 @@ class ShipArchiveOnly(unittest.TestCase):
     def test_watch_and_finish_hand_the_ready_head_on(self):
         archive = step3_bullet("**Archive before merge:**")
         self.assertRegex(archive, r"(?is)`ready head: <repo>=<sha>`[^.]*both repos when store-backed", "watch does not hand `ready head: <repo>=<sha>` to finish")
-        fin = FINISH.read_text(encoding="utf-8")
-        pr = fin[fin.index("\n## pr\n"):fin.index("\n**Release.**")]
+        fin = mode_text(FINISH, "fresh-pr", "store")
+        pr = sections(fin)["pr"][1]
         self.assertIn("ready head: <repo>=<sha>", pr, "finish never passes `ready head: <repo>=<sha>` on to ship")
         self.assertRegex(pr, r"(?is)both repos when store-backed", "finish does not hand both repos' ready heads when store-backed")
         self.assertRegex(pr, r"(?is)ship.{0,300}ready head", "finish does not hand the ready head to ship")

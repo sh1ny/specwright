@@ -10,6 +10,8 @@ import re
 import unittest
 from pathlib import Path
 
+from evals.skill_text import all_text, mode_text
+
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMA = ROOT / "schemas" / "specwright" / "schema.yaml"
 TASKS_TEMPLATE = ROOT / "schemas" / "specwright" / "templates" / "tasks.md"
@@ -134,7 +136,7 @@ def section(text, heading_re):
 
 class CommitSkillUserTasks(unittest.TestCase):
     def test_group_commit_skips_user_tasks(self):
-        g = section(read(COMMIT), r"Group mode")
+        g = section(mode_text(COMMIT, "apply", "group"), r"Group mode")
         self.assertRegex(g, r"(?i)never ticks? a user task|never tick\w* a `\[user\]` task",
                          "group mode does not say a user task is never ticked")
         self.assertRegex(g, r"(?i)`\[user\]`[^.]{0,200}(never|not)[^.]{0,60}(hold|block)\w* (back )?the group|"
@@ -143,11 +145,10 @@ class CommitSkillUserTasks(unittest.TestCase):
         self.assertRegex(g, r"(?i)`Specwright-Task`[^.]{0,120}agent and evidence tasks? only|"
                             r"agent and evidence tasks? only[^.]{0,120}`Specwright-Task`|only[^.]{0,40}agent and evidence tasks",
                          "group mode does not limit Specwright-Task trailers to agent and evidence tasks")
-        s = flat(read(COMMIT))
-        self.assertRegex(section(read(COMMIT), r"Reconcile"), r"(?i)`user_uncommitted`[^.]{0,200}(apart|separate)\w*[^.]{0,80}pending|"
+        self.assertRegex(section(mode_text(COMMIT, "apply", "group"), r"Reconcile"), r"(?i)`user_uncommitted`[^.]{0,200}(apart|separate)\w*[^.]{0,80}pending|"
                                                             r"(apart|separate)\w*[^.]{0,80}pending[^.]{0,200}`user_uncommitted`",
                          "Reconcile does not list `user_uncommitted` apart from pending groups")
-        self.assertRegex(section(read(COMMIT), r"Reconcile"), r"(?i)user tick[^.]{0,120}(never|not)[^.]{0,60}(makes?|pending)",
+        self.assertRegex(section(mode_text(COMMIT, "apply", "group"), r"Reconcile"), r"(?i)user tick[^.]{0,120}(never|not)[^.]{0,60}(makes?|pending)",
                          "Reconcile does not say a user tick never makes a group pending")
 
     def test_completion_reports_waiting_on_user(self):
@@ -164,7 +165,7 @@ class CommitSkillUserTasks(unittest.TestCase):
         c = section(read(COMMIT), r"3\. When every task")
         self.assertRegex(c, r"(?i)`evidence_missing`[^.]{0,200}stop|stop\w*[^.]{0,120}`evidence_missing`",
                          "the completion check does not stop on `evidence_missing`")
-        s = flat(read(COMMIT))
+        s = flat(mode_text(COMMIT, "apply", "group"))
         self.assertRegex(s, r"(?i)evidence task[^.]{0,200}`evidence/`[^.]{0,120}non-empty[^.]{0,120}committed|"
                             r"evidence task[^.]{0,200}non-empty[^.]{0,120}committed",
                          "the skill does not tick an evidence task only with a present, non-empty, committed evidence file")
@@ -177,19 +178,19 @@ class CommitSkillUserTasks(unittest.TestCase):
         self.assertRegex(s, r"`user_uncommitted`", "the skill does not name `user_uncommitted`")
         self.assertRegex(s, r"<type>\(<change-name>\): record user checks <ids>",
                          "the skill does not give the `record user checks <ids>` subject")
-        block = section(read(COMMIT), r"Group mode")
+        block = next(p for p in read(COMMIT).splitlines() if p.startswith("- **User ticks (both modes).**"))
         self.assertRegex(block, r"(?i)no agent work pending[^.]{0,120}`tasks\.md` alone|`tasks\.md` alone[^.]{0,120}no agent work pending",
                          "the skill does not commit `tasks.md` alone when no agent work is pending")
         self.assertRegex(block, r"(?i)final block before the user's trailers",
                          "the user-task trailer must precede any user trailers in the final block")
         # pre-ship F2: tasks.md is staged whole, so a long id list shortens the subject, never defers a trailer
-        self.assertNotRegex(s, r"(?i)leave ids that do not fit", "the skill defers user ticks that do not fit the subject")
+        self.assertNotRegex(all_text(COMMIT), r"(?i)leave ids that do not fit", "the skill defers user ticks that do not fit the subject")
         self.assertRegex(block, r"(?i)record user checks.{0,400}?`and more`.{0,100}trailers? name every (user )?tick",
                          "the record user checks commit does not keep a trailer for every tick")
 
     def test_reconcile_compares_agent_ticks_only(self):
         # pre-ship F2: a user tick in the tasks.md diff never trips the store recovery predicates
-        r = flat(section(read(COMMIT), r"Reconcile \("))
+        r = flat(section(mode_text(COMMIT, "apply", "group"), r"Reconcile \("))
         self.assertRegex(r, r"(?i)(only that task|exactly those)[^.]{0,200}agent and evidence (ticks|tasks)",
                          "Reconcile still compares user ticks in the tasks.md diff")
         self.assertRegex(r, r"(?i)user ticks in the diff[^.]{0,200}`Specwright-User-Task`",
@@ -209,7 +210,7 @@ def context_lines():
 
 def pr_bullet(lead):
     """One flattened bullet of specwright-pr watch that starts with `- **lead`."""
-    m = re.search(r"^   - \*\*" + lead + r".*?(?=^   - \*\*|^## )", read(PR), re.M | re.S)
+    m = re.search(r"^   - \*\*" + lead + r".*?(?=^   - \*\*|^## )", mode_text(PR, "watch"), re.M | re.S)
     assert m, f"specwright-pr has no watch bullet {lead}"
     return flat(m.group(0))
 
@@ -239,7 +240,7 @@ class ArchiveAndMergeWaitForUser(unittest.TestCase):
         self.assertTrue(0 < i < j < k, "the `[user]` rule is not on the DEFERRED archive line, before the finish line")
 
     def test_finish_checks_archived_user_tasks(self):
-        s0 = flat(section(read(FINISH), r"Steps").split(" 1. **Branch:**")[0])
+        s0 = flat(section(mode_text(FINISH, "fresh-local"), r"Steps").split(" 1. **Branch:**")[0])
         self.assertRegex(s0, r"<sw> commit task-cover", "finish step 0 does not run `<sw> commit task-cover`")
         self.assertRegex(s0, r"changes/archive/<archived-name>/tasks\.md", "finish step 0 does not read the archived tasks.md")
         self.assertRegex(s0, r"(?i)non-empty `waiting_on_user`[^.]{0,120}stop|stop[^.]{0,200}non-empty `waiting_on_user`", "finish step 0 does not stop on a non-empty `waiting_on_user`")

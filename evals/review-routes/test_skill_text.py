@@ -10,6 +10,8 @@ import re
 import unittest
 from pathlib import Path
 
+from evals.skill_text import all_text, mode_text, modes_text
+
 ROOT = Path(__file__).resolve().parents[2]
 REVIEW = ROOT / "skills" / "specwright-review" / "SKILL.md"
 
@@ -36,7 +38,7 @@ def positions(pattern, text):
 
 class ReviewSkill(unittest.TestCase):
     def test_cli_version_checks_require_native_isolation_evidence(self):
-        procedure = sections(read(REVIEW)).get("cli version checks", "")
+        procedure = sections(mode_text(REVIEW, "cli-version-check")).get("cli version checks", "")
         self.assertTrue(procedure, "the manual CLI-version check procedure is missing")
         for rule in (
             r"native tool definitions",
@@ -77,7 +79,7 @@ class ReviewSkill(unittest.TestCase):
                 self.assertRegex(settings, re.compile(rule, re.IGNORECASE | re.DOTALL))
 
     def test_omp_boundary_does_not_claim_an_os_sandbox(self):
-        text = read(REVIEW)
+        text = mode_text(REVIEW, "design")
         for rule in (
             r"fetch\.enabled.*false",
             r"--trusted-extension",
@@ -92,7 +94,7 @@ class ReviewSkill(unittest.TestCase):
                 self.assertRegex(text, re.compile(rule, re.IGNORECASE | re.DOTALL))
 
     def setUp(self):
-        self.text = read(REVIEW)
+        self.text = modes_text(REVIEW, ("preship",), ("design",))
         self.assertTrue(self.text, f"{REVIEW} is missing")
         self.sections = sections(self.text)
 
@@ -102,9 +104,9 @@ class ReviewSkill(unittest.TestCase):
         return self.sections[found[0]]
 
     def test_frontmatter_version(self):
-        self.assertRegex(self.text, r"(?m)^name: specwright-review$")
+        self.assertRegex(read(REVIEW), r"(?m)^name: specwright-review$")
         version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
-        self.assertRegex(self.text, r"(?m)^  version: " + re.escape(version) + "$")
+        self.assertRegex(read(REVIEW), r"(?m)^  version: " + re.escape(version) + "$")
 
     def test_route_selection_via_select_before_run(self):
         sel, run = positions(sub("select"), self.text), positions(sub("run"), self.text)
@@ -166,9 +168,11 @@ class ReviewSkill(unittest.TestCase):
 
     def test_store_reading_calls_document_store(self):
         # these subcommands key the record by both heads, so each documented call needs its store-backed variant
-        call = re.compile(r"<sw> review (gate|waive|rounds|preflight|run --kind preship|record --kind preship)\b[^`]*`")
+        call = re.compile(r"<sw> review (gate|waive|rounds|preflight|run --kind preship|record --kind preship)\s+--[^`]*`")
         for path in (REVIEW, PR, FINISH):
-            text = read(path)
+            text = {REVIEW: modes_text(REVIEW, ("preship",), ("gate",)),
+                    PR: mode_text(PR, "ship", "store"),
+                    FINISH: mode_text(FINISH, "fresh-local", "store")}[path]
             for m in call.finditer(text):
                 self.assertIn("--store <store toplevel>", text[m.start():m.end() + 120],
                               f"{path.parent.name}: `{m.group(0)}` has no store-backed --store variant")
@@ -292,8 +296,8 @@ class ReviewSkill(unittest.TestCase):
         self.assertRegex(self.text, r"review\.max_diff_kb")
 
     def test_credits(self):
-        self.assertRegex(self.text, r"ce-code-review")
-        self.assertRegex(self.text, r"reviewer\.md")
+        self.assertRegex(read(REVIEW), r"ce-code-review")
+        self.assertRegex(read(REVIEW), r"reviewer\.md")
 
     # Guards (add-cheap-tier): reviews never move to the cheap tier. They pass while nothing mentions it.
     REVIEW_FILES = (REVIEW,
@@ -302,7 +306,7 @@ class ReviewSkill(unittest.TestCase):
 
     def test_cheap_tier_never_reaches_review_routes(self):
         for path in self.REVIEW_FILES:
-            text = read(path)
+            text = all_text(path) if path == REVIEW else read(path)
             self.assertTrue(text, f"{path} is missing")
             self.assertNotRegex(text, r"cheap_tier|specwright-implementer-light",
                                 f"{path.name} mentions the cheap tier; reviews never use it")
@@ -325,8 +329,15 @@ ROADMAP = ROOT / "skills" / "specwright-roadmap" / "SKILL.md"
 class DesignReviewCallers(unittest.TestCase):
     """Every documented `run`/`record --kind design` passes the saved select output, so the receipt keeps the skipped routes."""
 
+    def design_text(self, path):
+        if path == ROADMAP:
+            return mode_text(path, "init", "store")
+        if path == REVIEW:
+            return mode_text(path, "design")
+        return read(path)
+
     def check(self, path):
-        text = re.sub(r"\s+", " ", read(path))
+        text = re.sub(r"\s+", " ", self.design_text(path))
         calls = re.findall(r"<sw> review (?:run|record) --kind design[^`]*", text)
         self.assertTrue(calls, f"{path.name} has no design review call")
         for call in calls:
@@ -337,7 +348,7 @@ class DesignReviewCallers(unittest.TestCase):
     def test_design_runs_document_store(self):
         # the claude route reads only the working directories, so a store-backed design run passes --store
         for path in (SCHEMA, ROADMAP, REVIEW):
-            text = re.sub(r"\s+", " ", read(path))
+            text = re.sub(r"\s+", " ", self.design_text(path))
             for m in re.finditer(r"<sw> review run --kind design[^`]*`", text):
                 self.assertIn("--store <store toplevel>", text[m.start():m.end() + 160],
                               f"{path.name}: `{m.group(0)}` has no store-backed --store variant")
@@ -347,8 +358,8 @@ class DesignReviewCallers(unittest.TestCase):
         # when it validates, so a refused review never replaces an earlier one (fix-m3-gaps, D5)
         steps = {
             "schema": re.search(r"(?s)Subagent route:.{0,1200}", re.sub(r"[ \t]*\n[ \t]*", "\n", read(SCHEMA))),
-            "roadmap": re.search(r"(?s)the `specwright-reviewer` agent in baseline mode.{0,900}", re.sub(r"\s+", " ", read(ROADMAP))),
-            "review": re.search(r"(?s)\*\*`subagent`:\*\*.{0,1500}", read(REVIEW)),
+            "roadmap": re.search(r"(?s)the `specwright-reviewer` agent in baseline mode.{0,900}", re.sub(r"\s+", " ", mode_text(ROADMAP, "init", "store"))),
+            "review": re.search(r"(?s)\*\*`subagent`:\*\*.{0,1500}", mode_text(REVIEW, "design")),
         }
         for name, m in steps.items():
             self.assertTrue(m, f"{name}: no subagent design-review step found")
@@ -366,7 +377,7 @@ class DesignReviewCallers(unittest.TestCase):
                              f"{agent.parent.name}: the agent does not write the single output file the request names")
 
     def test_cli_design_route_names_the_value_check(self):
-        text = re.sub(r"\s+", " ", read(REVIEW))
+        text = re.sub(r"\s+", " ", mode_text(REVIEW, "design"))
         self.assertRegex(text, r"(?i)CHANGES_APPLIED.{0,200}(APPROVE_WITH_CHANGES|REVISE)",
                          "the CLI-route sentence does not name the verdict value check")
 
@@ -414,7 +425,7 @@ class Wiring(unittest.TestCase):
         s3 = self.commit_step3()
         self.assertRegex(s3, r"<main>\.\.\.<head>|<main>\.\.\.<branch>", "commit step 3 does not name the branch-tip range")
         self.assertRegex(s3, r"(?is)tip of (the )?(change )?branch|branch.{0,12}tip", "commit step 3 does not name the branch tip")
-        review = read(REVIEW)
+        review = modes_text(REVIEW, ("preship",), ("gate",))
         step = sections(review)["pre-ship review"] if "pre-ship review" in sections(review) else review
         for sub_name in ("preflight", "run --kind preship", "record --kind preship", "gate", "waive"):
             call = re.search(r"<sw> review[`\"']?\s+" + sub_name + r"\b[^`]*`", review)
@@ -434,7 +445,7 @@ class Wiring(unittest.TestCase):
                          "commit step 3 does not skip the review with review.preship: false")
 
     def ship(self):
-        s = sections(read(PR))
+        s = sections(mode_text(PR, "ship"))
         self.assertIn("ship", s)
         return s["ship"]
 
@@ -465,7 +476,7 @@ class Wiring(unittest.TestCase):
                          "a failed pre-ship review does not stop ship")
 
     def test_finish_local_gate_before_merge(self):
-        local = sections(read(FINISH)).get("local", "")
+        local = sections(mode_text(FINISH, "fresh-local")).get("local", "")
         self.assertTrue(local, "specwright-finish has no '## local' section")
         g, m = positions(GATE, local), positions(re.compile(r"Write the merge message"), local)
         self.assertTrue(g, "the local finish never runs `<sw> review gate`")

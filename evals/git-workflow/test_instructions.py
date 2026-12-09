@@ -11,6 +11,8 @@ import tomllib
 import unittest
 from pathlib import Path
 
+from evals.skill_text import all_text, mode_text, modes_text
+
 ROOT = Path(__file__).resolve().parents[2]
 CLAUDE_AGENTS = [ROOT / "agents" / "claude" / f"specwright-{n}.md" for n in ("implementer", "reviewer")]
 OMP_AGENTS = [ROOT / "agents" / "omp" / f"specwright-{n}.md" for n in ("implementer", "reviewer")]
@@ -147,7 +149,7 @@ class AgentDelegation(unittest.TestCase):
         self.assertIn("Do not commit, push, tick checkboxes", body)
 
     def test_reviewer_fallback_requires_the_running_harness(self):
-        review = read(ROOT / "skills" / "specwright-review" / "SKILL.md")
+        review = mode_text(ROOT / "skills" / "specwright-review" / "SKILL.md", "design")
         fallback = flat(find_block(review, r"`subagent`.*dispatch") or "")
         self.assertRegex(fallback, r"native.*`specwright-reviewer`.*by name")
         self.assertRegex(fallback, r"running harness")
@@ -306,13 +308,13 @@ class TaskCommits(unittest.TestCase):
     def test_store_backed_task_cover_reads_pass_code(self):
         for path in (COMMIT, ROOT / "skills" / "specwright-finish" / "SKILL.md", ROOT / "skills" / "specwright-pr" / "SKILL.md"):
             with self.subTest(skill=path.parent.name):
-                block = find_block(read(path), r"<sw> commit task-cover", r"--code [\"`]?<code toplevel>")
+                block = find_block(mode_text(path, {"specwright-commit": "apply", "specwright-finish": "fresh-pr", "specwright-pr": "watch"}[path.parent.name], "store"), r"<sw> commit task-cover", r"--code [\"`]?<code toplevel>")
                 self.assertTrue(block, "%s has no store-backed `<sw> commit task-cover` read passing --code <code toplevel>" % path.parent.name)
 
 
 class FinishSwMismatch(unittest.TestCase):
     def test_finish_stops_on_sw_mismatch(self):
-        text = read(ROOT / "skills" / "specwright-finish" / "SKILL.md")
+        text = mode_text(ROOT / "skills" / "specwright-finish" / "SKILL.md", "fresh-local")
         block = find_block(text, r"undo-archive-plan", r"\bsw_mismatch\b")
         self.assertTrue(block, "step 0 does not say what to do with a sw_mismatch document from `<sw> finish`")
         self.assertRegex(block, r"(?is)\bno commit\b|\bnever commit|do not commit|make no commit|\bstop\b",
@@ -326,10 +328,11 @@ class FinishSwMismatch(unittest.TestCase):
 
 def committing_project_files():
     """The roadmap skill's "Committing project files" text, up to the first mode section."""
-    text = read(ROADMAP)
+    text = mode_text(ROADMAP, "init", "store")
     start = text.find("**Committing project files**")
     assert start >= 0, "roadmap SKILL.md has no **Committing project files**"
-    return text[start:text.index("\n## init", start)]
+    store = section(text, r"Committing project files in the store")
+    return text[start:text.index("\n##", start)] + "\n" + store
 
 
 def store_part(text):
@@ -343,7 +346,7 @@ BRANCH = ROOT / "skills" / "specwright-branch" / "SKILL.md"
 
 def branch_store_section():
     """specwright-branch's "Store-backed changes" section."""
-    s = section(read(BRANCH), r"Store-backed changes")
+    s = section(mode_text(BRANCH, "create", "store"), r"Store-backed changes")
     assert s, "specwright-branch SKILL.md has no ## Store-backed changes"
     return s
 
@@ -430,7 +433,7 @@ class PlanningStores(unittest.TestCase):
 
     def test_roadmap_store_writes_check_branch_and_stop_on_mismatch(self):
         s = store_part(committing_project_files())
-        stop = find_block(s, r"(?i)mismatch|fails|does not match|another branch", r"(?i)\bstop")
+        stop = find_block(s, r"before each step that writes project files", r"(?i)mismatch|fails|does not match|another branch", r"(?i)\bstop")
         self.assertTrue(stop, "a branch mismatch does not stop")
         self.assertRegex(stop, r"(?i)\bboth branch|expected.{0,60}found|name.{0,30}(expected|both)",
                          "the stop does not name both the expected and the found branch")
@@ -485,7 +488,11 @@ PR_SKILL = ROOT / "skills" / "specwright-pr" / "SKILL.md"
 
 def mode_step(mode, n):
     """Numbered step `n` of a roadmap mode section (`init`, `close`), up to the next numbered step."""
-    sec = section(read(ROADMAP), mode + r"\b")
+    heading = "status" if (mode, n) == ("next", 3) else mode
+    text = mode_text(ROADMAP, mode)
+    if (mode, n) == ("init", 5):
+        return section(text, r"Baseline review")
+    sec = section(text, heading + r"\b")
     assert sec, f"roadmap SKILL.md has no ## {mode}"
     m = re.search(r"^%d\. .*?(?=^\d+\. |\Z)" % n, sec, re.M | re.S)
     return m.group(0) if m else ""
@@ -501,14 +508,17 @@ class ProjectPlanning(unittest.TestCase):
                          "a proposed ADR is not edited in place when the review asks to change it")
 
     def test_roadmap_accepts_adrs_only_after_gate(self):
-        sec = section(read(ROADMAP), r"init\b")
-        gate = re.search(r"Gate:", sec)
-        accept = re.search(r"Status: accepted", sec)
+        text = mode_text(ROADMAP, "init")
+        sec = section(text, r"init\b")
+        baseline = section(text, r"Baseline review")
+        gate = re.search(r"Gate:", baseline)
+        accept = re.search(r"Status: accepted", baseline)
+        handoff = re.search(r"^\d+\. Follow \*\*Baseline review\*\*", sec, re.M)
         roadmap = re.search(r"^\d+\. \*\*Roadmap\*\*", sec, re.M)
-        self.assertTrue(gate and accept and roadmap, "init lacks the gate, the acceptance or the roadmap step")
+        self.assertTrue(gate and accept and handoff and roadmap, "init lacks the gate, the acceptance or the roadmap step")
         self.assertLess(gate.start(), accept.start(), "ADRs are accepted before the review gate")
-        self.assertLess(accept.start(), roadmap.start(), "the roadmap is written before the ADRs are accepted")
-        block = find_block(sec, r"Status: accepted")
+        self.assertLess(handoff.start(), roadmap.start(), "the roadmap is written before the ADRs are accepted")
+        block = find_block(baseline, r"Status: accepted")
         self.assertRegex(block, r"(?i)\bdate\b", "acceptance does not record the date")
         self.assertRegex(block, r"(?i)\bindex\b", "acceptance does not add the in-force index rows")
         self.assertRegex(block, r"(?i)(does not|never) void|not void", "the acceptance edit is not exempt from voiding the verdict")
@@ -540,7 +550,7 @@ class ProjectPlanning(unittest.TestCase):
                          "next does not leave an already split Next to close")
 
     def test_roadmap_status_names_milestone_end(self):
-        sec = section(read(ROADMAP), r"status\b")
+        sec = section(mode_text(ROADMAP, "status"), r"status\b")
         self.assertRegex(sec, r"`milestone end: run close`", "status does not name the milestone end as what next would do")
         self.assertRegex(sec, r"(?s)`milestone end: run close`.{0,160}unless an exit criterion was shown failing by \*\*close\*\* or reported failing by the user",
                          "status names the milestone end even after close found a criterion failing")
@@ -564,7 +574,7 @@ class ProjectPlanning(unittest.TestCase):
                          "a planning-merged, code-pending change may count toward a milestone end")
 
     def test_finish_offers_close_after_last_change(self):
-        offer = find_block(read(FINISH), r"project\.roadmap", r"(?i)\boffer")
+        offer = find_block(mode_text(FINISH, "fresh-local", "store"), r"project\.roadmap", r"(?i)\boffer")
         self.assertTrue(offer, "finish has no roadmap offer")
         self.assertRegex(offer, r"(?s)(?i)\*\*close\*\*.{0,40}when every change of the Now milestone is (then )?done",
                          "finish does not offer close when the milestone's changes are all done")
@@ -628,7 +638,7 @@ class ProjectPlanning(unittest.TestCase):
         self.assertRegex(s5, r"(?i)\bvoids?\b|new round", "a later edit does not void a passing verdict")
 
     def test_baseline_edit_after_pass_reruns_review(self):
-        fb = section(read(PR_SKILL), r"feedback\b")
+        fb = mode_text(PR_SKILL, "feedback", "fresh")
         block = find_block(fb, r"docs/project-baseline", r"docs/close-")
         self.assertTrue(block, "PR feedback has no rule for the baseline and close branches")
         self.assertRegex(block, r"(?i)strategy.{0,40}architecture.{0,40}ADR", "the rule does not name strategy, architecture and ADRs")
@@ -645,7 +655,7 @@ class ProjectPlanning(unittest.TestCase):
         self.assertRegex(s2, r"(?i)continu\w* (to )?step 3 as if (it were|the change were) not active", "next does not go on to step 3 as if the parked change were not active")
 
     def test_roadmap_status_lists_parked_with_targets(self):
-        sec = re.sub(r"\s+", " ", section(read(ROADMAP), r"status\b"))
+        sec = re.sub(r"\s+", " ", section(mode_text(ROADMAP, "status"), r"status\b"))
         self.assertRegex(sec, r"(?i)`parked`", "status has no `parked` state")
         self.assertRegex(sec, r"(?i)`parked`.{0,120}`Deferred to:`", "status does not list the Deferred to: targets of a parked change")
         self.assertRegex(sec, r"(?i)never as active|not as active", "status may list a parked change as active")
@@ -660,7 +670,7 @@ class ProjectPlanning(unittest.TestCase):
         self.assertRegex(s2, r"(?i)parking change.{0,40}on its own branch", "next does not say the parking change is on its own branch")
         self.assertRegex(s2, r"(?i)starts? from main once it has merged", "next does not say it starts from main once the parking change has merged")
         self.assertRegex(s2, r"(?i)start\w* nothing.{0,60}no branch.{0,20}no change", "next may create a branch or change on the parking branch")
-        sec = re.sub(r"\s+", " ", section(read(ROADMAP), r"status\b"))
+        sec = re.sub(r"\s+", " ", section(mode_text(ROADMAP, "status"), r"status\b"))
         self.assertRegex(sec, r"(?i)parking change.{0,40}on its own branch.{0,120}starts? from main once it has merged", "status does not say the same on the parking branch")
 
     # A parking change is never a milestone change (#105).
@@ -685,7 +695,7 @@ class ProjectPlanning(unittest.TestCase):
         self.assertRegex(s3, r"(?i)never edit\w* the roadmap|roadmap (stays|is left) unchanged", "next may edit the roadmap to remove a parked change")
 
     def test_status_lists_parked_listed_in_error(self):
-        sec = re.sub(r"\s+", " ", section(read(ROADMAP), r"status\b"))
+        sec = re.sub(r"\s+", " ", section(mode_text(ROADMAP, "status"), r"status\b"))
         self.assert_parked_listed(sec, "status")
         self.assertRegex(sec, r"(?i)`milestone end: run close`.{0,400}(unless|never|not).{0,200}parked \(listed in error\)|parked \(listed in error\).{0,300}(never|not)\b.{0,60}`milestone end: run close`",
                          "status may report milestone end while a parked change is listed")
@@ -883,7 +893,7 @@ FINISH = ROOT / "skills" / "specwright-finish" / "SKILL.md"
 
 
 def resume_section():
-    s = section(read(FINISH), r"Resume\b")
+    s = section(mode_text(FINISH, "resume", "store", "gitbutler"), r"Resume\b")
     assert s, "specwright-finish SKILL.md has no ## Resume section"
     return s
 
@@ -904,12 +914,13 @@ class ChangeFinishResume(unittest.TestCase):
         self.assertIn("or syncing its specs", context)
 
     def test_finish_resume_deletes_a_merged_branch_without_merging(self):
-        text, s = read(FINISH), resume_section()
+        text, s = mode_text(FINISH, "resume", "store", "gitbutler"), resume_section()
         self.assertLess(text.index("## Resume"), text.index("1. **Branch:**"), "Resume does not sit before the normal steps")
         for fact in ("A", "M", "B"):
             self.assertRegex(s, r"\*\*%s\*\*" % fact, f"Resume does not define fact {fact}")
-        self.assertRegex(s, r"git log --first-parent[^\n]+Specwright-Merge", "M is not read from main's first-parent history")
-        self.assertRegex(s, r"merge: <change-name>", "M does not name the exact merge subject")
+        proof = section(text, r"Local merge evidence")
+        self.assertRegex(proof, r"git log --first-parent[^\n]+Specwright-Merge", "M is not read from main's first-parent history")
+        self.assertRegex(proof, r"merge: <change-name>", "M does not name the exact merge subject")
         row = resume_row(s, "M and B")
         self.assertRegex(row, r"(?i)no (new )?merge", "M and B may merge again")
         self.assertTrue(resume_row(s, "M, not B"), "no row for a repo that is done (M, not B)")
@@ -941,7 +952,7 @@ class ChangeFinishResume(unittest.TestCase):
         self.assertRegex(local, r"(?i)code merge", "the local row no longer merges the code branch")
         open_pr = resume_row(s, r"`pr`, store done[^|]*code branch with commits[^|]*(?:no PR|open PR)[^|]*")
         self.assertTrue(open_pr, "no pr-mode row for a store done, code branch with commits, no PR or an open PR")
-        self.assertRegex(open_pr, r"## pr", "the open-PR row does not go to `## pr` ship")
+        self.assertRegex(open_pr, r"`fresh-pr`", "the open-PR row does not hand off to fresh-pr ship")
         self.assertRegex(open_pr, r"(?i)\bship\b", "the open-PR row does not ship")
         self.assertRegex(open_pr, r"(?i)merge nothing|no merge|not merge", "the open-PR row may merge the code branch")
         self.assertRegex(open_pr, r"(?i)delete nothing|no delet|not delete", "the open-PR row may delete the code branch")
@@ -960,7 +971,7 @@ class ChangeFinishResume(unittest.TestCase):
         self.assertNotRegex(s, r"(?i)planning-only marker.{0,80}(write|add)s? ", "Resume writes the planning-only marker")
 
     def test_finish_resume_reports_nothing_to_finish_only_when_all_done(self):
-        text, s = read(FINISH), resume_section()
+        text, s = mode_text(FINISH, "resume", "store", "gitbutler"), resume_section()
         block = find_block(s, r"Nothing to finish")
         self.assertTrue(block, "Resume never reports Nothing to finish")
         self.assertRegex(block, r"(?i)only when every repo", "Nothing to finish is not limited to every repo being done")
@@ -970,7 +981,7 @@ class ChangeFinishResume(unittest.TestCase):
         self.assertTrue(resume_row(s, r"store done[^|]*code branch with commits[^|]*"), "no row for a store done and the code merge pending")
 
     def test_resume_runs_the_planning_only_test_before_the_archive_commit(self):
-        text, s = read(FINISH), resume_section()
+        text, s = all_text(FINISH), resume_section()
         self.assertRegex(s, r"(?i)top to bottom", "Resume does not say the rows are checked top to bottom")
         self.assertRegex(s, r"(?i)first match wins", "Resume does not say the first matching row wins")
         row = resume_row(s, r"archive paths uncommitted, no A")
@@ -996,7 +1007,7 @@ class ChangeFinishResume(unittest.TestCase):
         self.assertIn(r"^code_changes:\s*none\s*$", s, "the marker test is not the one find_marker uses")
 
     def test_resume_store_only_recovery_leaves_the_code_repo(self):
-        text, s = read(FINISH), resume_section()
+        text, s = mode_text(FINISH, "resume", "store", "gitbutler"), resume_section()
         row = resume_row(s, r"code repo, [^|]*`Archive-Scope: store-only`[^|]*")
         self.assertTrue(row, "no Resume row for a store archive marked Archive-Scope: store-only")
         self.assertRegex(row, r"(?i)\breport\b", "the store-only row does not report the code branch's state")
@@ -1006,7 +1017,7 @@ class ChangeFinishResume(unittest.TestCase):
         self.assertTrue(bullet, "Resume never says a store-only archive counts as done for Nothing to finish")
         self.assertLess(s.index("`Archive-Scope: store-only`"), s.index("| M and B"), "the store-only row is not above M and B")
         self.assertIn("git log -1 --format=%B <A>", s, "Resume does not read the marker from the newest store A's body")
-        steps = text[text.index("1. **Branch:**"):text.index("\n## local\n")]
+        steps = section(text, r"Steps")
         step1 = steps[:steps.index("2. **Planning-only test**")]
         step3 = steps[steps.index("3. **Archive commit**"):steps.index("4. **Finish**")]
         self.assertIn("Archive-Scope: store-only", step1, "step 1's store-backed recovery does not mention the marker line")
@@ -1087,7 +1098,7 @@ class ChangeFinishResume(unittest.TestCase):
     def test_finish_resume_pulls_main_before_no_archive(self):
         """A cleanup can delete the branch before main is pulled: locally A, M and B are all false although the PR merged.
         pr mode looks for the merged PR and pulls main before it reports that no archive was found."""
-        text = read(FINISH)
+        text = mode_text(FINISH, "resume", "store", "gitbutler")
         at = text.index("None of A, M, B in any repo")
         rule = text[at:text.index("\n", at)]
         no_archive = rule.index("no archive of `<change-name>` was found")
@@ -1177,7 +1188,7 @@ class ChangeFinishResume(unittest.TestCase):
         self.assertRegex(row, r"(?i)\bno\b[^|]*touch nothing", "a no does not leave the repo untouched")
 
     def merged_bullet(self):
-        text = read(FINISH)
+        text = mode_text(FINISH, "cleanup", "store", "gitbutler")
         at = text.index("- **After the PR is merged**")
         return text[at:text.index("\n\n", at)]
 
@@ -1193,7 +1204,7 @@ class ChangeFinishResume(unittest.TestCase):
         self.assertRegex(b, r"`head_sha`", "`--head` is not `discover`'s `head_sha`")
         self.assertNotRegex(b, r"-D` only when the PR is MERGED and its `headRefOid` equals the local branch tip",
                             "the cleanup still deletes with -D when headRefOid equals the local tip")
-        self.assertNotIn("force_delete_allowed", read(FINISH), "finish still mentions `force_delete_allowed`")
+        self.assertNotIn("force_delete_allowed", all_text(FINISH), "finish still mentions `force_delete_allowed`")
 
     def test_finish_resume_m_and_b_in_pr_mode_needs_no_pr(self):
         """A merged PR matches an earlier row, so pr mode reaches M and B only after a local merge, with no PR to give
@@ -1218,7 +1229,7 @@ class FinishAgentMerge(unittest.TestCase):
     """add-agent-merge: with `pr.merge: agent` finish hands the PR to watch and deletes the remote branch at the merged head."""
 
     def pr_bullets(self):
-        pr = section(read(FINISH), r"pr\b")
+        pr = section(mode_text(FINISH, "fresh-pr"), r"pr\b")
         self.assertTrue(pr, "specwright-finish has no `## pr` section")
         return pr
 
@@ -1282,10 +1293,10 @@ class FinishAgentMerge(unittest.TestCase):
         self.assertRegex(b, r"pr\.merge: user", "user mode is not said to keep the remote branch")
 
     def test_finish_local_merge_ignores_pr_merge(self):
-        local = section(read(FINISH), r"local\b")
+        local = section(mode_text(FINISH, "fresh-local"), r"local\b")
         self.assertTrue(local, "specwright-finish has no `## local` section")
         self.assertNotRegex(local, r"pr\.merge|delete-remote|merge_method", "the local path reads `pr.merge`")
-        self.assertRegex(read(FINISH), r"(?i)`local`[^.]*(ignores|never reads)[^.]*`pr\.merge`|`pr\.merge`[^.]*(ignored|not read)[^.]*`local`|local[^.]*never[^.]*`pr\.merge`",
+        self.assertRegex(mode_text(FINISH, "fresh-local", "store"), r"(?i)`local`[^.]*(ignores|never reads)[^.]*`pr\.merge`|`pr\.merge`[^.]*(ignored|not read)[^.]*`local`|local[^.]*never[^.]*`pr\.merge`",
                          "finish does not say that `local` ignores `pr.merge`")
 
 
@@ -1293,18 +1304,18 @@ class FencedGitHubCalls(unittest.TestCase):
     """default-identity-fencing: main refreshes and pulls from GitHub run fenced, decided by the fetch URL."""
 
     def roadmap_status_bullet(self):
-        b = find_block(read(ROADMAP), r"\*\*Main branches\.\*\*")
+        b = find_block(mode_text(ROADMAP, "status", "store"), r"\*\*Main branches\.\*\*")
         self.assertTrue(b, "roadmap has no Main branches rule")
         return b
 
     def pull_bullet(self):
-        text = read(FINISH)
+        text = mode_text(FINISH, "cleanup", "store", "gitbutler")
         at = text.index("- **After the PR is merged**")
         return text[at:text.index("\n\n", at)]
 
     def test_local_finish_never_resolves(self):
         # PR #82: finish: local makes no GitHub call, so with no gh account it hands `run login: none` instead of stopping
-        finish = read(FINISH)
+        finish = mode_text(FINISH, "resume", "store", "gitbutler")
         run_login = finish[finish.index("**Run login.**"):].split("\n", 1)[0]
         self.assertRegex(run_login, r"(?is)--resolve[^.]*only when a GitHub call[^.]*first needs it",
                          "finish resolves the run login before any GitHub call needs it")
@@ -1312,10 +1323,9 @@ class FencedGitHubCalls(unittest.TestCase):
         self.assertRegex(run_login, r"(?is)failed `--resolve` on that path is not a stop", "a failed resolve stops a local finish")
         offer = find_block(finish, r"project\.roadmap", r"(?i)\boffer")
         self.assertRegex(offer, r"`run login: none`", "finish -> roadmap cannot hand a run with no login")
-        roadmap = read(ROADMAP)
         self.assertRegex(self.roadmap_status_bullet(), r"(?is)handed `run login: none` means local refs only",
                          "roadmap has no meaning for a handed `run login: none`")
-        step4 = next((l for l in roadmap.splitlines() if l.startswith("4. Start `/opsx:propose")), "")
+        step4 = next((l for l in mode_text(ROADMAP, "next").splitlines() if l.startswith("4. Start `/opsx:propose")), "")
         self.assertRegex(step4, r"(?is)`run login: none` as this step was handed it",
                          "roadmap next does not pass a handed `run login: none` on to the gate")
 
@@ -1342,7 +1352,6 @@ class FencedGitHubCalls(unittest.TestCase):
         self.assertRegex(b, r"(?is)exit 3.{0,200}(neither|not)[^.]*merged", "exit 3 may be read as merged or unmerged")
 
     def test_finish_pull_fenced_stops_on_failure(self):
-        text = read(FINISH)
         b = self.pull_bullet()
         self.assertRegex(b, r"(?is)non-zero[^.;]*stop|stop[^.;]*non-zero", "a failed post-merge pull does not stop")
         self.assertRegex(b, r"(?i)delete no branch", "a failed pull may still delete a branch")
@@ -1357,7 +1366,7 @@ class FencedGitHubCalls(unittest.TestCase):
         pr = next((l for l in commit.splitlines() if l.startswith("- `pr` →")), "")
         self.assertTrue(pr, "commit has no `pr` hand-off")
         self.assertRegex(pr, r"(?i)run login", "commit -> ship does not pass the run login")
-        finish = read(FINISH)
+        finish = modes_text(FINISH, ("fresh-pr",), ("fresh-local",))
         ship = next((l for l in finish.splitlines() if l.startswith("- Run `specwright-pr` **ship**")), "")
         self.assertRegex(ship, r"(?i)run login", "finish -> ship does not pass the run login")
         offer = find_block(finish, r"project\.roadmap", r"(?i)\boffer")
@@ -1365,7 +1374,7 @@ class FencedGitHubCalls(unittest.TestCase):
         self.assertRegex(finish, r"(?s)\*\*Run login\.\*\*.{0,1200}(cannot|can't) find[^.]*stop", "finish does not stop when a handed-off step has no run login")
 
     def test_roadmap_next_hands_off_run_login(self):
-        step4 = next((l for l in read(ROADMAP).splitlines() if l.startswith("4. Start `/opsx:propose")), "")
+        step4 = next((l for l in mode_text(ROADMAP, "next").splitlines() if l.startswith("4. Start `/opsx:propose")), "")
         self.assertRegex(step4, r"run login: <login>", "roadmap next does not hand its run login to the branch gate")
         self.assertRegex(step4, r"(?i)with fencing off .*`ambient`; do not look up a stored account",
                          "ambient mode must not try to bind a stored login")
@@ -1375,11 +1384,11 @@ class FencedGitHubCalls(unittest.TestCase):
 
     def test_store_login_chosen_per_repo(self):
         # PR #82: a handed run login is the code repo's; the store keeps planning_store.login.
-        finish = read(FINISH)
+        finish = mode_text(FINISH, "fresh-pr", "store", "gitbutler")
         run_login = finish[finish.index("**Run login.**"):].split("\n", 1)[0]
         self.assertRegex(run_login, r"(?is)store[^.]*`planning_store\.login`[^.]*else[^.]*run login",
                          "finish does not use planning_store.login, else the code repo's run login")
-        pr = read(PR_SKILL)
+        pr = mode_text(PR_SKILL, "ship", "store")
         settings = next((l for l in pr.splitlines() if "**Settings per repo:**" in l), "")
         self.assertTrue(settings, "specwright-pr has no Settings per repo block")
         self.assertRegex(settings, r"(?i)empty store login means the run login", "specwright-pr: an empty store login has no fallback")
@@ -2178,7 +2187,7 @@ class DesignReviewDispositions(unittest.TestCase):
 
     def test_finish_resume_runs_deferred_check_on_committed_archive(self):
         # A committed but unmerged deferred archive must not reach the merge/ship rows unchecked (PR #104 review).
-        flat = re.sub(r"\s+", " ", read(FINISH))
+        flat = re.sub(r"\s+", " ", mode_text(FINISH, "resume", "store", "gitbutler"))
         resume = flat[flat.index("## Resume"):flat.index("| Facts | Next |")]
         self.assertRegex(resume, r"(?is)before any (table )?row.{0,200}step 0", "resume does not run step 0 before the table rows")
         self.assertIn("a committed archive gets the same check", resume, "resume skips step 0 for a committed archive")
@@ -2187,7 +2196,7 @@ class DesignReviewDispositions(unittest.TestCase):
 
     def test_finish_bulk_archive_commit_is_found_by_path(self):
         # A bulk archive commit names several changes, so its subject cannot identify A; the archive path does (PR #104 review).
-        flat = re.sub(r"\s+", " ", read(FINISH))
+        flat = re.sub(r"\s+", " ", mode_text(FINISH, "resume", "store", "gitbutler"))
         find = "git log --diff-filter=A --format=%H <main>..<branch> -- <P>/changes/archive/<archived-name>/review.md"
         a = flat[flat.index("- **A** - "):flat.index("- **M** - ")]
         self.assertIn("the commit that added the archive directory", a, "A is not found by the commit that added the archive directory")
@@ -2196,7 +2205,7 @@ class DesignReviewDispositions(unittest.TestCase):
 
     def test_finish_archive_commit_is_the_newest_add(self):
         # An older add of the archive directory was reverted and archived again; the newest add is the live archive (#106).
-        text = read(FINISH)
+        text = mode_text(FINISH, "resume", "store", "gitbutler")
         self.assertNotIn("git log -1 --format=%H <main>..<branch>", text, "A is still the newest commit touching the archive, not the one that added it")
         flat = re.sub(r"\s+", " ", text)
         a = flat[flat.index("- **A** - "):flat.index("- **M** - ")]
@@ -2206,7 +2215,7 @@ class DesignReviewDispositions(unittest.TestCase):
 
     def test_finish_step0_runs_undo_plan_and_runs_nothing(self):
         # The undo of a deferred archive is printed by `<sw> finish`, never prose and never run by finish (#106).
-        text = read(FINISH)
+        text = mode_text(FINISH, "resume", "store", "gitbutler")
         fm, _ = frontmatter(text)
         self.assertRegex(fm, r"(?m)^allowed-tools:.*Bash\(\*/\.specwright/bin/\*/sw \*\)", "finish may not run sw")
         flat = re.sub(r"\s+", " ", text)
@@ -2232,7 +2241,7 @@ class DesignReviewDispositions(unittest.TestCase):
 
     def test_finish_resume_deferred_check_reads_branch_review(self):
         # Resuming on main with the archive committed only on the branch must still run step 0 (PR #104 review).
-        flat = re.sub(r"\s+", " ", read(FINISH))
+        flat = re.sub(r"\s+", " ", mode_text(FINISH, "resume", "store", "gitbutler"))
         resume = flat[flat.index("## Resume"):flat.index("| Facts | Next |")]
         self.assertRegex(resume, r"(?is)uncommitted.{0,120}or A (is )?on the branch|A (is )?on the branch.{0,120}uncommitted", "resume gate is not based on A on the branch")
         self.assertNotIn("whenever this change's archive directory exists there", resume, "resume gate still needs the archive in the working tree")
@@ -2252,7 +2261,7 @@ class DesignReviewDispositions(unittest.TestCase):
 
     @staticmethod
     def _archive_before_merge():
-        watch = section(read(PR_SKILL), r"watch\b")
+        watch = section(mode_text(PR_SKILL, "watch"), r"watch\b")
         m = re.search(r"^   - \*\*Archive before merge:\*\*.*?(?=^   - \*\*Merge:\*\*)", watch or "", re.M | re.S)
         assert m, "watch has no Archive before merge bullet"
         return re.sub(r"\s+", " ", m.group(0))
@@ -2438,7 +2447,7 @@ def flat(text):
 
 
 def commit_sec(heading):
-    s = section(read(COMMIT), heading)
+    s = section(mode_text(COMMIT, "apply", "group", "store") if heading.startswith(("Group", "Reconcile")) else read(COMMIT), heading)
     assert s, f"specwright-commit SKILL.md has no section {heading}"
     return flat(s)
 
@@ -2465,7 +2474,7 @@ class GroupCommits(unittest.TestCase):
                          "the stop does not name the value and the two allowed ones")
 
     def test_commit_group_waits_for_every_task(self):
-        s2 = commit_sec(r"2\. After each task")
+        s2 = commit_sec(r"Group mode")
         self.assertRegex(s2, r"(?i)group mode.{0,400}uncommitted until every task of the group is ticked",
                          "group mode does not leave the group uncommitted until every task is ticked")
         self.assertRegex(s2, r"(?i)freshly verified|fresh verification|verified (again|yourself)", "the group is not committed after fresh verification")
@@ -2478,7 +2487,7 @@ class GroupCommits(unittest.TestCase):
         self.assertRegex(s2, r"(?i)exactly N before the dot|integer major|major number|before the dot", "membership by the ID's major number is not stated")
 
     def test_commit_group_trailers_in_final_block_before_coauthor(self):
-        s2 = commit_sec(r"2\. After each task")
+        s2 = commit_sec(r"Group mode")
         self.assertRegex(s2, r"One `Specwright-Task: X\.Y` trailer per (covered )?task", "no one-trailer-per-task rule")
         self.assertRegex(s2, r"(?i)task order", "the trailers are not in task order")
         self.assertRegex(s2, r"(?i)final trailer block.{0,160}`?Co-authored-by`?|`?Co-authored-by`?.{0,160}final trailer block",
@@ -2486,7 +2495,7 @@ class GroupCommits(unittest.TestCase):
         self.assertRegex(s2, r"(?i)before.{0,60}`?Co-authored-by`?", "the trailers do not come before Co-authored-by")
 
     def test_commit_one_group_pending_at_a_time(self):
-        s2 = commit_sec(r"2\. After each task")
+        s2 = commit_sec(r"Group mode")
         self.assertRegex(s2, r"(?i)complete group is committed.{0,120}before any task of another group is ticked",
                          "a complete group is not committed before another group's task is ticked")
         self.assertRegex(s2, r"(?i)parallel.{0,200}(one group at a time|serial)|(one group at a time|serial).{0,200}parallel",
@@ -2505,18 +2514,18 @@ class GroupCommits(unittest.TestCase):
         self.assertRegex(s, r"(?i)untracked `?tasks\.md`?.{0,300}(name|list)\w* the (ticked )?tasks", "the stop does not name the ticked tasks")
 
     def test_commit_one_pending_group_resumes(self):
-        s = commit_sec(r"2\. After each task")
+        s = commit_sec(r"Group mode")
         self.assertRegex(s, r"(?i)exactly one (pending )?group.{0,300}re-?verif\w*.{0,200}(finish|remaining|open).{0,200}commit once",
                          "one pending group is not re-verified, finished and committed once")
         self.assertRegex(s, r"(?i)never remove a tick|ticks are never removed|never untick", "a tick may be removed")
 
     def test_commit_two_pending_groups_ask(self):
-        s = commit_sec(r"2\. After each task")
+        s = commit_sec(r"Group mode")
         self.assertRegex(s, r"(?i)more than one (pending )?group.{0,200}no commit.{0,120}list.{0,80}ask",
                          "two pending groups do not make no commit, list them and ask")
 
     def test_commit_resumed_red_step_rule(self):
-        s = commit_sec(r"2\. After each task")
+        s = commit_sec(r"Group mode")
         self.assertRegex(s, r"(?i)ticked red step.{0,200}running its named test.{0,120}(must )?exist.{0,60}pass",
                          "a ticked red step is not re-verified by running its named test")
         self.assertRegex(s, r"(?i)body (says|states).{0,80}red output.{0,40}unavailable", "the commit body does not say the red output is unavailable")
@@ -2525,7 +2534,7 @@ class GroupCommits(unittest.TestCase):
                          "a missing named test does not stop the commit and get reported")
 
     def test_commit_never_regroups(self):
-        s = commit_sec(r"2\. After each task")
+        s = commit_sec(r"Group mode")
         self.assertRegex(s, r"(?i)never amend, squash, rebase or regroup", "history rewriting is not forbidden")
         self.assertRegex(s, r"(?i)published or not", "the rule does not cover published commits")
         self.assertRegex(s, r"(?i)covers only the (group's )?tasks? (of its group )?(that have|with) no evidence",
@@ -2554,7 +2563,7 @@ class GroupCommits(unittest.TestCase):
         self.assertRegex(s3, r"(?i)cross-group", "the end check does not reject a cross-group trailer")
 
     def test_commit_store_group_pair_code_first_one_message(self):
-        s2 = commit_sec(r"2\. After each task")
+        s2 = commit_sec(r"Group mode")
         self.assertRegex(s2, r"(?i)group.{0,300}code files here first.{0,300}`tasks\.md`.{0,200}(identical|same) (message )?file",
                          "a store-backed group does not commit code first, then the store, with one message file")
         self.assertRegex(s2, r"(?i)`Code-Changes: none`.{0,60}before the trailers", "a group with no code does not get Code-Changes: none before the trailers")
@@ -2579,7 +2588,7 @@ class GroupCommits(unittest.TestCase):
                          "task mode lost the exemption for the task being committed now")
 
     def test_commit_unfittable_group_reports_group_and_limit(self):
-        s2 = commit_sec(r"2\. After each task")
+        s2 = commit_sec(r"Group mode")
         self.assertRegex(s2, r"(?i)exit 1.{0,200}group.{0,120}72|group.{0,200}exit 1.{0,120}72", "an unfittable group subject does not report the group and the 72 limit")
 
     def test_commit_switching_back_to_task_mode(self):
@@ -2626,7 +2635,7 @@ class GitButlerSkillText(unittest.TestCase):
 
     def test_branch_gate_loads_gitbutler_skill_without_copy_check(self):
         """gitbutler-in-repo-install D3: no unchanged-copy check; `but skill check --local --json` still runs."""
-        t = flat(read(BRANCH_SKILL))
+        t = flat(mode_text(BRANCH_SKILL, "create"))
         self.assertNotRegex(t, r"git diff --quiet", "the gate still compares a skill copy with main")
         self.assertNotRegex(t, r"git status --porcelain -- <dir>", "the gate still checks a skill copy for uncommitted edits")
         self.assertNotRegex(t, r"(?i)do not load that copy", "the gate still refuses a changed copy")
@@ -2687,20 +2696,20 @@ class GitButlerSkillText(unittest.TestCase):
         readme_rest += "\n" + (install.replace(note, "") if note else install)
         # Step 2's migration warning may name the old copy's symptom; nothing else outside the note may.
         readme_rest = re.sub(r"older user-level copy stops every `vcs\.sh` call with\s+`scripts_in_workspace`", "", readme_rest)
-        for name, text in (("the README and docs pages", readme_rest), ("specwright-branch", read(BRANCH_SKILL)), ("architecture", arch)):
+        for name, text in (("the README and docs pages", readme_rest), ("specwright-branch", all_text(BRANCH_SKILL)), ("architecture", arch)):
             for code in ("scripts_in_workspace", "target_in_workspace"):
                 self.assertNotIn(code, text, f"{name} still names {code}")
         self.assertIn("`scripts_in_workspace`", note or "", "the migration note does not name the old copy's symptom")
         self.assertNotIn("target_in_workspace", note or "", "the note names target_in_workspace")
         guides = [(page.relative_to(ROOT).as_posix(), read(page)) for page in GUIDES]
-        for name, text in (*guides, ("specwright-branch", read(BRANCH_SKILL)), ("architecture", arch)):
+        for name, text in (*guides, ("specwright-branch", all_text(BRANCH_SKILL)), ("architecture", arch)):
             f = flat(text)
             self.assertNotRegex(f, r"(?i)user level on this backend|user-level only|only at user level|must be installed at user level"
                                    r"|installed at user level on this backend|outside the repo, never into it",
                                 f"{name} still says GitButler needs a user-level install")
 
     def test_branch_gate_notes_missing_but_skill(self):
-        t = flat(read(BRANCH_SKILL))
+        t = flat(mode_text(BRANCH_SKILL, "create"))
         self.assertRegex(t, r"`but skill check", "the gate never runs `but skill check`")
         self.assertRegex(t, r"(?is)`but skill check.{0,400}(missing|not installed).{0,200}(out of date|outdated|stale)",
                          "the gate does not name a missing or out-of-date skill")
@@ -2733,7 +2742,7 @@ class GitButlerSkillText(unittest.TestCase):
 
     def test_gitbutler_validate_read_from_pinned_context(self):
         """fix-m5-gaps D8 (#151): on GitButler the settings are read only through `<sw> pr context --branch`, right before use."""
-        pr = flat(read(PR_SKILL))
+        pr = flat(mode_text(PR_SKILL, "ship", "store", "gitbutler"))
         self.assertRegex(pr, r"(?is)Before any push, run `pr\.validate`.{0,500}On GitButler.{0,200}read `validate` from "
                              r"`<sw> pr context --code <code toplevel> --branch <branch>` right before each run, "
                              r"never from the settings file and never from an earlier read.{0,300}`settings_not_pinned`.{0,200}"
@@ -2742,16 +2751,16 @@ class GitButlerSkillText(unittest.TestCase):
         self.assertRegex(pr, r"(?is)Settings per repo:.{0,1200}On GitButler the call \(repo-local too\) is "
                              r"`<sw> pr context --code <code toplevel> --branch <branch>`.{0,120}`settings_not_pinned`"
                              r".{0,60}stops ship", "ship does not pass --branch <branch> to context on GitButler")
-        watch = flat(section(read(PR_SKILL), "watch"))
+        watch = flat(section(mode_text(PR_SKILL, "watch", "gitbutler"), "watch"))
         self.assertRegex(watch, r"(?is)Before the first wait, read the merge settings.{0,900}On GitButler the call is "
                                 r"`<sw> pr context --code <code toplevel> --branch <branch>`.{0,120}`settings_not_pinned`",
                          "watch does not pass --branch <branch> to context on GitButler")
-        cleanup = flat(section(read(PR_SKILL), "Cleanup after merge"))
+        cleanup = flat(section(mode_text(PR_SKILL, "cleanup", "gitbutler"), "Cleanup after merge"))
         self.assertRegex(cleanup, r"(?is)`<sw> vcs delete-branch --branch <branch> --force --merged-commit.{0,400}after that pull and "
                                   r"delete, read `merge` and `delete_branch` from `<sw> pr context --code <code toplevel> "
                                   r"--after-merge --branch <branch>`.{0,500}`settings_not_pinned`.{0,60}`but pull`",
                          "cleanup does not read the merge settings with --after-merge --branch after its pull and delete")
-        finish = flat(read(FINISH))
+        finish = flat(modes_text(FINISH, ("fresh-pr", "gitbutler"), ("cleanup", "gitbutler")))
         self.assertRegex(finish, r"(?is)read `merge` from `<sw> pr context` \(on GitButler: "
                                  r"`<sw> pr context --code <code toplevel> --branch <branch>`",
                          "finish does not pass --branch <branch> to context on GitButler")
@@ -2869,7 +2878,7 @@ class Packs(unittest.TestCase):
         return flat(t)
 
     def pack_mode(self):
-        sec = section(read(ROADMAP), r"pack\b")
+        sec = section(mode_text(ROADMAP, "pack"), r"pack\b")
         self.assertTrue(sec, "roadmap SKILL.md has no ## pack")
         return flat(sec)
 
