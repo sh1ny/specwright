@@ -9,14 +9,23 @@ description: "Use for Unreal projects with a .uproject: find the associated engi
 
 1. Find the tracked or non-ignored `.uproject` at the root or below it. Read it as JSON. If more than one descriptor is relevant and the task does not select one, ask which to use. Note its modules, plugins and `EngineAssociation`. Inspect the project's `Config/` and `Source/` for the default map, game mode, targets and systems the task touches.
 2. Resolve the associated engine before running anything:
-   - **Version:** For a value such as `5.6`, locate the matching Launcher or project-pinned installation. Read `Engine/Build/Build.version` in that installation and confirm the major/minor, and the patch if the association pins one.
+   - **Version:** For a value such as `5.6`, locate a candidate matching Launcher or project-pinned installation. Read `Engine/Build/Build.version` and confirm the major/minor, and the patch if the association pins one.
    - **Build GUID or other registered ID:** Look up the exact ID, including any braces. Follow its entry to the engine root and read `Engine/Build/Build.version`. The ID is not a version. A different install with the same version is not the same build.
      - Windows: read the value named by the ID under `SOFTWARE\Epic Games\Unreal Engine\Builds` in `HKEY_CURRENT_USER`.
      - macOS: read the `[Installations]` entry in `Library/Application Support/Epic/UnrealEngine/Install.ini` under the current user's home.
      - Linux: look up the ID in the user's engine registration file, normally `~/.config/Epic/UnrealEngine/Install.ini`.
    - **Empty:** For a project kept inside the engine tree, confirm the enclosing engine and that the project belongs to its `.uprojectdirs` layout. Read that engine's `Engine/Build/Build.version`. Do not substitute an unrelated installation.
 3. Read `MajorVersion`, `MinorVersion` and `PatchVersion` from that build. Find the editor and build launcher in the **same** installation. If the descriptor, registration, metadata or matching executable cannot be confirmed, stop and ask. Do not edit the association or open the project in another build to check it.
-4. Use the version in the [documentation targets below](#version-matched-documentation), not the site's latest default. Check the version the page actually serves. If it is missing or different, report the detected version and any version shown. Stop before relying on those examples. Verify the needed behavior against the associated engine or ask.
+4. Use the version in the [documentation targets below](#version-matched-documentation), not the site's latest default. Check the version the page actually serves. If it is missing or different, report the detected version and any version shown. Stop before relying on those examples. Check the behavior against engine source as text, use a runtime check only after both gates below pass, or ask.
+
+## Before building, loading or running the checkout
+
+Pass both gates before launching an engine tool or using any route that builds, loads or runs the checkout. This includes cook and package steps, Automation, editor and MCP operations, project scripts, and evidence capture.
+
+1. **Confirm the engine's source.** Resolve the engine root and the tools the check will use, following links and junctions. Use an engine independently installed outside the checkout or get the operator's approval for the exact resolved installation. An engine in, supplied by, or reached through a redirect from the checkout is not independently installed, including an enclosing engine supplied with an in-tree project. A matching version, registration or layout does not establish provenance. Ask if you cannot confirm the source; do not launch the candidate to identify it.
+2. **Confirm where the checkout may run.** For local execution, require the operator's explicit permission for this checkout and the intended operations. A request to verify and a configured command, editor or MCP server do not grant it. Otherwise use a confirmed isolated runner that cannot access the operator's files, credentials or sessions. Confirm the engine on that runner and ensure every runtime step stays there. Recheck if the checkout receives external changes, or the engine, operation or runner changes. If the isolated run fails, report it; do not fall back to local execution without explicit permission.
+
+If either gate is unmet or the operator declines, inspect files as text and state which runtime checks did not run. Do not mark the checks as passed.
 
 ## Run the smallest check that proves the change
 

@@ -15,7 +15,7 @@ The gates are agent instructions, not a CLI decision path. For each scenario, `o
 
 ## 1. Tighten Unreal verification
 
-- [ ] 1.1 Apply both prerequisites to all Unreal runtime routes, update the pack guide, and verify constraints C1–C3 with strict change validation, `sw update pack-check`, and the three targeted Unreal pack checks named in the design.
+- [x] 1.1 Apply both prerequisites to all Unreal runtime routes, update the pack guide, and verify constraints C1–C3 with strict change validation, `sw update pack-check`, and the three targeted Unreal pack checks named in the design.
 
 ## Workflow follow-up
 
