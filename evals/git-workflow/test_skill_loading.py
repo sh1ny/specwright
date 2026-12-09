@@ -120,7 +120,7 @@ class RouteFixtures(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name) / "skills"
+        self.root = Path(self.temp.name).resolve() / "skills"
         self.skill = self.root / "specwright-commit"
 
     def file(self, rel, content=""):
