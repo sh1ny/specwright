@@ -20,6 +20,8 @@ import re
 import unittest
 from pathlib import Path
 
+from evals.skill_text import all_text
+
 ROOT = Path(__file__).resolve().parents[2]
 SKILLS = ROOT / "skills"
 CUTOVER = ("branch", "commit", "finish", "pr", "roadmap", "review", "release", "debug")
@@ -34,13 +36,13 @@ GRANT = "*/.specwright/bin/*/sw *"
 GRANT_EXE = "*/.specwright/bin/*/sw.exe *"
 
 
-def skill_text(name):
-    return (SKILLS / f"specwright-{name}" / "SKILL.md").read_text(encoding="utf-8")
+def entry_path(name):
+    return SKILLS / f"specwright-{name}" / "SKILL.md"
 
 
 def grants(name):
     """The Bash rules of the skill's `allowed-tools` field as pattern strings, or None when it has no such field."""
-    fm = re.match(r"---\n(.*?)\n---\n", skill_text(name), re.S).group(1)
+    fm = re.match(r"---\n(.*?)\n---\n", entry_path(name).read_text(encoding="utf-8"), re.S).group(1)
     line = re.search(r"(?m)^allowed-tools:\s*(.*)$", fm)
     return None if line is None else re.findall(r"Bash\(([^)]*)\)", line.group(1))
 
@@ -62,7 +64,8 @@ def allowed(rules, command):
 def prescribed_script_commands(name, sw=SW):
     """Each `<sw> ...` command line the skill's text prescribes in an inline code span or a code block, with `<sw>`
     expanded to a concrete version-pinned path."""
-    text = skill_text(name)
+    entry = entry_path(name)
+    text = entry.read_text(encoding="utf-8") if name == "debug" else all_text(entry)
     blocks = re.findall(r"```\n(.*?)```", text, re.S)
     spans = re.findall(r"`([^`\n]+)`", text) + [line for block in blocks for line in block.splitlines()]
     out = []

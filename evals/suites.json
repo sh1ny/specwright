@@ -33,7 +33,7 @@
     {"paths": ["openspec/**"], "suites": ["git-workflow/test_specs_strict.py"]},
     {"paths": ["evals/git-workflow/fixtures.py"], "suites": ["pr-pair", "git-workflow/test_fixtures_checkout.py"]},
     {"paths": ["evals/swcall.py"], "suites": ["cli", "finish", "git-workflow", "pr-pair", "release", "review-routes", "runner", "update", "vcs"]},
-    {"paths": ["evals/skill_text.py"], "suites": ["git-workflow/test_skill_loading.py", "git-workflow/test_instructions.py", "git-workflow/test_roadmap_autonomy.py", "git-workflow/test_skill_sw_calls.py", "git-workflow/test_user_tasks.py", "pr-pair/test_skill_text.py", "release/test_skill_text.py", "review-routes/test_skill_text.py", "vcs/test_gitbutler_pull.py"]},
+    {"paths": ["evals/skill_text.py"], "suites": ["git-workflow/test_allowed_tools.py", "git-workflow/test_skill_loading.py", "git-workflow/test_instructions.py", "git-workflow/test_roadmap_autonomy.py", "git-workflow/test_skill_sw_calls.py", "git-workflow/test_user_tasks.py", "pr-pair/test_skill_text.py", "release/test_skill_text.py", "review-routes/test_skill_text.py", "vcs/test_gitbutler_pull.py"]},
     {"paths": ["evals/runner_proc.py"], "suites": ["runner"]},
     {"paths": ["evals/bashexe.py"], "suites": ["finish", "git-workflow", "pr-pair", "release", "review-routes", "runner", "update", "vcs"]},
     {"paths": ["evals/fakeexe.py"], "suites": ["finish", "git-workflow", "pr-pair", "release", "review-routes", "vcs"]},

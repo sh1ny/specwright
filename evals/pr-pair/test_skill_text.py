@@ -75,6 +75,10 @@ def positions(pattern, text=TEXT):
     return [m.start() for m in pattern.finditer(text)]
 
 
+def request_post():
+    return re.search(r"^\*\*Post a request\.\*\* .*$", SHIP, re.M).group(0)
+
+
 class SkillText(unittest.TestCase):
     def test_store_callers_select_both_resolvers(self):
         finish = SKILL.parents[1] / 'specwright-finish' / 'SKILL.md'
@@ -146,12 +150,14 @@ class SkillText(unittest.TestCase):
 
     def test_link_after_both_prs_exist(self):
         ship = self.section("ship")
-        links, ensures, pushes = positions(sub("link"), ship), positions(sub("ensure-pr"), ship), positions(PUSH, ship)
-        self.assertTrue(links, "the ship section never runs `<sw> pr link`")
-        self.assertTrue(ensures, "the ship section never runs `<sw> pr ensure-pr`")
-        self.assertLess(max(ensures), links[0], "`link` runs before the last PR is found or created (`ensure-pr`)")
+        handoff = ship.find("**Link the pair**")
+        links = positions(sub("link"), SHIP)
+        ensures, pushes = positions(sub("ensure-pr"), ship), positions(PUSH, ship)
+        self.assertTrue(links, "the store-backed ship route never loads `<sw> pr link`")
+        self.assertTrue(ensures, "the store-backed ship route never loads `<sw> pr ensure-pr`")
+        self.assertLess(max(ensures), handoff, "`link` runs before the last PR is found or created (`ensure-pr`)")
         self.assertTrue(pushes, "the ship section has no push command")
-        self.assertLess(pushes[0], links[0], "`link` runs before the first push")
+        self.assertLess(pushes[0], handoff, "`link` runs before the first push")
 
     def test_watch_uses_pair_state_and_cleanup_plan(self):
         watch = self.section("watch")
@@ -282,7 +288,7 @@ class SkillText(unittest.TestCase):
         self.assertTrue(resume, "feedback step 2 has no `resume` bullet")
         self.assertRegex(resume, r"`todo` `?react`? rows?[^.;]*<sw> pr reply[^.;]*react",
                          "`resume` does not run `todo` react rows with `<sw> pr reply react`")
-        self.assertRegex(resume, r"ship step 5[^.;]*`link` row", "`resume` does not run ship step 5 for a `todo` link row")
+        self.assertRegex(resume, r"\*\*Link the pair\*\*[^.;]*`link` row", "`resume` does not link the pair for a `todo` link row")
         for token in ("code.url", "store.url", "--peer-url"):
             self.assertIn(token, resume, f"`resume` does not pass the link row's {token}")
         self.assertLess(resume.index("react"), resume.rindex("plan again"), "`resume` does not plan again after the react and link rows")
@@ -536,9 +542,9 @@ class RunLogin(unittest.TestCase):
         self.assertRegex(p, r"(?i)fenced|<sw> as", "the request is not posted fenced")
         self.assertRegex(p, r"exits? 3", "a poster without a credential does not stop on exit 3")
         self.assertRegex(p, r"(?i)never[^.]*(another|other|active) account", "the poster may fall back to another account")
-        ship6 = re.search(r"^6\. .*$", SECTIONS["ship"][1], re.M).group(0)
-        self.assertRegex(ship6, r"<sw> as <poster>", "ship step 6 does not post through <sw> as with the poster")
-        self.assertNotRegex(ship6, r"(?i)plain|ambient", "ship step 6 still posts plain for the ambient account")
+        post = request_post()
+        self.assertRegex(post, r"<sw> as <poster>", "the request procedure does not post through <sw> as with the poster")
+        self.assertNotRegex(post, r"(?i)plain|ambient", "the request procedure still posts plain for the ambient account")
 
     def test_cleanup_pulls_are_fenced_and_stop(self):
         local = re.search(r"^- Repo-local: .*$", SECTIONS["cleanup after merge"][1], re.M).group(0)
@@ -1061,7 +1067,7 @@ class BodyFiles(unittest.TestCase):
     def test_every_body_file_step_removes_its_file(self):
         passages = {
             "ship 4b (description and closing-line rewrite)": self.step("ship", "4b.", "5."),
-            "ship 6 (review request)": self.step("ship", "6.", "7."),
+            "post a review request": request_post(),
             "feedback 8 (replies)": self.step("feedback", "8.", "9."),
         }
         limit = SECTIONS["feedback"][1]

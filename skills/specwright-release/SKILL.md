@@ -49,6 +49,6 @@ Read only applicable references, relative to this installed `SKILL.md`. If a req
 | bump | [Bump](references/bump.md) | Per-change version bump or check. |
 | prepare | [Prepare](references/prepare.md) | Prepare or ship a batch candidate. |
 | notes | [Release notes](references/notes.md) | Write or check release notes. |
-| publish | [Publish](references/publish.md) | Publish a version on main. |
+| publish, backfill | [Publish](references/publish.md) | Publish a version on main. |
 | backfill | [Backfill](references/backfill.md) | On request for an older per-change release. |
 | * | [Stops](references/stops.md) | Read after a release command stops. |

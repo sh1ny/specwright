@@ -31,7 +31,10 @@ class ShippedRouting(unittest.TestCase):
                     own = skill.entry.parent / "references" / f"{mode}.md"
                     self.assertIn(own, skill.files(mode))
                     for other in modes:
-                        if other != mode and not (name == "roadmap" and other == "status" and mode in ("next", "close")):
+                        shared = ((name, mode, other) in {("roadmap", "next", "status"),
+                                                          ("roadmap", "close", "status"),
+                                                          ("release", "backfill", "publish")})
+                        if other != mode and not shared:
                             self.assertNotIn(own.with_name(f"{other}.md"), skill.files(mode))
                 skill.check_hard_rules()
         shipped("commit").check_hard_rules()
@@ -91,6 +94,12 @@ class ShippedRouting(unittest.TestCase):
         gate = skill.entry.parent / "references" / "project-store.md"
         self.assertIn(gate, skill.files("next", conditions=("store",)))
         self.assertNotIn(gate, skill.files("next"))
+
+    def test_release_backfill_loads_the_publish_procedure(self):
+        skill = shipped("release")
+        refs = {path.name for path in skill.files("backfill")}
+        self.assertIn("publish.md", refs)
+        self.assertNotIn("prepare.md", refs)
 
     def test_repo_local_activation_budgets(self):
         cases = [
