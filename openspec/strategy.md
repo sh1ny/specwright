@@ -39,6 +39,7 @@ Specwright is a spec-driven development bundle for AI coding agents, built on un
 - close M7 2026-11-07: important (source: setting)
 - close M8 2026-11-19: important (source: setting)
 - close M9 2026-12-04: important (source: setting)
+- close M10 2026-12-09: important (source: setting)
 
 | # | Run | Decision | Choice | Rejected | Reason | Important | Chosen by |
 |---|---|---|---|---|---|---|---|
@@ -57,3 +58,8 @@ Specwright is a spec-driven development bundle for AI coding agents, built on un
 | R13 | close M9 | M10 split | Two changes: `unreal-stack-pack`, then `skill-progressive-loading` for all six skills; existing eval assertions are kept: hard-rule, front-matter, version and `interface` assertions read `SKILL.md` alone, mode-specific ones read through one shared skill-text loader | Split the skill change in two; keep "existing evals pass unchanged" | The routing eval needs all six skills; Evals read `SKILL.md` directly, so mode-specific text they check must be read from the references too, while hard rules must stay in the entry | yes | user |
 | R14 | close M9 | Issues left open by M9 changes | Close #232 with the reason recorded by `fix-sw-port-gaps` and #222 with the evidence that `native-cli-review` fixed it | Leave them open until a later change | Both were settled by merged changes; only their issue state was stale | no | user |
 | R15 | close M9 | Gaps filed during M9 | The open bugs open M11 as a gap-fix change; the other issues (documentation, test coverage, maintenance, hardening and enhancements) stay unscheduled in Later | A third M10 change | Keeps the Unreal pack first and M10 at two changes | yes | user |
+| R16 | close M10 | M11 split | Eight changes: `fix-ci-test-reliability`, `fix-install-release-gaps`, `fix-pr-review-vcs-gaps`, then `owner-intent-block`, `finding-triage-log`, `planning-section-contracts`, `no-owner-planning-results`, `readiness-and-closure` | Two gap-fix changes, one of them covering 15 issues | Three small gap-fix PRs grouped by the code they touch; the planned changes are ordered so each follows the change whose contract or files it shares | yes | user |
+| R17 | close M10 | Too large for the gap-fix | #272 and the CI design part of #252 (sharding, building `sw` once) go to Later as unscheduled hardening; #252's in-test timing items stay in `fix-ci-test-reliability` | Fix them in the gap-fix | #272 needs open-file-description locks for a rare race; CI sharding is a CI design change, not a bug fix | no | user |
+| R18 | close M10 | Gaps filed during M10 | #362, #364 and #367 into the gap-fix changes; documentation issues #368, #369, #370, #371 and #373 to Later | Fold the documentation issues into M11 changes | The bugs ride with the code they touch; #367 is a wrong command in a shipped skill | no | user |
+| R19 | close M10 | #255 fix | Prepare and ship refuse a version whose change archive is not on main with it | Widen the release range to later archives | Smaller, and it stops the stale notes before a tag exists | no | user |
+| R20 | close M10 | M12 as Next | Paragraph, split at M11 close | Agree a split now | M12 builds on M11's planning contracts | no | user |
