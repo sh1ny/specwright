@@ -153,7 +153,10 @@ class AllMode(unittest.TestCase):
 
 
 def init_step(n):
-    s = section(mode_text(SKILL, "init"), "init")
+    text = mode_text(SKILL, "init")
+    if n == 5:
+        return section(text, "Baseline review")
+    s = section(text, "init")
     m = re.search(rf"^{n}\. .*?(?=^\d+\. |\Z)", s, re.M | re.S)
     assert m, f"init has no step {n}"
     return m.group(0)

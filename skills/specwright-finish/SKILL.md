@@ -48,10 +48,10 @@ Read only matching files relative to this installed entry. Missing file: stop, n
 | */store | [Planning repo](../specwright-branch/references/planning-repo.md) | After resolving a separate planning repository, before any write. |
 | */store | [Store gates and commands](references/store.md) | Before the archive gate or any separate-store calls. |
 | */gitbutler | [GitButler](references/gitbutler.md) | When the backend is GitButler. |
-| fresh-local, fresh-pr | [Steps](references/steps.md) | After a successful fresh archive. |
+| resume | [Resume](references/resume.md) | Check a previously committed archive or recovery. |
+| fresh-local, fresh-pr, resume | [Steps](references/steps.md) | Archive checks and commit. |
 | fresh-local | [Local](references/fresh-local.md) | Then merge locally. |
 | fresh-pr | [PR](references/fresh-pr.md) | Then hand the archive to ship. |
-| resume | [Resume](references/resume.md) | Check a previously committed archive or recovery. |
 | cleanup | [Cleanup](references/cleanup.md) | After the PR merged. |
 | fresh-pr, resume, cleanup | [Run login](references/setup.md) | Before the first GitHub read or write. |
 | fresh-local, resume, cleanup | [Offers](references/offers.md) | After the change reaches main. |

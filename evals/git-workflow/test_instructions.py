@@ -489,7 +489,10 @@ PR_SKILL = ROOT / "skills" / "specwright-pr" / "SKILL.md"
 def mode_step(mode, n):
     """Numbered step `n` of a roadmap mode section (`init`, `close`), up to the next numbered step."""
     heading = "status" if (mode, n) == ("next", 3) else mode
-    sec = section(mode_text(ROADMAP, mode), heading + r"\b")
+    text = mode_text(ROADMAP, mode)
+    if (mode, n) == ("init", 5):
+        return section(text, r"Baseline review")
+    sec = section(text, heading + r"\b")
     assert sec, f"roadmap SKILL.md has no ## {mode}"
     m = re.search(r"^%d\. .*?(?=^\d+\. |\Z)" % n, sec, re.M | re.S)
     return m.group(0) if m else ""
@@ -505,14 +508,17 @@ class ProjectPlanning(unittest.TestCase):
                          "a proposed ADR is not edited in place when the review asks to change it")
 
     def test_roadmap_accepts_adrs_only_after_gate(self):
-        sec = section(mode_text(ROADMAP, "init"), r"init\b")
-        gate = re.search(r"Gate:", sec)
-        accept = re.search(r"Status: accepted", sec)
+        text = mode_text(ROADMAP, "init")
+        sec = section(text, r"init\b")
+        baseline = section(text, r"Baseline review")
+        gate = re.search(r"Gate:", baseline)
+        accept = re.search(r"Status: accepted", baseline)
+        handoff = re.search(r"^\d+\. Follow \*\*Baseline review\*\*", sec, re.M)
         roadmap = re.search(r"^\d+\. \*\*Roadmap\*\*", sec, re.M)
-        self.assertTrue(gate and accept and roadmap, "init lacks the gate, the acceptance or the roadmap step")
+        self.assertTrue(gate and accept and handoff and roadmap, "init lacks the gate, the acceptance or the roadmap step")
         self.assertLess(gate.start(), accept.start(), "ADRs are accepted before the review gate")
-        self.assertLess(accept.start(), roadmap.start(), "the roadmap is written before the ADRs are accepted")
-        block = find_block(sec, r"Status: accepted")
+        self.assertLess(handoff.start(), roadmap.start(), "the roadmap is written before the ADRs are accepted")
+        block = find_block(baseline, r"Status: accepted")
         self.assertRegex(block, r"(?i)\bdate\b", "acceptance does not record the date")
         self.assertRegex(block, r"(?i)\bindex\b", "acceptance does not add the in-force index rows")
         self.assertRegex(block, r"(?i)(does not|never) void|not void", "the acceptance edit is not exempt from voiding the verdict")
@@ -908,7 +914,7 @@ class ChangeFinishResume(unittest.TestCase):
         self.assertIn("or syncing its specs", context)
 
     def test_finish_resume_deletes_a_merged_branch_without_merging(self):
-        text, s = modes_text(FINISH, ("resume", "store", "gitbutler"), ("fresh-local",), ("fresh-pr",), ("cleanup",)), resume_section()
+        text, s = mode_text(FINISH, "resume", "store", "gitbutler"), resume_section()
         self.assertLess(text.index("## Resume"), text.index("1. **Branch:**"), "Resume does not sit before the normal steps")
         for fact in ("A", "M", "B"):
             self.assertRegex(s, r"\*\*%s\*\*" % fact, f"Resume does not define fact {fact}")
@@ -945,7 +951,7 @@ class ChangeFinishResume(unittest.TestCase):
         self.assertRegex(local, r"(?i)code merge", "the local row no longer merges the code branch")
         open_pr = resume_row(s, r"`pr`, store done[^|]*code branch with commits[^|]*(?:no PR|open PR)[^|]*")
         self.assertTrue(open_pr, "no pr-mode row for a store done, code branch with commits, no PR or an open PR")
-        self.assertRegex(open_pr, r"## pr", "the open-PR row does not go to `## pr` ship")
+        self.assertRegex(open_pr, r"`fresh-pr`", "the open-PR row does not hand off to fresh-pr ship")
         self.assertRegex(open_pr, r"(?i)\bship\b", "the open-PR row does not ship")
         self.assertRegex(open_pr, r"(?i)merge nothing|no merge|not merge", "the open-PR row may merge the code branch")
         self.assertRegex(open_pr, r"(?i)delete nothing|no delet|not delete", "the open-PR row may delete the code branch")
@@ -964,7 +970,7 @@ class ChangeFinishResume(unittest.TestCase):
         self.assertNotRegex(s, r"(?i)planning-only marker.{0,80}(write|add)s? ", "Resume writes the planning-only marker")
 
     def test_finish_resume_reports_nothing_to_finish_only_when_all_done(self):
-        text, s = modes_text(FINISH, ("resume", "store", "gitbutler"), ("fresh-local",), ("fresh-pr",), ("cleanup",)), resume_section()
+        text, s = mode_text(FINISH, "resume", "store", "gitbutler"), resume_section()
         block = find_block(s, r"Nothing to finish")
         self.assertTrue(block, "Resume never reports Nothing to finish")
         self.assertRegex(block, r"(?i)only when every repo", "Nothing to finish is not limited to every repo being done")
@@ -1000,7 +1006,7 @@ class ChangeFinishResume(unittest.TestCase):
         self.assertIn(r"^code_changes:\s*none\s*$", s, "the marker test is not the one find_marker uses")
 
     def test_resume_store_only_recovery_leaves_the_code_repo(self):
-        text, s = modes_text(FINISH, ("resume", "store", "gitbutler"), ("fresh-local",), ("fresh-pr",), ("cleanup",)), resume_section()
+        text, s = mode_text(FINISH, "resume", "store", "gitbutler"), resume_section()
         row = resume_row(s, r"code repo, [^|]*`Archive-Scope: store-only`[^|]*")
         self.assertTrue(row, "no Resume row for a store archive marked Archive-Scope: store-only")
         self.assertRegex(row, r"(?i)\breport\b", "the store-only row does not report the code branch's state")
@@ -1010,7 +1016,7 @@ class ChangeFinishResume(unittest.TestCase):
         self.assertTrue(bullet, "Resume never says a store-only archive counts as done for Nothing to finish")
         self.assertLess(s.index("`Archive-Scope: store-only`"), s.index("| M and B"), "the store-only row is not above M and B")
         self.assertIn("git log -1 --format=%B <A>", s, "Resume does not read the marker from the newest store A's body")
-        steps = text[text.index("1. **Branch:**"):text.index("\n## local\n")]
+        steps = section(text, r"Steps")
         step1 = steps[:steps.index("2. **Planning-only test**")]
         step3 = steps[steps.index("3. **Archive commit**"):steps.index("4. **Finish**")]
         self.assertIn("Archive-Scope: store-only", step1, "step 1's store-backed recovery does not mention the marker line")
@@ -2180,7 +2186,7 @@ class DesignReviewDispositions(unittest.TestCase):
 
     def test_finish_resume_runs_deferred_check_on_committed_archive(self):
         # A committed but unmerged deferred archive must not reach the merge/ship rows unchecked (PR #104 review).
-        flat = re.sub(r"\s+", " ", modes_text(FINISH, ("resume", "store", "gitbutler"), ("fresh-local",), ("fresh-pr",), ("cleanup",)))
+        flat = re.sub(r"\s+", " ", mode_text(FINISH, "resume", "store", "gitbutler"))
         resume = flat[flat.index("## Resume"):flat.index("| Facts | Next |")]
         self.assertRegex(resume, r"(?is)before any (table )?row.{0,200}step 0", "resume does not run step 0 before the table rows")
         self.assertIn("a committed archive gets the same check", resume, "resume skips step 0 for a committed archive")
@@ -2208,7 +2214,7 @@ class DesignReviewDispositions(unittest.TestCase):
 
     def test_finish_step0_runs_undo_plan_and_runs_nothing(self):
         # The undo of a deferred archive is printed by `<sw> finish`, never prose and never run by finish (#106).
-        text = modes_text(FINISH, ("resume", "store", "gitbutler"), ("fresh-local",), ("fresh-pr",), ("cleanup",))
+        text = mode_text(FINISH, "resume", "store", "gitbutler")
         fm, _ = frontmatter(text)
         self.assertRegex(fm, r"(?m)^allowed-tools:.*Bash\(\*/\.specwright/bin/\*/sw \*\)", "finish may not run sw")
         flat = re.sub(r"\s+", " ", text)
@@ -2234,7 +2240,7 @@ class DesignReviewDispositions(unittest.TestCase):
 
     def test_finish_resume_deferred_check_reads_branch_review(self):
         # Resuming on main with the archive committed only on the branch must still run step 0 (PR #104 review).
-        flat = re.sub(r"\s+", " ", modes_text(FINISH, ("resume", "store", "gitbutler"), ("fresh-local",), ("fresh-pr",), ("cleanup",)))
+        flat = re.sub(r"\s+", " ", mode_text(FINISH, "resume", "store", "gitbutler"))
         resume = flat[flat.index("## Resume"):flat.index("| Facts | Next |")]
         self.assertRegex(resume, r"(?is)uncommitted.{0,120}or A (is )?on the branch|A (is )?on the branch.{0,120}uncommitted", "resume gate is not based on A on the branch")
         self.assertNotIn("whenever this change's archive directory exists there", resume, "resume gate still needs the archive in the working tree")

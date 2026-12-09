@@ -41,8 +41,9 @@ Read matches relative to this entry. Missing file: stop, name it and reinstall.
 | close | [Close](references/close.md) | Finish Now. |
 | pack | [Pack](references/pack.md) | Set up a pack. |
 | init, close, pack | [Files](references/project-files.md) | Before writes. |
-| init/store, close/store, pack/store | [Gate](references/project-store.md) | Before branching. |
+| init/store, next/store, close/store, pack/store | [Gate](references/project-store.md) | Before writes. |
 | init, close, pack | [Decisions](references/decisions.md) | Before decisions. |
 | init | [Strategy](references/strategy.md) | Draft strategy. |
 | init | [Architecture](references/architecture.md) | Draft architecture. |
+| init, close/adr-review | [Baseline review](references/baseline-review.md) | Baseline or superseding ADR. |
 | init, close | [Roadmap](references/roadmap.md) | Draft milestones. |

@@ -13,7 +13,7 @@
 | Ordinary task commits stay inline | The project uses repo-local per-task commits without a pending group | `evals/git-workflow/test_skill_loading.py` | `test_commit_uses_conditional_routes`; retain both-mode user tick rule in the entry | green |
 | Ordinary task commits stay inline | Group mode can leave uncovered ticks | `evals/git-workflow/test_skill_loading.py` | `test_commit_uses_conditional_routes` | green |
 | Ordinary task commits stay inline | Task mode uses a separate planning repository | `evals/git-workflow/test_skill_loading.py` | `test_commit_uses_conditional_routes` | green |
-| Ordinary task commits stay inline | Store-backed apply switches to task mode with a pending group | `evals/git-workflow/test_user_tasks.py` | `test_reconcile_compares_agent_ticks_only`; inspect the preserved task-mode split | green |
+| Ordinary task commits stay inline | Store-backed apply switches to task mode with a pending group | `evals/git-workflow/test_instructions.py` | `test_commit_switching_back_to_task_mode` | green |
 | Ordinary task commits stay inline | Plain apply would load a conditional commit procedure | `evals/git-workflow/test_skill_loading.py` | `test_plain_apply_rejects_group_and_reconcile` | green |
 | Entry hard rules fit their own limit | Hard rules exactly fit | `evals/git-workflow/test_skill_loading.py` | `test_hard_rules_exact_limit` | green |
 | Entry hard rules fit their own limit | Hard rules grow past the limit | `evals/git-workflow/test_skill_loading.py` | `test_hard_rules_over_limit` | green |

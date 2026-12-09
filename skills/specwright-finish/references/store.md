@@ -1,5 +1,7 @@
 ## Separate store
 
+**Store VCS form.** For every `<sw> vcs` command on the store pass `--repo "<store toplevel>" --role store --code "<code toplevel>"`.
+
 **Store project selection.** In a store, a fenced call is `<sw> --project "<code toplevel>" as <store login> <command...>`, with the store login chosen above, and every `<sw>` command inside it takes `--project "<code toplevel>"` too: the store holds no `VERSION`, so a leading `--project` names the code checkout whose `VERSION` the version check reads. It changes neither the working directory, the login, nor a target `--dir`, `--repo` or `--code`. For example, keep discovery inside the store, including every existing option:
 
 ```

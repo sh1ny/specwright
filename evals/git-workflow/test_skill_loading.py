@@ -61,6 +61,26 @@ class ShippedRouting(unittest.TestCase):
         self.assertIn(SKILLS / STORE_REF, store_paths)
         self.assertNotIn(group, store_paths)
 
+    def test_finish_resume_loads_archive_checks(self):
+        skill = shipped("finish")
+        refs = {path.name for path in skill.files("resume")}
+        self.assertIn("steps.md", refs)
+        self.assertNotIn("fresh-local.md", refs)
+        self.assertNotIn("fresh-pr.md", refs)
+
+    def test_roadmap_close_and_init_share_the_review_when_needed(self):
+        skill = shipped("roadmap")
+        review = skill.entry.parent / "references" / "baseline-review.md"
+        self.assertIn(review, skill.files("init"))
+        self.assertIn(review, skill.files("close", conditions=("adr-review",)))
+        self.assertNotIn(review, skill.files("close"))
+
+    def test_roadmap_next_loads_the_store_gate_only_in_a_store(self):
+        skill = shipped("roadmap")
+        gate = skill.entry.parent / "references" / "project-store.md"
+        self.assertIn(gate, skill.files("next", conditions=("store",)))
+        self.assertNotIn(gate, skill.files("next"))
+
     def test_repo_local_activation_budgets(self):
         cases = [
             ("pr", "ship", None, 42_000), ("pr", "watch", None, 42_000),
