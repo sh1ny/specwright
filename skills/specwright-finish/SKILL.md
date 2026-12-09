@@ -45,13 +45,14 @@ Read only matching files relative to this installed entry. Missing file: stop, n
 
 | Mode | Reference | When |
 |---|---|---|
-| */store | [Planning repo](../specwright-branch/references/planning-repo.md) | After resolving a separate planning repository, before any write. |
-| */store | [Store gates and commands](references/store.md) | Before the archive gate or any separate-store calls. |
-| */gitbutler | [GitButler](references/gitbutler.md) | When the backend is GitButler. |
-| resume | [Resume](references/resume.md) | Check a previously committed archive or recovery. |
+| */store | [Planning repo](../specwright-branch/references/planning-repo.md) | Separate planning repo. |
+| */store | [Store gates and commands](references/store.md) | Before any store call. |
+| */gitbutler | [GitButler](references/gitbutler.md) | GitButler only. |
+| resume | [Resume](references/resume.md) | Re-enter an archive. |
+| resume, fresh-local/store, fresh-pr/store | [Local merge evidence](references/merge-evidence.md) | Check first-parent history. |
 | fresh-local, fresh-pr, resume | [Steps](references/steps.md) | Archive checks and commit. |
 | fresh-local | [Local](references/fresh-local.md) | Then merge locally. |
-| fresh-pr | [PR](references/fresh-pr.md) | Then hand the archive to ship. |
+| fresh-pr | [PR](references/fresh-pr.md) | Hand off to ship. |
 | cleanup | [Cleanup](references/cleanup.md) | After the PR merged. |
-| fresh-pr, resume, cleanup | [Run login](references/setup.md) | Before the first GitHub read or write. |
+| fresh-pr, resume, cleanup | [Run login](references/setup.md) | Before any GitHub call. |
 | fresh-local, resume, cleanup | [Offers](references/offers.md) | After the change reaches main. |

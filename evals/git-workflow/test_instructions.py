@@ -433,7 +433,7 @@ class PlanningStores(unittest.TestCase):
 
     def test_roadmap_store_writes_check_branch_and_stop_on_mismatch(self):
         s = store_part(committing_project_files())
-        stop = find_block(s, r"(?i)mismatch|fails|does not match|another branch", r"(?i)\bstop")
+        stop = find_block(s, r"before each step that writes project files", r"(?i)mismatch|fails|does not match|another branch", r"(?i)\bstop")
         self.assertTrue(stop, "a branch mismatch does not stop")
         self.assertRegex(stop, r"(?i)\bboth branch|expected.{0,60}found|name.{0,30}(expected|both)",
                          "the stop does not name both the expected and the found branch")
@@ -918,8 +918,9 @@ class ChangeFinishResume(unittest.TestCase):
         self.assertLess(text.index("## Resume"), text.index("1. **Branch:**"), "Resume does not sit before the normal steps")
         for fact in ("A", "M", "B"):
             self.assertRegex(s, r"\*\*%s\*\*" % fact, f"Resume does not define fact {fact}")
-        self.assertRegex(s, r"git log --first-parent[^\n]+Specwright-Merge", "M is not read from main's first-parent history")
-        self.assertRegex(s, r"merge: <change-name>", "M does not name the exact merge subject")
+        proof = section(text, r"Local merge evidence")
+        self.assertRegex(proof, r"git log --first-parent[^\n]+Specwright-Merge", "M is not read from main's first-parent history")
+        self.assertRegex(proof, r"merge: <change-name>", "M does not name the exact merge subject")
         row = resume_row(s, "M and B")
         self.assertRegex(row, r"(?i)no (new )?merge", "M and B may merge again")
         self.assertTrue(resume_row(s, "M, not B"), "no row for a repo that is done (M, not B)")

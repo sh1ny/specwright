@@ -68,6 +68,17 @@ class ShippedRouting(unittest.TestCase):
         self.assertNotIn("fresh-local.md", refs)
         self.assertNotIn("fresh-pr.md", refs)
 
+    def test_finish_fresh_store_loads_first_parent_merge_evidence(self):
+        skill = shipped("finish")
+        proof = skill.entry.parent / "references" / "merge-evidence.md"
+        self.assertIn(proof, skill.files("resume"))
+        for mode in ("fresh-local", "fresh-pr"):
+            with self.subTest(mode=mode):
+                refs = skill.files(mode, conditions=("store",))
+                self.assertIn(proof, refs)
+                self.assertNotIn(skill.entry.parent / "references" / "resume.md", refs)
+                self.assertNotIn(proof, skill.files(mode))
+
     def test_roadmap_close_and_init_share_the_review_when_needed(self):
         skill = shipped("roadmap")
         review = skill.entry.parent / "references" / "baseline-review.md"
