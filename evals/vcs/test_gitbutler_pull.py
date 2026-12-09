@@ -3,6 +3,8 @@ import os
 import re
 from pathlib import Path
 
+from evals.skill_text import mode_text
+
 from butenv import Scratch, require_but
 from gbnet import LOGIN, GitButlerNetworkCase
 
@@ -110,6 +112,6 @@ class TestGitButlerPull(GitButlerNetworkCase):
                              "M holds on the fetched main")
             self.assertNotEqual(self.git(repo.path, "merge-base", "--is-ancestor", tip, "refs/heads/main").returncode, 0)
             # finish's text reads A and M there on GitButler, and does not report the repo as not done
-            text = FINISH.read_text(encoding="utf-8")
+            text = mode_text(FINISH, "resume", "gitbutler")
             self.assertRegex(text, r"On GitButler, read A and M [^\n]{0,160}`fetch-main`[^\n]{0,160}never (the )?local `<main>`",
                              "finish does not read A and M on the fetched main under GitButler")

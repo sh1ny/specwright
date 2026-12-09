@@ -27,6 +27,8 @@ The schema, skills, agents and `sw` commands that Specwright installs.
 | [`specwright-release`](../skills/specwright-release/SKILL.md) | "release", "tag", "publish v0.5.0" (with `release.enabled`); finish, watch and roadmap close offer only per-change releases | `bump` per change or `prepare` on a batch release branch; `publish` tags the version commit on main and optionally creates a GitHub release |
 | [`specwright-roadmap`](../skills/specwright-roadmap/SKILL.md) | "plan this project", "what's next on the roadmap", "close the milestone" | `init` / `next` / `close` / `status` — templates for [strategy](../skills/specwright-roadmap/references/strategy.md), [architecture](../skills/specwright-roadmap/references/architecture.md), [roadmap](../skills/specwright-roadmap/references/roadmap.md) |
 
+The workflow skills keep shared rules and settings in `SKILL.md`. Use its routing table to read the procedure for the current mode and any helpers whose conditions apply; for example, roadmap status does not need the close procedure. Repo-local planning skips the shared planning-store reference, and ordinary per-task apply keeps its procedure inline.
+
 ### Reviewer route controls
 
 `review.routes` is validated before any CLI probe: malformed controls stop with `bad_route_setting`, known unsafe tools/flags with `route_setting_unsafe`. Unsupported YAML stops with `bad_settings`, naming its line. Extra `args` never override fixed isolation. Receipts expose effective `tools`, `disabled`, `extra_args` and `overlay`; OMP adds `policy_id` and `policy_sha256`.

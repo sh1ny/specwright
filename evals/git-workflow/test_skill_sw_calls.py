@@ -10,6 +10,8 @@ import re
 import unittest
 from pathlib import Path
 
+from evals.skill_text import mode_text, modes_text
+
 ROOT = Path(__file__).resolve().parents[2]
 SKILL_NAMES = ("branch", "commit", "debug", "finish", "pr", "release", "review", "roadmap")
 SKILLS = {n: ROOT / "skills" / f"specwright-{n}" / "SKILL.md" for n in SKILL_NAMES}
@@ -214,7 +216,7 @@ class SkillCommands(unittest.TestCase):
 
     def test_store_gate_lock_runs_through_sw_gate(self):
         for name in ("branch", "roadmap"):
-            text = read(SKILLS[name])
+            text = mode_text(SKILLS[name], "create" if name == "branch" else "init", "store")
             with self.subTest(skill=name):
                 for sub in ("lock", "show", "unlock"):
                     self.assertRegex(text, r"<sw> --project [\"`]?<code toplevel>[\"`]? gate " + sub,
@@ -223,13 +225,13 @@ class SkillCommands(unittest.TestCase):
                 self.assertRegex(text, r"gate unlock --stale", "a stale lock is not removed through `gate unlock --stale`")
 
     def test_undo_plan_steps_replace_the_script(self):
-        text = read(SKILLS["finish"])
+        text = mode_text(SKILLS["finish"], "fresh-local")
         self.assertRegex(text, r"`steps`.{0,200}`after_rerun_steps`|`after_rerun_steps`.{0,200}`steps`")
         self.assertNotRegex(text, r"`script`|`after_rerun`\b|bash <file>")
 
     def test_release_instructions_name_sw_release(self):
         schema = read(ROOT / "schemas" / "specwright" / "schema.yaml")
-        skill = read(SKILLS["release"])
+        skill = modes_text(SKILLS["release"], ("bump",), ("notes",))
         for label, text in (("schema", schema), ("specwright-release", skill)):
             for sub in ("bump", "check", "notes"):
                 self.assertRegex(text, r"<sw> release (?:--dir \S+ )?" + sub + r"\b", f"{label} never names `<sw> release {sub}`")

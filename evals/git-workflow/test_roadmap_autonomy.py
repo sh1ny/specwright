@@ -9,6 +9,8 @@ import re
 import unittest
 from pathlib import Path
 
+from evals.skill_text import mode_text
+
 ROOT = Path(__file__).resolve().parents[2]
 SKILL = ROOT / "skills" / "specwright-roadmap" / "SKILL.md"
 TEMPLATE = ROOT / "templates" / "openspec" / "specwright.yaml"
@@ -40,13 +42,13 @@ class ModeFromSetting(unittest.TestCase):
     """Requirement: Roadmap runs read their decision mode from the project setting."""
 
     def test_unset_means_important_interview(self):
-        p = find_block(read(SKILL), r"project\.decision_making", r"init", r"close", r"pack",
+        p = find_block(mode_text(SKILL, "init"), r"project\.decision_making", r"init", r"close", r"pack",
                        r"unset", r"important", r"before any")
         self.assertIsNotNone(p, "SKILL.md does not say init, close and pack read project.decision_making first, unset meaning important")
         self.assertRegex(p, r"(?i)unset.{0,40}important|important.{0,60}unset")
 
     def test_unknown_value_stops_before_write(self):
-        p = find_block(read(SKILL), r"project\.decision_making", r"unknown|any other|not one of|invalid",
+        p = find_block(mode_text(SKILL, "init"), r"project\.decision_making", r"unknown|any other|not one of|invalid",
                        r"stop", r"before any", r"nam")
         self.assertIsNotNone(p, "SKILL.md has no stop rule for an unknown project.decision_making value")
         for mode in MODES:
@@ -54,7 +56,7 @@ class ModeFromSetting(unittest.TestCase):
         self.assertRegex(p, r"(?i)branch|write")
 
     def test_top_level_decision_making_not_read(self):
-        p = find_block(read(SKILL), r"top-level", r"decision_making", r"never|not", r"roadmap")
+        p = find_block(mode_text(SKILL, "init"), r"top-level", r"decision_making", r"never|not", r"roadmap")
         self.assertIsNotNone(p, "SKILL.md does not say the top-level decision_making never sets the roadmap mode")
 
 
@@ -62,7 +64,7 @@ class Override(unittest.TestCase):
     """Requirement: A user instruction overrides the roadmap mode for one run."""
 
     def test_override_recorded_with_words_setting_unchanged(self):
-        p = find_block(read(SKILL), r"instruction|spoken|says", r"specwright\.yaml",
+        p = find_block(mode_text(SKILL, "init"), r"instruction|spoken|says", r"specwright\.yaml",
                        r"unchanged|never (write|change|edit)|not (write|change|edit)",
                        r"source", r"user", r"words", r"decision summary")
         self.assertIsNotNone(p, "SKILL.md does not say a user instruction is recorded with source user and the words, leaving specwright.yaml unchanged")
@@ -71,7 +73,7 @@ class Override(unittest.TestCase):
         self.assertRegex(p, r"(?i)pack <name>")
 
     def test_override_for_one_run_only(self):
-        p = find_block(read(SKILL), r"instruction|spoken|says", r"(this|that|one) run only|only for (this|that|the) run|one run",
+        p = find_block(mode_text(SKILL, "init"), r"instruction|spoken|says", r"(this|that|one) run only|only for (this|that|the) run|one run",
                        r"next run|later run|every run|each run|another run", r"setting")
         self.assertIsNotNone(p, "SKILL.md does not say the override holds for one run and the next run reads the setting again")
 
@@ -88,22 +90,22 @@ class Autonomous(unittest.TestCase):
     """Requirement: An autonomous roadmap run asks nothing and records every answer."""
 
     def test_init_asks_nothing_and_records_rows(self):
-        p = find_block(read(SKILL), r"`autonomous`", r"ask(s)? nothing|no question", r"gap", r"ADR",
+        p = find_block(mode_text(SKILL, "init"), r"`autonomous`", r"ask(s)? nothing|no question", r"gap", r"ADR",
                        r"`agent` row", r"decision summary", r"reason", r"without (a )?wait")
         self.assertIsNotNone(p, "SKILL.md does not say an autonomous run asks nothing, records agent rows with reasons and shows them without a wait")
 
     def test_pack_mode_autonomous(self):
-        s = section(read(SKILL), "pack")
+        s = section(mode_text(SKILL, "pack"), "pack")
         p = find_block(s, r"`autonomous`", r"ask(s)? nothing|no question", r"`agent` row", r"pack document")
         self.assertIsNotNone(p, "pack mode does not say an autonomous run answers the questions itself and records agent rows")
 
     def test_pack_offer_pending_not_enabled(self):
-        p = find_block(read(SKILL), r"`autonomous`", r"pack offer", r"`pending` row", r"not enabled",
+        p = find_block(mode_text(SKILL, "init"), r"`autonomous`", r"pack offer", r"`pending` row", r"not enabled",
                        r"`packs:`.{0,40}unchanged", r"(goes|go) on")
         self.assertIsNotNone(p, "SKILL.md does not say an autonomous pack offer becomes a pending row, with the pack not enabled")
 
     def test_pack_questions_autonomous_init(self):
-        s = section(read(SKILL), "init")
+        s = section(mode_text(SKILL, "init"), "init")
         p = find_block(s, r"`autonomous`", r"pack", r"`init` `questions`|pack questions", r"`agent` row", r"pack document")
         self.assertIsNotNone(p, "init step 2 does not say an autonomous init answers the pack questions itself into the pack documents")
 
@@ -112,13 +114,13 @@ class Rounds(unittest.TestCase):
     """Requirement: A question round may span several ask-tool calls."""
 
     def test_round_spans_calls_init(self):
-        p = find_block(read(SKILL), r"round is", r"before any", r"several (ask-tool )?calls|more than one call|several calls",
+        p = find_block(mode_text(SKILL, "init"), r"round is", r"before any", r"several (ask-tool )?calls|more than one call|several calls",
                        r"Codex", r"no third round", r"dropped|drop")
         self.assertIsNotNone(p, "SKILL.md does not say a round may span several ask-tool calls, with init keeping two rounds")
         self.assertRegex(p, r"(?i)schema.{0,200}proposal|proposal.{0,200}schema")
 
     def test_round_spans_calls_pack(self):
-        s = section(read(SKILL), "pack")
+        s = section(mode_text(SKILL, "pack"), "pack")
         p = find_block(s, r"one (batched )?round", r"several (ask-tool )?calls|more than one call", r"answered|answers")
         self.assertIsNotNone(p, "pack mode does not say its one round may span several calls, written only after all are answered")
         self.assertRegex(p, r"(?i)only after|not before|before any")
@@ -128,7 +130,7 @@ class SchemaPointer(unittest.TestCase):
     """Pre-ship review round 2, F1: installed projects hold the schema under the planning root."""
 
     def test_asking_rules_point_at_installed_schema(self):
-        p = find_block(read(SKILL), r"ask tool", r"recommended option", r"proposal instruction")
+        p = find_block(mode_text(SKILL, "init"), r"ask tool", r"recommended option", r"proposal instruction")
         self.assertIsNotNone(p, "SKILL.md does not point the asking rules at the schema's proposal instruction")
         self.assertIn("openspec/schemas/specwright/schema.yaml", p)
         self.assertRegex(p, r"planning root")
@@ -139,19 +141,19 @@ class AllMode(unittest.TestCase):
     """Requirement: In all mode every roadmap decision goes to the user."""
 
     def test_adr_and_replan_choices_in_further_batches(self):
-        p = find_block(read(SKILL), r"`all`", r"ADR", r"re-plan", r"batch", r"at most 4",
+        p = find_block(mode_text(SKILL, "init"), r"`all`", r"ADR", r"re-plan", r"batch", r"at most 4",
                        r"Chosen by: user", r"before step 4")
         self.assertIsNotNone(p, "SKILL.md does not put ADR and re-plan choices to the user in further batches of at most 4 in all mode")
         self.assertRegex(p, r"(?i)lower limit|fewer")
 
     def test_asked_before_file_written(self):
-        p = find_block(read(SKILL), r"`all`", r"before the file", r"session ends|ends before",
+        p = find_block(mode_text(SKILL, "init"), r"`all`", r"before the file", r"session ends|ends before",
                        r"no ADR", r"next session asks again")
         self.assertIsNotNone(p, "SKILL.md does not say each batch is asked before its file is written, so an interrupted session leaves no ADR")
 
 
 def init_step(n):
-    s = section(read(SKILL), "init")
+    s = section(mode_text(SKILL, "init"), "init")
     m = re.search(rf"^{n}\. .*?(?=^\d+\. |\Z)", s, re.M | re.S)
     assert m, f"init has no step {n}"
     return m.group(0)
@@ -169,7 +171,7 @@ class Summary(unittest.TestCase):
         self.assertRegex(s5, r"(?is)confined to")
 
     def test_pr_feedback_summary_only_no_rerun(self):
-        text = read(PR_SKILL)
+        text = mode_text(PR_SKILL, "feedback", "fresh")
         p = find_block(text, r"docs/project-baseline", r"docs/close-", r"Decision summary", r"confined", r"architecture-review\.md")
         self.assertIsNotNone(p, "PR feedback does not exempt a fix confined to the decision summary from a new baseline round")
         self.assertRegex(p, r"(?is)(without|no) (a )?new baseline (review|round)|not re-?run")
@@ -182,18 +184,18 @@ class Summary(unittest.TestCase):
                          "init step 5 does not say an edit outside the summary still voids the pass")
 
     def test_close_puts_pending_rows_to_owner(self):
-        s = section(read(SKILL), "close")
+        s = section(mode_text(SKILL, "close"), "close")
         p = find_block(s, r"`pending` rows?", r"start", r"`important`|important", r"Chosen by: user", r"`autonomous`.{0,80}(leaves?|stay)")
         self.assertIsNotNone(p, "close does not list open pending rows at its start and put them to the owner")
         self.assertRegex(p, r"(?is)answer")
 
     def test_assumptions_list_kept(self):
-        p = find_block(read(SKILL), r"`## Assumptions`", r"(left|kept|read) as (it is|is)", r"never rewritten|not rewritten",
+        p = find_block(mode_text(SKILL, "init"), r"`## Assumptions`", r"(left|kept|read) as (it is|is)", r"never rewritten|not rewritten",
                        r"`## Decision summary`", r"after it")
         self.assertIsNotNone(p, "SKILL.md does not leave an older Assumptions list as it is and add the summary after it")
 
     def test_rows_in_every_mode_and_step2_points_to_summary(self):
-        self.assertIsNotNone(find_block(read(SKILL), r"rows? (are|is) written in every mode|every mode", r"Chosen by: user", r"`important`"))
+        self.assertIsNotNone(find_block(mode_text(SKILL, "init"), r"rows? (are|is) written in every mode|every mode", r"Chosen by: user", r"`important`"))
         s2 = init_step(2)
         self.assertNotRegex(s2, r"stated assumption")
         self.assertRegex(s2, r"(?is)everything else.{0,200}`agent` rows?.{0,80}decision summary")
@@ -231,7 +233,7 @@ class StrategyTemplate(unittest.TestCase):
 
 
 def close_text():
-    return section(read(SKILL), "close")
+    return section(mode_text(SKILL, "close"), "close")
 
 
 class OwnerGates(unittest.TestCase):
@@ -278,7 +280,7 @@ class OwnerGates(unittest.TestCase):
         self.assertRegex(p, r"(?is)release|untagged|3b", "the hold rule does not cover the release rows of step 3b")
 
     def test_owner_agreement_still_acts(self):
-        p = find_block(read(SKILL), r"owner gate", r"explicit agreement", r"never supplies?|agent never", r"interactive",
+        p = find_block(mode_text(SKILL, "init"), r"owner gate", r"explicit agreement", r"never supplies?|agent never", r"interactive",
                        r"pack", r"`Split agreed`", r"amendment")
         self.assertIsNotNone(p, "SKILL.md does not say the owner gates forbid an action only without the owner's explicit agreement, and an interactive run acts on it")
         self.assertRegex(p, r"(?is)`packs:`")

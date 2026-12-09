@@ -49,4 +49,4 @@ Workflow skills now load the procedure for the mode in use. Repo-local runs skip
 
 ### Changed
 
-- Split branch, finish, PR, release, review and roadmap procedures by mode. Load group commits and reconciliation only when needed.
+- Split branch, finish, PR, release, review and roadmap procedures by mode. Load group commits, reconciliation and separate planning-repo guidance only when needed.

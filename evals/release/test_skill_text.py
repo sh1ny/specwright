@@ -10,6 +10,8 @@ import re
 import unittest
 from pathlib import Path
 
+from evals.skill_text import all_text, mode_text, modes_text
+
 ROOT = Path(__file__).resolve().parents[2]
 SKILLS = ROOT / "skills"
 
@@ -52,10 +54,11 @@ class TestReleaseSkill(unittest.TestCase):
         text = read(SKILLS / "specwright-release" / "SKILL.md")
         self.assertTrue(text, "skills/specwright-release/SKILL.md is missing")
         self.assertRegex(text, r"release\.enabled")
+        procedures = modes_text(SKILLS / "specwright-release" / "SKILL.md", ("bump",), ("publish",), ("backfill",))
         for sub in ("check", "bump --to", "untagged", "publish --version"):
-            self.assertIn(f"<sw> release {sub}", text, f"no `<sw> release {sub}`")
-        self.assertRegex(text, r"(?i)oldest first")
-        self.assertRegex(text, r"(?i)first failure")
+            self.assertIn(f"<sw> release {sub}", procedures, f"no `<sw> release {sub}`")
+        self.assertRegex(procedures, r"(?i)oldest first")
+        self.assertRegex(procedures, r"(?i)first failure")
         for token in ("--force", "--tags"):
             self.assertIn(token, text, f"the Never list does not name {token}")
         self.assertRegex(text, r"(?i)never[^.\n]*(move|delete)[^.\n]*tag|tag[^.\n]*never[^.\n]*(move|delete)")
@@ -70,7 +73,7 @@ class TestReleaseSkill(unittest.TestCase):
         self.assertIn("bad_version_files", dialect)
         for syntax in ("(?P<name>", "\\A", "\\Z", "(?i)"):
             self.assertIn(syntax, dialect)
-        stops = sections(text).get("stops", "")
+        stops = sections(mode_text(SKILLS / "specwright-release" / "SKILL.md", "publish")).get("stops", "")
         for error in ("bad_version_files", "bad_settings", "UTF-8"):
             self.assertIn(error, stops, f"the stop table does not name {error}")
         template = read(ROOT / "templates" / "openspec" / "specwright.yaml")
@@ -82,7 +85,7 @@ class TestReleaseSkill(unittest.TestCase):
             self.assertIn(needle, breaking)
 
     def test_publish_is_fenced_and_fetches_main_only(self):
-        text = read(SKILLS / "specwright-release" / "SKILL.md")
+        text = mode_text(SKILLS / "specwright-release" / "SKILL.md", "publish")
         publish = sections(text)["publish"]
         self.assertIn("github.login", publish)
         self.assertIn("`run_login` returned by the first GitHub proof", publish)
@@ -96,7 +99,7 @@ class TestReleaseSkill(unittest.TestCase):
 
 
     def test_notes_check_names_proposal_in_planning_repo(self):
-        text = read(SKILLS / "specwright-release" / "SKILL.md")
+        text = mode_text(SKILLS / "specwright-release" / "SKILL.md", "notes")
         self.assertTrue(text, "skills/specwright-release/SKILL.md is missing")
         notes = sections(text).get("release notes", "")
         self.assertTrue(notes, "no `## Release notes` section")
@@ -108,13 +111,13 @@ class TestReleaseSkill(unittest.TestCase):
 
     def test_no_skill_passes_a_fixed_proposal_path(self):
         bad = [str(p.relative_to(ROOT)) for p in sorted(SKILLS.glob("*/SKILL.md"))
-               if "--proposal openspec/" in read(p)]
+               if "--proposal openspec/" in (read(p) if p.parent.name == "specwright-debug" else all_text(p))]
         self.assertEqual(bad, [], f"skill text passes a fixed proposal path: {bad}")
 
 
 class TestFinishText(unittest.TestCase):
     def setUp(self):
-        self.text = read(SKILLS / "specwright-finish" / "SKILL.md")
+        self.text = mode_text(SKILLS / "specwright-finish" / "SKILL.md", "fresh-local")
         self.assertTrue(self.text)
         self.step = paragraph(self.text, r"^\*\*Release", "finish: the **Release** paragraph")
 
@@ -187,13 +190,13 @@ class TestFinishText(unittest.TestCase):
 
 class TestWatchText(unittest.TestCase):
     def setUp(self):
-        text = read(SKILLS / "specwright-pr" / "SKILL.md")
+        text = mode_text(SKILLS / "specwright-pr" / "SKILL.md", "cleanup")
         self.assertTrue(text)
         self.cleanup = sections(text)["cleanup after merge"]
         self.step = paragraph(self.cleanup, r"^- \*\*Release step\*\*", "pr: the **Release step** bullet")
 
     def test_watch_checks_version_before_ready_and_merge(self):
-        watch = sections(read(SKILLS / "specwright-pr" / "SKILL.md"))["watch"]
+        watch = sections(mode_text(SKILLS / "specwright-pr" / "SKILL.md", "watch"))["watch"]
         step = line_with(watch, r"^   - \*\*Version check\*\*", "watch: the **Version check** bullet in step 3")
         self.assertIn("<sw> release check --main", step)
         self.assertRegex(step, r"release\.enabled")
@@ -241,7 +244,7 @@ class TestWatchText(unittest.TestCase):
 
 class TestShipText(unittest.TestCase):
     def setUp(self):
-        text = read(SKILLS / "specwright-pr" / "SKILL.md")
+        text = mode_text(SKILLS / "specwright-pr" / "SKILL.md", "ship")
         self.assertTrue(text)
         self.ship = sections(text)["ship"]
 
@@ -268,8 +271,8 @@ class TestShipText(unittest.TestCase):
 
 class TestVersionCheckOptIn(unittest.TestCase):
     def test_version_check_only_with_release_enabled(self):
-        pr = read(SKILLS / "specwright-pr" / "SKILL.md")
-        finish = read(SKILLS / "specwright-finish" / "SKILL.md")
+        pr = modes_text(SKILLS / "specwright-pr" / "SKILL.md", ("ship",), ("watch",))
+        finish = mode_text(SKILLS / "specwright-finish" / "SKILL.md", "fresh-local")
         ship = sections(pr)["ship"]
         for name, line in (
             ("ship", next(l for l in ship.splitlines() if "check --main" in l)),
@@ -287,7 +290,7 @@ class TestVersionCheckOptIn(unittest.TestCase):
 
 class TestCloseText(unittest.TestCase):
     def setUp(self):
-        text = read(SKILLS / "specwright-roadmap" / "SKILL.md")
+        text = mode_text(SKILLS / "specwright-roadmap" / "SKILL.md", "close")
         self.assertTrue(text)
         close = sections(text)["close"]
         m = re.search(r"^3b\. .*$", close, re.M)
@@ -412,7 +415,7 @@ class TestBriefText(unittest.TestCase):
 
 class TestBatchSkill(unittest.TestCase):
     def test_explicit_release_stops_without_prepare(self):
-        prepare = sections(read(SKILLS / "specwright-release" / "SKILL.md"))["prepare"]
+        prepare = sections(mode_text(SKILLS / "specwright-release" / "SKILL.md", "prepare"))["prepare"]
         stop = line_with(prepare, r"^\s+If .*does not recognize `release prepare`", "unsupported prepare")
         self.assertRegex(stop, r"stop.*Never substitute `bump`")
         self.assertRegex(stop, r"source.*same tree.*version stamp")
