@@ -196,7 +196,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 html
 https://pub.dev/packages/html
-Resolved source: pub.dev/html-0.15.7
+Resolved source: pub.dev/html-0.15.8
 
 Copyright (c) 2006-2012 The Authors
 
