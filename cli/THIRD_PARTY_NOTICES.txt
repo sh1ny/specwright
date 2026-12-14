@@ -501,10 +501,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-Dart embedded runtime 3.13.7
+Dart embedded runtime 3.14.3
 https://github.com/dart-lang/sdk
 https://dart.dev/tools/dart-compile
-Source: pinned Dart SDK 3.13.7 LICENSE
+Source: pinned Dart SDK 3.14.3 LICENSE
 
 Copyright 2012, the Dart project authors.
 
@@ -535,7 +535,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 Dart runtime: double-conversion (BSD-3-Clause)
-https://github.com/dart-lang/sdk/blob/416e33b0ffaef062a60ec966bb8c82ed2b83f128/third_party/double-conversion/LICENSE
+https://github.com/dart-lang/sdk/blob/a1c36d80a694895d4174b7229251261d7d524d2d/third_party/double-conversion/LICENSE
 
 Copyright 2006-2011, the V8 project authors. All rights reserved.
 Redistribution and use in source and binary forms, with or without
@@ -566,7 +566,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 Dart runtime: V8-derived regular-expression implementation (BSD-3-Clause)
-https://github.com/dart-lang/sdk/tree/416e33b0ffaef062a60ec966bb8c82ed2b83f128/runtime/vm/regexp
+https://github.com/dart-lang/sdk/tree/a1c36d80a694895d4174b7229251261d7d524d2d/runtime/vm/regexp
 
 Copyright 2008-2009 the V8 project authors. All rights reserved.
 Copyright 2011 the V8 project authors. All rights reserved.
@@ -609,7 +609,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 Dart core runtime: BigInt attribution
-https://github.com/dart-lang/sdk/blob/416e33b0ffaef062a60ec966bb8c82ed2b83f128/sdk/lib/_internal/vm_shared/lib/bigint_patch.dart
+https://github.com/dart-lang/sdk/blob/a1c36d80a694895d4174b7229251261d7d524d2d/sdk/lib/_internal/vm_shared/lib/bigint_patch.dart
 
 Copyright (c) 2003-2005  Tom Wu
 Copyright (c) 2012 Adam Singer (adam@solvr.io)
@@ -869,7 +869,7 @@ limitations under the License.
 
 
 Dart runtime: ICU common library and embedded data (Unicode-3.0 and bundled notices)
-https://chromium.googlesource.com/chromium/deps/icu/+/a86a32e67b8d1384b33f8fa48c83a6079b86f8cd/LICENSE
+https://chromium.googlesource.com/chromium/deps/icu/+/d578f2e8b7bd5938e21cfb6bf15c079e0aa5b738/LICENSE
 
 UNICODE LICENSE V3
 

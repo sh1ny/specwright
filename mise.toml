@@ -3,7 +3,7 @@
 # Its inventory uses this pinned SDK and its default desktop build.
 # Changing this SDK pin or build flags requires a new runtime notice inventory;
 # binary hashes cannot detect stale attribution.
-dart = "3.13.7"
+dart = "3.14.3"
 
 [tasks.deps]
 description = "Fetch the dependencies of cli/ exactly as pubspec.lock pins them"
