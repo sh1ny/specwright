@@ -10,19 +10,7 @@ import 'package:specwright_cli/src/update/stop.dart';
 import 'package:test/test.dart';
 
 import '../helper_support.dart';
-
-void git(String dir, List<String> args) {
-  final r = Process.runSync('git', [
-    '-C',
-    dir,
-    '-c',
-    'user.name=t',
-    '-c',
-    'user.email=t@example.com',
-    ...args,
-  ]);
-  expect(r.exitCode, 0, reason: '${r.stdout}${r.stderr}');
-}
+import 'lifecycle_support.dart' show git;
 
 String fwd(String path) => path.replaceAll(r'\', '/');
 

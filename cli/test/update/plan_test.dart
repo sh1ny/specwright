@@ -8,20 +8,9 @@ import 'package:specwright_cli/src/update/plan.dart';
 import 'package:specwright_cli/src/update/stop.dart';
 import 'package:test/test.dart';
 
-String fwd(String path) => path.replaceAll(r'\', '/');
+import 'lifecycle_support.dart' show git;
 
-void git(String dir, List<String> args) {
-  final r = Process.runSync('git', [
-    '-C',
-    dir,
-    '-c',
-    'user.name=t',
-    '-c',
-    'user.email=t@example.com',
-    ...args,
-  ]);
-  expect(r.exitCode, 0, reason: '${r.stdout}${r.stderr}');
-}
+String fwd(String path) => path.replaceAll(r'\', '/');
 
 Future<OpenspecResult> passing(
   List<String> args,

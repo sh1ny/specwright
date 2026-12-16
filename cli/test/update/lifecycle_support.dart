@@ -22,6 +22,15 @@ void git(String dir, List<String> args) {
     'user.email=t@example.com',
     '-c',
     'commit.gpgsign=false',
+    // No background maintenance. Git detaches a maintenance run that writes
+    // `.git/objects/maintenance.lock` after a commit, and a test that deletes
+    // the checkout while that run is still writing finds the directory not
+    // empty. Rule 5 of the Windows CI rules: a returned git exit does not mean
+    // the child is gone, so the children must not be started at all here.
+    '-c',
+    'maintenance.auto=false',
+    '-c',
+    'gc.auto=0',
     ...args,
   ]);
   expect(r.exitCode, 0, reason: '${r.stdout}${r.stderr}');

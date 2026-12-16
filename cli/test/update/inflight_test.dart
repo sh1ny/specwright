@@ -10,20 +10,9 @@ import 'package:specwright_cli/src/update/repo.dart';
 import 'package:specwright_cli/src/update/settings.dart';
 import 'package:test/test.dart';
 
-String fwd(String path) => path.replaceAll(r'\', '/');
+import 'lifecycle_support.dart' show git;
 
-void git(String dir, List<String> args) {
-  final r = Process.runSync('git', [
-    '-C',
-    dir,
-    '-c',
-    'user.name=t',
-    '-c',
-    'user.email=t@example.com',
-    ...args,
-  ]);
-  expect(r.exitCode, 0, reason: '${r.stdout}${r.stderr}');
-}
+String fwd(String path) => path.replaceAll(r'\', '/');
 
 /// The runs of a fake `openspec`: [answers] maps the joined arguments to a
 /// result; everything else passes with `{}`.
