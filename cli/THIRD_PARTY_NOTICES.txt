@@ -291,7 +291,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 petitparser
 https://pub.dev/packages/petitparser
-Resolved source: pub.dev/petitparser-7.1.0
+Resolved source: pub.dev/petitparser-7.3.0
 
 The MIT License
 
