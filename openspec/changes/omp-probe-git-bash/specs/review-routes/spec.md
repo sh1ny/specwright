@@ -2,9 +2,8 @@
 
 ## MODIFIED Requirements
 
-
 ### Requirement: Reviewer routes are tried in the configured order
-Selection SHALL walk `review.order` (default `[codex, claude, omp]`), skip the current runtime's route and take the first available route. Built-ins retain their probes. A route that is installed but cannot be used (its probe fails or times out, its version is below the floor, its configured model is not found, its probe line is too long to start, or its workspace configuration is unsafe) SHALL be skipped with that reason. A probe line refused for any other reason SHALL stop selection with its error as before this change (`not_utf8` for a character no command line can carry, `internal_error` for a character a batch line cannot carry safely), and no later route SHALL be probed. When selection passes over such a route to a later route in `review.order`, the result SHALL carry a `warning` naming each route passed over and its reason, in `review.order`, ahead of any other selection warning; a route skipped as not installed, not approved or the current runtime adds no clause. The warning belongs to the `select` output: the workflow SHALL show it to the user and in its report, and `run` SHALL NOT carry it into its receipt or its own output. `run` SHALL make its own agy non-Gemini warning beside the receipt, from its own settings, as before this change. When no route is left and at least one ordered route was skipped as unusable, selection SHALL exit 1 with `error: reviewer_unavailable`, a message naming each unusable route and its reason, and the skipped list, and the workflow SHALL stop and tell the user without dispatching the `specwright-reviewer` subagent. When no route is left only because every ordered route is not installed, not approved or the current runtime, or `review.cross_model` is `false`, the `specwright-reviewer` subagent SHALL review when installed. Otherwise the workflow SHALL stop and tell the user. FULL change design, roadmap baseline and pre-ship SHALL use this selection.
+Selection SHALL walk `review.order` (default `[codex, claude, omp]`), skip the current runtime's route and take the first available route. Built-ins retain their probes. A route that is installed but unusable (its probe fails or times out, its version is under the floor, its model is missing, its probe line is too long to start, or its workspace configuration is unsafe) SHALL be skipped with that reason. FULL change design, roadmap baseline and pre-ship SHALL use this selection.
 
 #### Scenario: Claude Code with Codex installed
 - **WHEN** the agent runs in Claude Code, `review.order` is unset, and `codex` is installed and its probe passes
@@ -22,6 +21,10 @@ Selection SHALL walk `review.order` (default `[codex, claude, omp]`), skip the c
 - **WHEN** `review.cross_model` is `false` and `codex` is installed
 - **THEN** the selected route is `subagent` and no CLI probe runs
 
+#### Scenario: No installed fallback agent on Codex
+- **WHEN** selection returns `subagent` in Codex and no compatible `specwright-reviewer` agent is installed
+- **THEN** the workflow stops and tells the user to configure an available external reviewer rather than reviewing in the authoring context
+
 #### Scenario: Unknown route name
 - **WHEN** `review.order` contains an unregistered route `unknown-cli`
 - **THEN** selection exits non-zero with a message naming `unknown-cli` and the accepted names, and selects no route
@@ -29,34 +32,6 @@ Selection SHALL walk `review.order` (default `[codex, claude, omp]`), skip the c
 #### Scenario: Unset order does not select agy
 - **WHEN** `review.order` is unset and only `agy` and a custom reviewer are installed
 - **THEN** the selected route is `subagent`, neither optional reviewer starts and neither appears in `skipped`
-
-#### Scenario: No installed fallback agent on Codex
-- **WHEN** selection returns `subagent` in Codex and no compatible `specwright-reviewer` agent is installed
-- **THEN** the workflow stops and tells the user to configure an available external reviewer rather than reviewing in the authoring context
-
-#### Scenario: The only other route fails its probe
-- **WHEN** the agent runs in Claude Code, `review.order` is `[claude, omp]`, and `omp` is installed but its model probe exits 2
-- **THEN** selection exits 1 with `error: reviewer_unavailable`, its message names `omp` and the probe failure, `skipped` lists `claude` with reason `current runtime` and `omp` with the failure, and no `route` is selected
-
-#### Scenario: A failed route falls back to a later ordered route
-- **WHEN** `review.order` is `[omp, codex]`, `omp` is installed but its model probe exits 2, and `codex` is installed and its probe passes
-- **THEN** the selected route is `codex`, `omp` is listed as skipped with the failure, and `warning` names `omp` and the failure
-
-#### Scenario: Several failed routes ahead of agy with a non-Gemini model
-- **WHEN** the agent runs in Claude Code, `review.order` is `[omp, claude, codex, agy]`, `omp`'s model probe times out, `codex`'s `--version` probe exits 2, and the approved `agy` passes its probes with a non-Gemini `review.models.agy`
-- **THEN** the selected route is `agy`, and `warning` holds the `omp` clause, then the `codex` clause, then the non-Gemini model warning, with no clause for `claude`
-
-#### Scenario: A probe line refused for an unsafe batch character
-- **WHEN** on Windows `omp` resolves to `omp.cmd` whose `--version` passes, `review.models.omp` is `provider/a%b` so `omp models find a%b` would run, and an installed `codex` follows in `review.order`
-- **THEN** selection stops with `internal_error`, and `codex` is never probed
-
-#### Scenario: A probe line that cannot be represented
-- **WHEN** `omp --version` passes, `review.models.omp` is `provider/a` + NUL + `b` so the `omp models find` argument holds the NUL, and an installed `codex` follows in `review.order`
-- **THEN** selection stops with `not_utf8`, and `codex` is never probed
-
-#### Scenario: A saved selection with a warning
-- **WHEN** `sw review run --route agy --selection <file>` reads a selection saved with a `warning` holding an `omp` fallback clause and the non-Gemini warning, `review.models.agy` is non-Gemini, and another run reads a selection saved without a `warning`
-- **THEN** both load as before this change, neither receipt holds a `warning`, and the first run's own top-level `warning` holds the non-Gemini warning it makes itself and no `omp` clause
 
 ### Requirement: An OMP model that cannot be resolved makes OMP unavailable
 The OMP route SHALL pass `review.models.omp` (default `@default`, an OMP role or a `<provider>/<id>` selector) as its model. When OMP reports that the model is not found, OMP SHALL count as unusable: selection SHALL move to the next route in `review.order`, or stop with `reviewer_unavailable` when none is left.
@@ -97,7 +72,7 @@ The OMP route SHALL pass `review.models.omp` (default `@default`, an OMP role or
 - **THEN** selection exits 1 with `error: reviewer_unavailable` naming `omp` and the timeout, and Antigravity does not dispatch its native `specwright-reviewer`
 
 ### Requirement: Reviewer output is bounded while the CLI runs
-While a reviewer CLI runs a review, the review run SHALL bound its output: stderr 8 MiB; stdout 2 MiB on the claude route (the answer) and 64 MiB on codex, OMP, and `agy` (the event stream holding the answer). No route's answer is read from a file the CLI writes itself. Route probes are bounded separately (Route probe output is bounded). Once one passes its bound, the process tree SHALL be stopped as at the deadline. The run fails with `status: invalid` and `output too large`, naming the stream, and writes no result file and no review record.
+While a reviewer CLI runs a review, the run SHALL bound its output: stderr 8 MiB; stdout 2 MiB on claude (the answer) and 64 MiB on codex, OMP and `agy` (the event stream). No answer is read from a file the CLI writes. Route probes have their own bound. Past a bound, the process tree SHALL be stopped as at the deadline; the run fails with `status: invalid` and `output too large`, naming the stream, and writes no result file or review record.
 
 #### Scenario: Output within the bounds
 - **WHEN** an OMP design review streams 3 MiB of events on stdout and 100 KB on stderr, and ends with a valid 19 KB answer
@@ -120,6 +95,39 @@ While a reviewer CLI runs a review, the review run SHALL bound its output: stder
 - **THEN** it has `--json` and no `-o` or `--output-last-message` argument, so codex writes no answer file and its answer is bounded as part of stdout
 
 ## ADDED Requirements
+
+### Requirement: Other probe line refusals stop selection
+A probe line refused for any reason but its length SHALL stop selection with its error as before this change (`not_utf8` for a character no command line can carry, `internal_error` for a character a batch line cannot carry safely), and no later route SHALL be probed.
+
+#### Scenario: A probe line refused for an unsafe batch character
+- **WHEN** on Windows `omp` resolves to `omp.cmd` whose `--version` passes, `review.models.omp` is `provider/a%b` so `omp models find a%b` would run, and an installed `codex` follows in `review.order`
+- **THEN** selection stops with `internal_error`, and `codex` is never probed
+
+#### Scenario: A probe line that cannot be represented
+- **WHEN** `omp --version` passes, `review.models.omp` is `provider/a` + NUL + `b` so the `omp models find` argument holds the NUL, and an installed `codex` follows in `review.order`
+- **THEN** selection stops with `not_utf8`, and `codex` is never probed
+
+### Requirement: A route passed over is named in a warning
+When selection passes over an unusable route to a later route in `review.order`, the result SHALL carry a `warning` naming each route passed over and its reason, in `review.order`, ahead of any other selection warning. A route not installed, not approved or the current runtime adds no clause. The workflow SHALL show the warning to the user and in its report. `run` SHALL NOT carry it into its receipt or output; it makes its own agy non-Gemini warning, as before.
+
+#### Scenario: A failed route falls back to a later ordered route
+- **WHEN** `review.order` is `[omp, codex]`, `omp` is installed but its model probe exits 2, and `codex` is installed and its probe passes
+- **THEN** the selected route is `codex`, `omp` is listed as skipped with the failure, and `warning` names `omp` and the failure
+
+#### Scenario: Several failed routes ahead of agy with a non-Gemini model
+- **WHEN** the agent runs in Claude Code, `review.order` is `[omp, claude, codex, agy]`, `omp`'s model probe times out, `codex`'s `--version` probe exits 2, and the approved `agy` passes its probes with a non-Gemini `review.models.agy`
+- **THEN** the selected route is `agy`, and `warning` holds the `omp` clause, then the `codex` clause, then the non-Gemini model warning, with no clause for `claude`
+
+#### Scenario: A saved selection with a warning
+- **WHEN** `sw review run --route agy --selection <file>` reads a selection saved with a `warning` holding an `omp` fallback clause and the non-Gemini warning, `review.models.agy` is non-Gemini, and another run reads a selection saved without a `warning`
+- **THEN** both load as before this change, neither receipt holds a `warning`, and the first run's own top-level `warning` holds the non-Gemini warning it makes itself and no `omp` clause
+
+### Requirement: Only absent routes fall back to the subagent
+When no route is left and an ordered route was unusable, selection SHALL exit 1 with `error: reviewer_unavailable`, a message naming each unusable route and its reason, and the skipped list, and the workflow SHALL stop without dispatching the `specwright-reviewer` subagent. When every ordered route is not installed, not approved or the current runtime, or `review.cross_model` is `false`, that subagent SHALL review when installed; otherwise the workflow SHALL stop and tell the user.
+
+#### Scenario: The only other route fails its probe
+- **WHEN** the agent runs in Claude Code, `review.order` is `[claude, omp]`, and `omp` is installed but its model probe exits 2
+- **THEN** selection exits 1 with `error: reviewer_unavailable`, its message names `omp` and the probe failure, `skipped` lists `claude` with reason `current runtime` and `omp` with the failure, and no `route` is selected
 
 ### Requirement: Model probes outlast a model catalog refresh
 The `--version` probe SHALL have a 10-second deadline. The model probes, which may refresh the CLI's model catalog (`omp config get modelRoles`, `omp models find`, `agy models`), SHALL have a 60-second deadline.

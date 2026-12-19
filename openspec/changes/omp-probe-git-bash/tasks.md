@@ -13,12 +13,12 @@
 | review-routes → Reviewer routes are tried in the configured order | Unknown route name | run | test_select_unknown_route_exits_1 | green |
 | review-routes → Reviewer routes are tried in the configured order | Unset order does not select agy | run | test_select_unset_order_does_not_select_agy | green |
 | review-routes → Reviewer routes are tried in the configured order | No installed fallback agent on Codex | `evals/review-routes/test_skill_text.py` | test_fail_closed_no_fallthrough | green |
-| review-routes → Reviewer routes are tried in the configured order | The only other route fails its probe | run | test_select_only_other_route_failing_is_reviewer_unavailable | red |
-| review-routes → Reviewer routes are tried in the configured order | A failed route falls back to a later ordered route | run | test_select_failed_probe_moves_on_with_warning | red |
-| review-routes → Reviewer routes are tried in the configured order | Several failed routes ahead of agy with a non-Gemini model | run | test_select_warning_orders_failed_routes_before_agy_warning | red |
-| review-routes → Reviewer routes are tried in the configured order | A probe line refused for an unsafe batch character | run | test_unsafe_character_in_a_batch_probe_stays_internal_error | red |
-| review-routes → Reviewer routes are tried in the configured order | A probe line that cannot be represented | run | test_nul_in_models_find_argument_is_not_utf8 | red |
-| review-routes → Reviewer routes are tried in the configured order | A saved selection with a warning | run | test_saved_selection_warning_stays_out_of_run | red |
+| review-routes → Only absent routes fall back to the subagent | The only other route fails its probe | run | test_select_only_other_route_failing_is_reviewer_unavailable | red |
+| review-routes → A route passed over is named in a warning | A failed route falls back to a later ordered route | run | test_select_failed_probe_moves_on_with_warning | red |
+| review-routes → A route passed over is named in a warning | Several failed routes ahead of agy with a non-Gemini model | run | test_select_warning_orders_failed_routes_before_agy_warning | red |
+| review-routes → Other probe line refusals stop selection | A probe line refused for an unsafe batch character | run | test_unsafe_character_in_a_batch_probe_stays_internal_error | red |
+| review-routes → Other probe line refusals stop selection | A probe line that cannot be represented | run | test_nul_in_models_find_argument_is_not_utf8 | red |
+| review-routes → A route passed over is named in a warning | A saved selection with a warning | run | test_saved_selection_warning_stays_out_of_run | red |
 | review-routes → An OMP model that cannot be resolved makes OMP unavailable | Configured role exists | run | test_omp_role_passed_as_model | green |
 | review-routes → An OMP model that cannot be resolved makes OMP unavailable | Unknown role | run | test_omp_unknown_role_falls_to_next | green |
 | review-routes → An OMP model that cannot be resolved makes OMP unavailable | Unknown model with no later route | run | test_omp_unknown_model_alone_is_reviewer_unavailable | red |
@@ -94,7 +94,7 @@
 
 ## 3. Unusable routes stop selection, with a warning on fallback
 
-- [ ] 3.1 Write the failing tests for the red rows of "Reviewer routes are tried in the configured order", "An OMP model that cannot be resolved", "Antigravity can select a reviewer as the host", "An explicit run keeps its version-floor stop" and the red `routes` rows of "Long Windows arguments reach native tools whole". Verify: they fail in PR CI (and the `probe` and `routes` rows locally) for the right reason.
+- [ ] 3.1 Write the failing tests for the red rows of "Reviewer routes are tried in the configured order", "Other probe line refusals stop selection", "A route passed over is named in a warning", "Only absent routes fall back to the subagent", "An OMP model that cannot be resolved", "Antigravity can select a reviewer as the host", "An explicit run keeps its version-floor stop" and the red `routes` rows of "Long Windows arguments reach native tools whole". Verify: they fail in PR CI (and the `probe` and `routes` rows locally) for the right reason.
 - [ ] 3.2 Implement D1–D3 in `_select`: classify absent vs unusable where skipped, stop with `reviewer_unavailable` (exit 1, `skipped`) when no route is left and one was unusable, build the ordered `warning` clauses ahead of the agy non-Gemini warning, keep non-length refusals as `not_utf8` and `internal_error` (C6), keep C5's two Windows outcomes, keep the explicit-run `omp_too_old`/`agy_too_old` stop for every returned failed `--version` result, and leave `run`'s own warning and receipt as before (C7). Verify: the red rows of 3.1 turn green; flip them green. C5, C6 and C7 read in the specs as written.
 - [ ] 3.3 Update `skills/specwright-review/references/routes.md`: on `reviewer_unavailable` stop and show its message and skipped reasons, never dispatch the subagent; show a selection `warning` to the user and in the report. Update the skill text tests in `evals/review-routes/test_skill_text.py` first (red), then the reference. Verify: the test module passes in PR CI.
 - [ ] 3.4 Re-run the green rows of the three MODIFIED review-routes requirements. Verify: `evals/review-routes/test_review_run.py` and `test_skill_text.py` pass in PR CI.
