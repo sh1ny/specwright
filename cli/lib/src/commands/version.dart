@@ -19,7 +19,7 @@ const String buildVersion = String.fromEnvironment(
 /// change together (`evals/cli/test_sw_interface_pin.py`); a later change that
 /// alters a command result incompatibly raises it again rather than listing
 /// exceptions. Rejected: keeping interface 2 with a closed list of exceptions.
-const int interfaceVersion = 3;
+const int interfaceVersion = 4;
 
 Map<String, Object> versionReport({String version = buildVersion}) => {
   'version': version,

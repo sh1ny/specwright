@@ -35,7 +35,7 @@ import swharness  # noqa: E402
 
 SKILL = ROOT / "skills" / "specwright-pr" / "SKILL.md"
 OLDER = "0.37.0"
-PREVIOUS = "0.38.1"  # a 0.38.x release: it reports interface 2, the one before the skills' interface 3
+PREVIOUS = "0.38.1"  # a 0.38.x release: it reports interface 2, older than the skills' interface 4
 LOG = "SW_PROBE_LOG"
 
 # An older release's stand-in: it answers `version --json` with its own version and interface and refuses every other

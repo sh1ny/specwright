@@ -267,7 +267,7 @@ void main() {
       expect(e.toString(), isNot(contains('--args-')));
     });
 
-    test('sw version --json reports interface 3', () async {
+    test('sw version --json reports interface 4', () async {
       final o = StringBuffer();
       final code = await runCli(
         ['version', '--json'],
@@ -275,7 +275,7 @@ void main() {
         err: StringBuffer(),
       );
       expect(code, 0);
-      expect(o.toString(), '{"version":"0.0.0-dev","interface":3}\n');
+      expect(o.toString(), '{"version":"0.0.0-dev","interface":4}\n');
     });
   });
 }

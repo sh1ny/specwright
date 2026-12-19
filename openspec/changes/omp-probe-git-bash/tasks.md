@@ -55,11 +55,11 @@
 | review-routes → Malformed model probe answers are named, not read as a missing model | models find answers with an object instead of a list | run | test_omp_models_find_object_answer_is_named | green |
 | review-routes → Malformed model probe answers are named, not read as a missing model | A well-formed role map without the role | run | test_omp_unknown_role_falls_to_next | green |
 | review-routes → Malformed model probe answers are named, not read as a missing model | A role answer that is not a role map | run | test_omp_role_answer_without_a_role_map_is_named | green |
-| native-cli → sw reports its version and interface version | Version report of a CI build | `evals/cli/test_sw_version.py` | test_version_json_reports_version_and_interface | red |
+| native-cli → sw reports its version and interface version | Version report of a CI build | `evals/cli/test_sw_version.py` | test_version_json_reports_version_and_interface | green |
 | native-cli → sw reports its version and interface version | Unknown command or flag | `evals/cli/test_sw_version.py` | test_unknown_command_or_flag_prints_usage_and_exits_2 | green |
 | native-cli → Skills check the project version before running sw | VERSION is not a version | `evals/git-workflow/test_skill_sw_calls.py` | test_skills_validate_version_before_building_path | green |
-| native-cli → Skills check the project version before running sw | The version probe hangs or floods | `evals/git-workflow/test_skill_sw_calls.py` | test_probe_has_10_second_timeout_and_one_object | red |
-| native-cli → Skills check the project version before running sw | An older project with newer skills | `evals/cli/test_skill_probe.py` | test_older_project_with_newer_skills_stops | red |
+| native-cli → Skills check the project version before running sw | The version probe hangs or floods | `evals/git-workflow/test_skill_sw_calls.py` | test_probe_has_10_second_timeout_and_one_object | green |
+| native-cli → Skills check the project version before running sw | An older project with newer skills | `evals/cli/test_skill_probe.py` | test_older_project_with_newer_skills_stops | green |
 | native-cli → Long Windows arguments reach native tools whole | A 20,000-character argument on Windows | `evals/pr-pair/test_as_shim.py` | test_long_argument_reaches_fenced_tool_on_windows | green |
 | native-cli → Long Windows arguments reach native tools whole | Over the Windows command-line limit | `cli/test/resolved_line_test.dart` | a started line over 32,766 units is refused | green |
 | native-cli → Long Windows arguments reach native tools whole | The last accepted and first refused lengths | `cli/test/resolved_line_test.dart` | 32,766 units start, 32,767 are refused | green |
@@ -101,9 +101,9 @@
 
 ## 4. Interface 4
 
-- [ ] 4.1 Update `evals/cli/test_sw_version.py`, `evals/cli/test_sw_interface_pin.py`, `evals/cli/test_skill_probe.py` and `evals/git-workflow/test_skill_sw_calls.py` to interface 4 (red), keeping every `update interface 3` assertion unchanged. Verify: they fail in PR CI for the interface number only.
-- [ ] 4.2 Set `interfaceVersion = 4` in `cli/lib/src/commands/version.dart` (not `updateInterface`) and change the `interface 3` line of every `skills/*/SKILL.md` to `interface 4`, with older projects named as reporting interface 3, 2 or 1. Update `cli/test/version_test.dart` and any fake `sw` that reports the binary interface. Verify: `mise exec -- dart test test/version_test.dart` passes locally; the rows of 4.1 turn green in PR CI; flip them green.
-- [ ] 4.3 Re-run the green native-cli rows. Verify: the listed tests pass in PR CI on Linux, Windows and macOS.
+- [x] 4.1 Update `evals/cli/test_sw_version.py`, `evals/cli/test_sw_interface_pin.py`, `evals/cli/test_skill_probe.py` and `evals/git-workflow/test_skill_sw_calls.py` to interface 4 (red), keeping every `update interface 3` assertion unchanged. Verify: they fail in PR CI for the interface number only.
+- [x] 4.2 Set `interfaceVersion = 4` in `cli/lib/src/commands/version.dart` (not `updateInterface`) and change the `interface 3` line of every `skills/*/SKILL.md` to `interface 4`, with older projects named as reporting interface 3, 2 or 1. Update `cli/test/version_test.dart` and any fake `sw` that reports the binary interface. Verify: `mise exec -- dart test test/version_test.dart` passes locally; the rows of 4.1 turn green in PR CI; flip them green.
+- [x] 4.3 Re-run the green native-cli rows. Verify: the listed tests pass in PR CI on Linux, Windows and macOS.
 
 ## 5. Documentation and release notes
 
