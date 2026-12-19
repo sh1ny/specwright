@@ -515,7 +515,7 @@ git update-ref HEAD "$new" "$old"
         legacy.fakeexe.write_python_fake(target.with_name('sw'), f"""
 import json, sys
 if sys.argv[1:] == ['version', '--json']:
-    print(json.dumps({{'version': {version!r}, 'interface': 3}}))
+    print(json.dumps({{'version': {version!r}, 'interface': 4}}))
 elif sys.argv[1:3] == ['release', 'prepare']:
     sys.exit('unknown release subcommand: prepare')
 else:

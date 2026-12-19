@@ -7,6 +7,7 @@ import 'package:specwright_cli/src/process/launch.dart' show Unrepresentable;
 import 'package:specwright_cli/src/review/run.dart';
 import 'package:specwright_cli/src/review/stop.dart';
 import 'package:specwright_cli/src/settings/rules.dart';
+import 'package:specwright_cli/src/vcs/stop.dart';
 import 'package:test/test.dart';
 
 import '../helper_support.dart';
@@ -514,16 +515,27 @@ void main() {
       if (Platform.isWindows) built.deleteSync(recursive: true);
     });
 
-    Future<Map<String, Object?>> select(Map<String, String> env, String model) {
+    // `codex` is not installed, so an unusable `omp` leaves no route: the
+    // stop's skipped list is read in place of a selection (D2)
+    Future<Map<String, Object?>> select(
+      Map<String, String> env,
+      String model,
+    ) async {
       final settings = File('${work.path}\\specwright.yaml')
         ..writeAsStringSync(
           'review:\n  order: [omp, codex]\n  models:\n    omp: "$model"\n',
         );
-      return runReviewOperation(
-        argv: ['select', '--runtime', 'claude', '--settings', settings.path],
-        environment: withEnv(env),
-        helperCommand: helper,
-      );
+      try {
+        await runReviewOperation(
+          argv: ['select', '--runtime', 'claude', '--settings', settings.path],
+          environment: withEnv(env),
+          helperCommand: helper,
+        );
+      } on ReviewStop catch (stop) {
+        expect(stop.error, 'reviewer_unavailable');
+        return {'route': null, ...stop.extra};
+      }
+      fail('select chose a route although omp could not be used');
     }
 
     Map<String, String?> reasons(Map<String, Object?> out) => {
@@ -544,7 +556,7 @@ void main() {
         reasons(out)['omp'],
         'unrepresentable command line: ${bin.path}\\omp.cmd',
       );
-      expect(out['route'], 'subagent');
+      expect(out['route'], isNull);
     }, skip: windowsOnly);
 
     test(
@@ -568,15 +580,18 @@ void main() {
         // over the limit as given: the older check names the resolved path
         var out = await select(env, 'provider/${'x' * 33000}');
         expect(reasons(out)['omp'], 'unrepresentable command line: $exe');
-        expect(out['route'], 'subagent');
+        expect(out['route'], isNull);
 
         // a resolved line of exactly 32,767 units: only the check this change
-        // adds refuses it, and the reason is the failed-probe one of before
+        // adds refuses it, and the reason is a failed start naming the path
         final fill =
             32767 - lineUnits([exe, 'models', 'find', 'x', '--json']) + 1;
         out = await select(env, 'provider/${'x' * fill}');
-        expect(reasons(out)['omp'], 'probe failed: omp models find exited 127');
-        expect(out['route'], 'subagent');
+        expect(
+          reasons(out)['omp'],
+          startsWith('probe failed: omp models find ($exe): could not start: '),
+        );
+        expect(out['route'], isNull);
       },
       skip: windowsOnly,
       timeout: const Timeout(Duration(minutes: 3)),
@@ -634,10 +649,20 @@ void main() {
     }
 
     test('test_omp_version_probe_over_the_limit_is_not_utf8', () async {
+      // the thrown refusal keeps its message, the whole path with no display
+      // cut, and the command maps it to not_utf8
+      final path = pathOfProbeLine(32768);
       await expectLater(
-        runOmp(pathOfProbeLine(32768), const {}),
+        runOmp(path, const {}),
         throwsA(
-          isA<Unrepresentable>().having((e) => e.what, 'what', 'command line'),
+          isA<Unrepresentable>()
+              .having((e) => e.what, 'what', 'command line')
+              .having((e) => VcsStop.refusal(e)?.object(), 'document', {
+                'ok': false,
+                'error': 'not_utf8',
+                'message':
+                    'cannot start $path: its command line cannot be represented',
+              }),
         ),
       );
     }, skip: windowsOnly);

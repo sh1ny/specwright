@@ -118,6 +118,22 @@ class ReviewSkill(unittest.TestCase):
                          "the subagent route does not name the specwright-reviewer agent")
         self.assertTrue(positions(sub("record"), self.text), "the subagent route's output is not validated with `record`")
 
+    def test_reviewer_unavailable_stops_without_the_subagent(self):
+        routes = self.section("routes")
+        m = re.search(r"(?is)reviewer_unavailable.{0,500}", routes)
+        self.assertTrue(m, "the routes step does not handle `reviewer_unavailable`")
+        self.assertRegex(m.group(0), r"(?i)\bstop", "`reviewer_unavailable` does not stop the review")
+        self.assertRegex(m.group(0), r"(?i)skipped", "`reviewer_unavailable` does not show the skipped reasons")
+        self.assertRegex(m.group(0), r"(?i)never (dispatch|start|use) the .{0,40}subagent|never .{0,40}specwright-reviewer",
+                         "`reviewer_unavailable` does not forbid the subagent fallback")
+
+    def test_selection_warning_is_shown_and_reported(self):
+        routes = self.section("routes")
+        m = re.search(r"(?is)`warning`.{0,300}", routes)
+        self.assertTrue(m, "the routes step does not mention the selection `warning`")
+        self.assertRegex(m.group(0), r"(?i)show", "the selection warning is not shown to the user")
+        self.assertRegex(m.group(0), r"(?i)report", "the selection warning is not in the report")
+
     def test_antigravity_fallback_review_contract(self):
         routes = self.section("routes")
         self.assertRegex(routes, r"`--runtime agy`")
