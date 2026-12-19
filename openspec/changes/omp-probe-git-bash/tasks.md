@@ -32,29 +32,29 @@
 | review-routes → Reviewer output is bounded while the CLI runs | Runaway stderr | run | test_codex_stderr_flood_stopped_review_unchanged | green |
 | review-routes → Reviewer output is bounded while the CLI runs | Codex event stream over the bound | run | test_codex_event_stream_flood_stopped | green |
 | review-routes → Reviewer output is bounded while the CLI runs | Codex answer file over the bound | run | test_codex_command_line_has_json_and_no_answer_file | green |
-| review-routes → Model probes outlast a model catalog refresh | A slow model catalog refresh | probe | a 12 s models find is waited for and omp selected | red |
-| review-routes → Model probes outlast a model catalog refresh | A model probe past its deadline | probe | a models find past 60 s names the deadline, never exited 127 | red |
-| review-routes → Probe failures name their cause | A model probe that exits non-zero with stderr | run | test_omp_models_find_failure_names_stderr_and_path | red |
-| review-routes → Probe failures name their cause | A launch helper that cannot start | probe | a helper start error reads could not start, no exit code | red |
-| review-routes → Probe failures name their cause | A probe target the launch helper cannot start | run | test_omp_target_the_helper_cannot_start_shows_the_start_error | red |
-| review-routes → Probe failures name their cause | A launch diagnostic longer than the cut | probe | a 1,000-character path keeps exited 127 and both ends of the helper line | red |
-| review-routes → Probe failures name their cause | A probe that exits 127 itself | run | test_omp_probe_exiting_127_itself_names_its_stderr | red |
-| review-routes → Probe failures name their cause | A probe exits but a descendant holds its output open | probe | a held pipe after exit 0 rejects the model list | red |
-| review-routes → Probes receive the environment sw received | Git Bash temp directory form | run | test_probes_receive_posix_tmpdir_unchanged | red |
-| review-routes → Route probe output is bounded | A model probe floods stdout with no later route | run | test_omp_models_find_flood_alone_is_reviewer_unavailable | red |
-| review-routes → An explicit run keeps its version-floor stop on a failed probe | An explicit omp run whose version probe floods stdout | run | test_explicit_omp_version_flood_is_omp_too_old | red |
-| review-routes → An explicit run keeps its version-floor stop on a failed probe | An explicit omp run whose launch helper cannot start | probe | explicit omp run: a helper start error is omp_too_old with could not start | red |
-| review-routes → Every variable field of a skip reason is bounded | A short stderr line | probe | a short stderr line ends the reason | red |
-| review-routes → Every variable field of a skip reason is bounded | A long stderr line with control characters | probe | a long stderr line is cut to 200 with control characters replaced | red |
-| review-routes → Every variable field of a skip reason is bounded | A long configured role that is not found | run | test_long_role_matching_only_its_display_form_is_not_found | red |
-| review-routes → Every variable field of a skip reason is bounded | A long configured role that exists | run | test_long_role_present_in_the_role_map_is_selected | red |
-| review-routes → Every variable field of a skip reason is bounded | A long path and a long stderr line | probe | a long path and a long stderr line keep exited 3 | red |
-| review-routes → A version-floor reason names the parsed version | A version past the cut | run | test_omp_version_after_a_long_banner_names_the_version | red |
-| review-routes → A version-floor reason names the parsed version | An oversized version line | probe | an oversized version line is cut and ends with the floor | red |
-| review-routes → A version-floor reason names the parsed version | An oversized parsed version | probe | an oversized parsed version is cut and ends with the floor | red |
-| review-routes → Malformed model probe answers are named, not read as a missing model | models find answers with an object instead of a list | run | test_omp_models_find_object_answer_is_named | red |
+| review-routes → Model probes outlast a model catalog refresh | A slow model catalog refresh | probe | a 12 s models find is waited for and omp selected | green |
+| review-routes → Model probes outlast a model catalog refresh | A model probe past its deadline | probe | a models find past 60 s names the deadline, never exited 127 | green |
+| review-routes → Probe failures name their cause | A model probe that exits non-zero with stderr | run | test_omp_models_find_failure_names_stderr_and_path | green |
+| review-routes → Probe failures name their cause | A launch helper that cannot start | probe | a helper start error reads could not start, no exit code | green |
+| review-routes → Probe failures name their cause | A probe target the launch helper cannot start | run | test_omp_target_the_helper_cannot_start_shows_the_start_error | green |
+| review-routes → Probe failures name their cause | A launch diagnostic longer than the cut | probe | a 1,000-character path keeps exited 127 and both ends of the helper line | green |
+| review-routes → Probe failures name their cause | A probe that exits 127 itself | run | test_omp_probe_exiting_127_itself_names_its_stderr | green |
+| review-routes → Probe failures name their cause | A probe exits but a descendant holds its output open | probe | a held pipe after exit 0 rejects the model list | green |
+| review-routes → Probes receive the environment sw received | Git Bash temp directory form | run | test_probes_receive_posix_tmpdir_unchanged | green |
+| review-routes → Route probe output is bounded | A model probe floods stdout with no later route | run | test_omp_models_find_flood_alone_is_reviewer_unavailable | green |
+| review-routes → An explicit run keeps its version-floor stop on a failed probe | An explicit omp run whose version probe floods stdout | run | test_explicit_omp_version_flood_is_omp_too_old | green |
+| review-routes → An explicit run keeps its version-floor stop on a failed probe | An explicit omp run whose launch helper cannot start | probe | explicit omp run: a helper start error is omp_too_old with could not start | green |
+| review-routes → Every variable field of a skip reason is bounded | A short stderr line | probe | a short stderr line ends the reason | green |
+| review-routes → Every variable field of a skip reason is bounded | A long stderr line with control characters | probe | a long stderr line is cut to 200 with control characters replaced | green |
+| review-routes → Every variable field of a skip reason is bounded | A long configured role that is not found | run | test_long_role_matching_only_its_display_form_is_not_found | green |
+| review-routes → Every variable field of a skip reason is bounded | A long configured role that exists | run | test_long_role_present_in_the_role_map_is_selected | green |
+| review-routes → Every variable field of a skip reason is bounded | A long path and a long stderr line | probe | a long path and a long stderr line keep exited 3 | green |
+| review-routes → A version-floor reason names the parsed version | A version past the cut | run | test_omp_version_after_a_long_banner_names_the_version | green |
+| review-routes → A version-floor reason names the parsed version | An oversized version line | probe | an oversized version line is cut and ends with the floor | green |
+| review-routes → A version-floor reason names the parsed version | An oversized parsed version | probe | an oversized parsed version is cut and ends with the floor | green |
+| review-routes → Malformed model probe answers are named, not read as a missing model | models find answers with an object instead of a list | run | test_omp_models_find_object_answer_is_named | green |
 | review-routes → Malformed model probe answers are named, not read as a missing model | A well-formed role map without the role | run | test_omp_unknown_role_falls_to_next | green |
-| review-routes → Malformed model probe answers are named, not read as a missing model | A role answer that is not a role map | run | test_omp_role_answer_without_a_role_map_is_named | red |
+| review-routes → Malformed model probe answers are named, not read as a missing model | A role answer that is not a role map | run | test_omp_role_answer_without_a_role_map_is_named | green |
 | native-cli → sw reports its version and interface version | Version report of a CI build | `evals/cli/test_sw_version.py` | test_version_json_reports_version_and_interface | red |
 | native-cli → sw reports its version and interface version | Unknown command or flag | `evals/cli/test_sw_version.py` | test_unknown_command_or_flag_prints_usage_and_exits_2 | green |
 | native-cli → Skills check the project version before running sw | VERSION is not a version | `evals/git-workflow/test_skill_sw_calls.py` | test_skills_validate_version_before_building_path | green |
@@ -88,9 +88,9 @@
 
 ## 2. Probe runner, deadlines and failure reasons
 
-- [ ] 2.1 Write the failing `probe` tests (rows marked `probe`) and the red `run` rows of "Probe failures name their cause", "Route probe output is bounded", "Every variable field of a skip reason is bounded", "A version-floor reason names the parsed version" and "Malformed model probe answers are named", replacing `test_omp_models_find_failure_reports_only_the_exit_status`. Extend `evals/fakes/reviewcli.py` with `FAKE_OMP_FIND_STDERR`, `FAKE_OMP_FIND_FLOOD_STDOUT`, `FAKE_U_VERSION_FLOOD_STDOUT` and an env-log of `TMPDIR`, documented in its header. Verify: `mise exec -- dart test test/review/route_probe_test.dart` fails for the missing behaviour; the `run` rows fail in PR CI for the right reason.
-- [ ] 2.2 Add the D6 probe-runner seam and the D4 deadlines (`_versionProbeTimeout` 10 s, `_modelProbeTimeout` 60 s) in `cli/lib/src/review/run.dart`; write C3 as the doc comment on `_modelProbeTimeout`. Verify: the two deadline rows of `probe` pass and C3 reads at its destination.
-- [ ] 2.3 Add the D5 formatter (`probe failed: <probe> (<path>): <cause>`, path 120 and probe text, start error or model name 200 with middle cut and control characters replaced, cause never cut; thrown refusals untouched), the 1 MiB probe stream bound, the malformed-answer reasons and the version-floor reason; probes inherit the environment `sw` received. Verify: every red row of group 2 turns green (`probe` locally, `run` in PR CI); flip them green. C1 and C4 read in the spec as written.
+- [x] 2.1 Write the failing `probe` tests (rows marked `probe`) and the red `run` rows of "Probe failures name their cause", "Route probe output is bounded", "Every variable field of a skip reason is bounded", "A version-floor reason names the parsed version" and "Malformed model probe answers are named", replacing `test_omp_models_find_failure_reports_only_the_exit_status`. Extend `evals/fakes/reviewcli.py` with `FAKE_OMP_FIND_STDERR`, `FAKE_OMP_FIND_FLOOD_STDOUT`, `FAKE_U_VERSION_FLOOD_STDOUT` and an env-log of `TMPDIR`, documented in its header. Verify: `mise exec -- dart test test/review/route_probe_test.dart` fails for the missing behaviour; the `run` rows fail in PR CI for the right reason.
+- [x] 2.2 Add the D6 probe-runner seam and the D4 deadlines (`_versionProbeTimeout` 10 s, `_modelProbeTimeout` 60 s) in `cli/lib/src/review/run.dart`; write C3 as the doc comment on `_modelProbeTimeout`. Verify: the two deadline rows of `probe` pass and C3 reads at its destination.
+- [x] 2.3 Add the D5 formatter (`probe failed: <probe> (<path>): <cause>`, path 120 and probe text, start error or model name 200 with middle cut and control characters replaced, cause never cut; thrown refusals untouched), the 1 MiB probe stream bound, the malformed-answer reasons and the version-floor reason; probes inherit the environment `sw` received. Verify: every red row of group 2 turns green (`probe` locally, `run` in PR CI); flip them green. C1 and C4 read in the spec as written.
 
 ## 3. Unusable routes stop selection, with a warning on fallback
 

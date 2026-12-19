@@ -2,9 +2,11 @@
 
 Run as `python reviewcli.py <codex|claude|omp|agy> <args...>`; tests install a native Windows console launcher or POSIX shim.
 Environment (U = the CLI name in capitals):
-  FAKE_U_ARGV_LOG      append one JSON line per call: {argv, stdin, prompt_file_text (omp), session_dir_before (omp)}
+  FAKE_U_ARGV_LOG      append one JSON line per call: {argv, tmpdir (the TMPDIR it received), stdin, prompt_file_text (omp),
+                       session_dir_before (omp)}
   FAKE_U_READ          log [is_link, text] of this path (relative to the cwd) in the ARGV_LOG entry
   FAKE_U_VERSION_EXIT  exit code of `--version` (default 0; `--version` prints a version line)
+  FAKE_U_VERSION_FLOOD_STDOUT  `--version` writes this many bytes of lines to stdout and exits 0
   FAKE_U_EXIT          exit code of a review call (default 0)
   FAKE_U_STDOUT        file whose content a review call prints (codex: the text of one completed `agent_message` item, as
                        `{"type":"item.completed","item":{"type":"agent_message","text":...}}`, then `turn.completed`)
@@ -32,6 +34,8 @@ Environment (U = the CLI name in capitals):
   FAKE_OMP_MODELS      file with the JSON `omp models find <id> --json` prints (default {"models": []})
   FAKE_OMP_SESSION     file whose content a review call writes to <--session-dir>/session.jsonl
   FAKE_OMP_FIND_EXIT   exit code of `omp config get` / `omp models find` (default 0)
+  FAKE_OMP_FIND_STDERR the stderr line a failing `omp config get` / `omp models find` writes (default `omp: lookup failed`)
+  FAKE_OMP_FIND_FLOOD_STDOUT  `omp config get` / `omp models find` writes this many bytes of lines to stdout and exits 0
 """
 import json
 import os
@@ -55,7 +59,7 @@ def main(argv):
     name, args = argv[0], argv[1:]
     u = name.upper()
     env = os.environ.get
-    entry = {"cli": name, "argv": args, "cwd": os.getcwd(), "cwd_files": sorted(os.listdir("."))}
+    entry = {"cli": name, "argv": args, "tmpdir": env("TMPDIR"), "cwd": os.getcwd(), "cwd_files": sorted(os.listdir("."))}
     if env(f"FAKE_{u}_READ"):  # what the reviewer sees at this path: (is a link, text), or None when missing
         seen = env(f"FAKE_{u}_READ")
         entry["read"] = [os.path.islink(seen), open(seen, encoding="utf-8").read()] if os.path.exists(seen) else None
@@ -68,6 +72,9 @@ def main(argv):
 
     if args == ["--version"]:
         write_log()
+        if env(f"FAKE_{u}_VERSION_FLOOD_STDOUT"):
+            flood(sys.stdout.buffer, int(env(f"FAKE_{u}_VERSION_FLOOD_STDOUT")))
+            return 0
         default_ver = "omp/18.19.0" if name == "omp" else ("1.5.21" if name == "agy" else f"{name} 0.0.0-fake")
         print(env(f"FAKE_{u}_VERSION", default_ver))
         return int(env(f"FAKE_{u}_VERSION_EXIT", "0"))
@@ -88,9 +95,12 @@ def main(argv):
         return 0
     if name == "omp" and args[:1] in (["config"], ["models"]):
         write_log()
+        if env("FAKE_OMP_FIND_FLOOD_STDOUT"):
+            flood(sys.stdout.buffer, int(env("FAKE_OMP_FIND_FLOOD_STDOUT")))
+            return 0
         code = int(env("FAKE_OMP_FIND_EXIT", "0"))
         if code:
-            print("omp: lookup failed", file=sys.stderr)
+            print(env("FAKE_OMP_FIND_STDERR", "omp: lookup failed"), file=sys.stderr)
             return code
         if args[0] == "config":
             default = {"key": "modelRoles", "value": {"default": "openai-codex/gpt-6.1-sol:high", "slow": "openai-codex/gpt-6.1-sol:max"}}
