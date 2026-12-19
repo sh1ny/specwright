@@ -178,13 +178,13 @@ void main() {
             'SPECWRIGHT_REVIEW_CONFIG': config.path,
           },
           resolve: (name, environment, {workingDirectory}) =>
-              p.equals(name, agy.path) || name == 'codex' ? name : null,
+              p.basename(name) == 'agy' || name == 'codex' ? name : null,
           probeRunner: (command, limits) async {
             final args = command.sublist(1);
-            deadlines['${p.equals(command.first, agy.path) ? 'agy' : command.first} '
+            deadlines['${p.basename(command.first) == 'agy' ? 'agy' : command.first} '
                     '${args.join(' ')}'] =
                 limits.deadline!;
-            if (!p.equals(command.first, agy.path)) return ok('codex 1.0.0\n');
+            if (p.basename(command.first) != 'agy') return ok('codex 1.0.0\n');
             ran = command.first;
             return args.first == '--version'
                 ? ok('agy/$agyMinVersion\n')
@@ -399,6 +399,32 @@ void main() {
         expect(reasons['agy'], 'current runtime');
       },
     );
+
+    test('an absent route between the unusable and the chosen one adds '
+        'no warning clause', () async {
+      final out = await runReviewOperation(
+        argv: [
+          'select',
+          '--runtime',
+          'claude',
+          '--settings',
+          settings('omp, claude, codex'),
+        ],
+        resolve: resolver('/bin/omp', {'claude', 'codex'}),
+        probeRunner: runner(
+          (args, _) => args.first == 'models'
+              ? const BoundedResult(limit: BoundedLimit.deadlineExceeded)
+              : null,
+        ),
+      );
+      expect(out['route'], 'codex');
+      expect(
+        out['warning'],
+        'omp could not be used '
+        '(${prefix('omp models find', '/bin/omp')}took longer than 60s); '
+        'using codex, the next route in review.order',
+      );
+    });
   });
 
   group('explicit run (version-floor stop)', () {
