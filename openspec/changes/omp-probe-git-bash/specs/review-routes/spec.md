@@ -1,0 +1,170 @@
+# Spec Delta
+
+## MODIFIED Requirements
+
+
+### Requirement: Reviewer routes are tried in the configured order
+Selection SHALL walk `review.order` (default `[codex, claude, omp]`), skip the current runtime's route and take the first available route. Built-ins retain their probes. A route that is installed but cannot be used (its probe fails or times out, its version is below the floor, its configured model is not found, its probe line cannot be represented, or its workspace configuration is unsafe) SHALL be skipped with that reason. When selection passes over such a route to a later route in `review.order`, the result SHALL carry a `warning` naming each route passed over and its reason, and the workflow SHALL show it to the user. When no route is left and at least one ordered route was skipped as unusable, selection SHALL exit 1 with `error: reviewer_unavailable`, a message naming each unusable route and its reason, and the skipped list, and the workflow SHALL stop and tell the user without dispatching the `specwright-reviewer` subagent. When no route is left only because every ordered route is not installed, not approved or the current runtime, or `review.cross_model` is `false`, the `specwright-reviewer` subagent SHALL review when installed. Otherwise the workflow SHALL stop and tell the user. FULL change design, roadmap baseline and pre-ship SHALL use this selection.
+
+#### Scenario: Claude Code with Codex installed
+- **WHEN** the agent runs in Claude Code, `review.order` is unset, and `codex` is installed and its probe passes
+- **THEN** the selected route is `codex`, and the result lists `claude` as skipped with reason `current runtime`
+
+#### Scenario: First route missing
+- **WHEN** the agent runs in Claude Code, `review.order` is `[codex, claude, omp]`, `codex` is not installed and `omp` is installed and its probe passes
+- **THEN** the selected route is `omp`, and the result lists `codex` with reason `not installed` and `claude` with reason `current runtime`
+
+#### Scenario: No route available
+- **WHEN** no route in `review.order` other than the current runtime is installed
+- **THEN** the selected route is `subagent`, and every listed route appears in the skipped list with its reason
+
+#### Scenario: Cross-model reviews turned off
+- **WHEN** `review.cross_model` is `false` and `codex` is installed
+- **THEN** the selected route is `subagent` and no CLI probe runs
+
+#### Scenario: Unknown route name
+- **WHEN** `review.order` contains an unregistered route `unknown-cli`
+- **THEN** selection exits non-zero with a message naming `unknown-cli` and the accepted names, and selects no route
+
+#### Scenario: Unset order does not select agy
+- **WHEN** `review.order` is unset and only `agy` and a custom reviewer are installed
+- **THEN** the selected route is `subagent`, neither optional reviewer starts and neither appears in `skipped`
+
+#### Scenario: No installed fallback agent on Codex
+- **WHEN** selection returns `subagent` in Codex and no compatible `specwright-reviewer` agent is installed
+- **THEN** the workflow stops and tells the user to configure an available external reviewer rather than reviewing in the authoring context
+
+#### Scenario: The only other route fails its probe
+- **WHEN** the agent runs in Claude Code, `review.order` is `[claude, omp]`, and `omp` is installed but its model probe exits 2
+- **THEN** selection exits 1 with `error: reviewer_unavailable`, its message names `omp` and the probe failure, `skipped` lists `claude` with reason `current runtime` and `omp` with the failure, and no `route` is selected
+
+#### Scenario: A failed route falls back to a later ordered route
+- **WHEN** `review.order` is `[omp, codex]`, `omp` is installed but its model probe exits 2, and `codex` is installed and its probe passes
+- **THEN** the selected route is `codex`, `omp` is listed as skipped with the failure, and `warning` names `omp` and the failure
+
+### Requirement: An OMP model that cannot be resolved makes OMP unavailable
+The OMP route SHALL pass `review.models.omp` (default `@default`, an OMP role or a `<provider>/<id>` selector) as its model. When OMP reports that the model is not found, OMP SHALL count as unusable: selection SHALL move to the next route in `review.order`, or stop with `reviewer_unavailable` when none is left.
+
+#### Scenario: Configured role exists
+- **WHEN** the selected route is `omp` with `review.models.omp: "@slow"`, and OMP resolves `@slow`
+- **THEN** the review runs on OMP with `--model @slow`
+
+#### Scenario: Unknown role
+- **WHEN** `review.models.omp` is `@nosuchrole`, OMP's probe exits 1 with `Model "@nosuchrole" not found`, and `claude` is next in the order and available
+- **THEN** the selected route is `claude`, and `omp` is listed as skipped with the OMP error as its reason
+
+#### Scenario: Unknown model with no later route
+- **WHEN** `review.order` is `[omp]`, the agent runs in Claude Code, and OMP's model probe finds no model `nosuchprov/nosuch`
+- **THEN** selection exits 1 with `error: reviewer_unavailable`, and `omp` is listed as skipped with `Model "nosuchprov/nosuch" not found`
+
+### Requirement: Antigravity can select a reviewer as the host
+`sw review select --runtime agy` SHALL skip `agy` with reason `current runtime` when `agy` appears in `review.order`, and select the next available configured reviewer CLI, under the same rules for unusable routes as any other runtime. When selection returns `subagent`, Antigravity SHALL use its native `specwright-reviewer` by name. Specwright SHALL ship that definition with `model: pro`; neither selection nor update resets an installed model override.
+
+#### Scenario: An existing reviewer CLI is available
+- **WHEN** `sw review select --runtime agy` runs with `codex` available and `review.order` contains `codex` and `agy`
+- **THEN** it selects `codex` and lists `agy` as skipped with reason `current runtime`
+
+#### Scenario: No reviewer CLI is available to Antigravity
+- **WHEN** `sw review select --runtime agy` runs, `review.order` contains `agy`, and every other route in it is not installed
+- **THEN** it selects `subagent`, lists `agy` as skipped with reason `current runtime`, and Antigravity uses its native `specwright-reviewer`, whose shipped default is `pro`
+
+#### Scenario: Antigravity opts out of cross-model review
+- **WHEN** `sw review select --runtime agy` runs with `review.cross_model: false` and a usable reviewer CLI is configured
+- **THEN** it selects `subagent` without probing any reviewer CLI
+
+#### Scenario: Antigravity is configured as a reviewer CLI
+- **WHEN** `review.order` contains `agy`, the host is not `agy`, and the operator-approved executable is installed and passes its probes
+- **THEN** selection chooses `agy` instead of rejecting it as an unknown route
+
+#### Scenario: The other reviewer CLI is installed but unusable
+- **WHEN** `sw review select --runtime agy` runs with `review.order` `[agy, omp]` and `omp` is installed but its model probe times out
+- **THEN** selection exits 1 with `error: reviewer_unavailable` naming `omp` and the timeout, and Antigravity does not dispatch its native `specwright-reviewer`
+
+### Requirement: Reviewer output is bounded while the CLI runs
+While a reviewer CLI runs a review, the review run SHALL bound its output: stderr 8 MiB; stdout 2 MiB on the claude route (the answer) and 64 MiB on codex, OMP, and `agy` (the event stream holding the answer). No route's answer is read from a file the CLI writes itself. Route probes are bounded separately (Route probe output is bounded). Once one passes its bound, the process tree SHALL be stopped as at the deadline. The run fails with `status: invalid` and `output too large`, naming the stream, and writes no result file and no review record.
+
+#### Scenario: Output within the bounds
+- **WHEN** an OMP design review streams 3 MiB of events on stdout and 100 KB on stderr, and ends with a valid 19 KB answer
+- **THEN** the run exits 0 and writes that review
+
+#### Scenario: Runaway stdout
+- **WHEN** a claude pre-ship review keeps printing to stdout and passes 2 MiB well before `review.timeout`
+- **THEN** the reviewer process tree is stopped within 5 seconds of passing the bound, the run exits 3 with `status: invalid` and `output too large` naming stdout, no findings file or pre-ship record is written, and no other route runs
+
+#### Scenario: Runaway stderr
+- **WHEN** a codex review prints more than 8 MiB to stderr and nothing on stdout
+- **THEN** the reviewer is stopped, the run exits 3 with `status: invalid` naming stderr, and the review file is byte-identical to before
+
+#### Scenario: Codex event stream over the bound
+- **WHEN** a codex review keeps printing events and its stdout passes 64 MiB while codex is still running
+- **THEN** the reviewer is stopped within 5 seconds of passing the bound, and the run exits 3 with `status: invalid` and `output too large` naming stdout, writing no review
+
+#### Scenario: Codex answer file over the bound
+- **WHEN** the review run builds the codex command line for a design or pre-ship review
+- **THEN** it has `--json` and no `-o` or `--output-last-message` argument, so codex writes no answer file and its answer is bounded as part of stdout
+
+## ADDED Requirements
+
+### Requirement: Model probes outlast a model catalog refresh
+The `--version` probe SHALL have a 10-second deadline. The model probes, which may refresh the CLI's model catalog (`omp config get modelRoles`, `omp models find`, `agy models`), SHALL have a 60-second deadline.
+
+#### Scenario: A slow model catalog refresh
+- **WHEN** `omp models find` takes 12 seconds and then prints the configured model
+- **THEN** selection waits for it and selects `omp`
+
+#### Scenario: A model probe past its deadline
+- **WHEN** `omp models find` does not finish within 60 seconds
+- **THEN** it is stopped, and `omp` is skipped with a reason naming `omp models find`, the resolved path and `took longer than 60s`, never `exited 127`
+
+### Requirement: Probe failures name their cause
+A failed probe's reason SHALL read `probe failed: <probe> <cause> (<resolved path>)`, where the cause is `took longer than <n>s`, `could not start: <start error>`, a launch helper that ended without the probe's exit status, `exited <code>` followed by `: <last non-empty stderr line>` when there is one, or a malformed answer. A probe that ends without an exit status SHALL NOT be reported with an exit code. Probes SHALL receive the environment `sw` received.
+
+#### Scenario: A model probe that exits non-zero with stderr
+- **WHEN** `omp models find` writes `catalog locked` to stderr and exits 3
+- **THEN** `omp` is skipped with a reason naming `omp models find`, the resolved path, `exited 3` and `catalog locked`
+
+#### Scenario: A probe that cannot start
+- **WHEN** the resolved `omp` cannot be started by the launch helper
+- **THEN** `omp` is skipped with a reason naming the resolved path and `could not start`, never an exit code
+
+#### Scenario: A probe that exits 127 itself
+- **WHEN** `omp models find` starts, writes `omp: helper missing` to stderr and exits 127
+- **THEN** `omp` is skipped with a reason ending `exited 127: omp: helper missing (<resolved path>)`
+
+#### Scenario: Git Bash temp directory form
+- **WHEN** `sw review select` runs with `TMPDIR` set to a POSIX-form path such as `/f/Temp` and the `omp` probes pass
+- **THEN** the probes receive that `TMPDIR` value unchanged and the selected route is `omp`
+
+### Requirement: Route probe output is bounded
+A route probe SHALL bound its stdout and its stderr at 1 MiB each. A probe past a bound SHALL be stopped and make its route unusable with reason `probe failed: <probe> wrote too much to <stream> (<resolved path>)`; selection then moves on in `review.order` or stops with `reviewer_unavailable`. A probe never fails a review run with `status: invalid`.
+
+#### Scenario: A model probe floods stdout with no later route
+- **WHEN** `review.order` is `[omp]` and `omp models find` prints 1.5 MiB on stdout and exits 0
+- **THEN** selection exits 1 with `error: reviewer_unavailable`, and `omp` is listed as skipped with `probe failed: omp models find wrote too much to stdout (<resolved path>)`
+
+### Requirement: Stderr in a probe reason is bounded
+Stderr text in a probe reason SHALL be one line, with control characters replaced by spaces, cut to at most 200 characters.
+
+#### Scenario: A short stderr line
+- **WHEN** `omp models find` exits 3 and its last stderr line is `catalog locked`
+- **THEN** the reason ends `exited 3: catalog locked (<resolved path>)`
+
+#### Scenario: A long stderr line with control characters
+- **WHEN** `omp models find` exits 3 and its last stderr line is 5,000 characters holding an escape character and a tab
+- **THEN** the reason carries at most 200 characters of that line, with no control characters
+
+### Requirement: Malformed model probe answers are named, not read as a missing model
+An OMP model probe that exits 0 with an answer not of its expected shape (`omp config get modelRoles`: an object whose `value` is a role object; `omp models find`: a model list, bare or as `models`) SHALL make the route unusable with a reason naming the probe, what it lacked and the resolved path. A well-formed answer without the configured role or model SHALL give `Model "<model>" not found`. `agy models` output is read as before this change.
+
+#### Scenario: models find answers with an object instead of a list
+- **WHEN** `omp models find` exits 0 and prints `{"models": {}}`
+- **THEN** `omp` is skipped with `probe failed: omp models find printed no model list (<resolved path>)`, not `Model "<model>" not found`
+
+#### Scenario: A well-formed role map without the role
+- **WHEN** `omp config get modelRoles --json` exits 0 with roles `default` and `slow` and `review.models.omp` is `@nosuchrole`
+- **THEN** `omp` is skipped with `Model "@nosuchrole" not found`
+
+#### Scenario: A role answer that is not a role map
+- **WHEN** `omp config get modelRoles --json` exits 0 and prints `{"value": "default"}`
+- **THEN** `omp` is skipped with `probe failed: omp config get modelRoles printed no role map (<resolved path>)`
+

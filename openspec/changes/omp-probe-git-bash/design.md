@@ -1,0 +1,224 @@
+# Design
+
+## Triage
+
+| Trigger | Applies? | Evidence |
+|---|---|---|
+| T1 Components (new component, or 3+ with directed relationships) | no | Changes stay inside `sw review` (`cli/lib/src/review/run.dart`) and the review skill's routes reference; no new component. |
+| T2 State (persistent state, caches, 3+ state machine) | no | Selection writes no state; the stale OMP catalog is OMP's state, not ours. |
+| T3 Concurrency (background work, workers (processes, threads or isolates), async pipelines, timers, retries) | yes | Probes are child processes under a deadline timer (`cli/lib/src/review/run.dart:2489-2499`, `:2663-2671`); this change sets a new deadline. |
+| T4 Boundaries (data format, migration, shared interface, IPC, external) | yes | The `sw review select` JSON is the contract the review skill reads (`skills/specwright-review/references/routes.md:5`); this change adds `error: reviewer_unavailable` and a `warning`. |
+| T5 Volume (grows without a fixed bound) | no | Probe output stays capped at 1 MiB per stream (`cli/lib/src/review/run.dart:47`); the reason adds one bounded stderr line. |
+| T6 Risk (security, money, data loss, unrecoverable user data) | yes | A review the project did not choose (same model family) passes the review gate silently; that is the defect. Stderr text also reaches agent context. |
+
+TIER: FULL
+
+## Context
+
+What fails. OMP's catalog behaviour is observed, not read from OMP's code; the observations are A1-A3:
+
+- A forced catalog fetch (`omp models refresh`) took 11.4 s on the reporting machine; a warm `omp models find` took 0.75-1.6 s over 10 runs (A1).
+- Every route probe runs with `_probeTimeout = Duration(seconds: 10)` (`cli/lib/src/review/run.dart:48`), passed as the deadline of both the `--version` probe (`:2493-2498`) and the model probes (`_probeCommand`, `:2667-2671`).
+- OMP's own log of a failing probe holds only start-up lines, and the `select` call returned about 12 s after it started: the probe was stopped at the deadline (A2).
+- The same failure was seen from PowerShell and cleared for good after one manual `omp models find` with no deadline (A3). Git Bash and `TMPDIR` are not the cause: from Git Bash with a POSIX-form `TMPDIR` the probe passes once the catalog is fresh.
+
+Why the reason says `exited 127`:
+
+- `_probeCommand` returns `result.exitCode ?? 127` (`cli/lib/src/review/run.dart:2679`). A deadline, a start error and a helper exit all leave `exitCode` null (`cli/lib/src/process/bounded_run.dart:11-13`, `:32`).
+- `_resolveOmpModel` folds the deadline (`run.$4`), the start error (`run.$6`), a non-zero exit and unparseable JSON into one message, `probe failed: omp models find exited ${run.$5}` (`cli/lib/src/review/run.dart:2651-2654`); `omp config get` does the same (`:2622-2626`), and `agy models` reports start errors the same way (`:2589-2591`).
+- The launch helper starts the probe's target itself. When it cannot, it writes one line `bounded: cannot start <exe>: <error>` to stderr and exits 127 (`cli/lib/src/process/exec_helper.dart:134-166`), and `BoundedResult` carries that 127 as `exitCode` (`cli/lib/src/process/bounded_run.dart:708-715`); the helper's frames are stripped before stderr is kept (`:108-149`). So a target that never started looks like a program that exited 127, and only `startError` (a helper that could not start) is null-exit.
+- Only the `--version` probe distinguishes the deadline and appends the last stderr line (`cli/lib/src/review/run.dart:2522-2534`), with `exitCode ?? 127` (`:2527`) for a failed start. No reason names the executable.
+
+Why the subagent reviews without anyone noticing:
+
+- `_select` adds every unusable route to `skipped` and continues (`cli/lib/src/review/run.dart:404-408`); with nothing chosen it returns `route: chosen ?? 'subagent'` with `ok: true` (`:426-428`).
+- The skill dispatches the subagent on `subagent` (`skills/specwright-review/references/routes.md:7`) and stops only on exit 1 (`:5`).
+- An explicit `run --route omp` ignores a failed `--version` probe's reason and reports `omp_too_old` with version `unknown` (`cli/lib/src/review/run.dart:686-689`, `:2542-2546`).
+
+Constraints: ADR 0007 defines selection as "a probe failure ... means unavailable and moves on", then `subagent` (`docs/adr/0007-reviewer-routes-with-a-specwright-owned-contract.md`, Decision, first bullet); ADR 0051 keeps the subagent as the harness's native reviewer. The long-line probe refusals of `native-cli` stay length refusals (`_isLengthRefusal`, `cli/lib/src/review/run.dart:186-188`).
+
+## Decisions
+
+### D1: Classify each skipped route as absent or unusable at the point it is skipped
+
+- **Choice:** `_select` records, beside each skipped route, whether it is absent (`current runtime`, `not installed`, agy not approved or its approved executable missing) or unusable (every other reason: a failed or timed-out probe, version floor, model not found, unrepresentable probe line, agy workspace config). Unusable routes drive D2 and D3. The skipped list's JSON shape stays `{route, reason}`. The rule holds for every runtime, Antigravity included: the review-routes delta narrows the Antigravity host's `subagent` scenario to absent routes (`openspec/specs/review-routes/spec.md:402-404`).
+- **Rejected:** match reason strings after the loop, because a reason worded differently later would silently change which routes block; add a `kind` field to every skipped entry, because receipts and stored selections would change shape for no reader.
+- **Reversal cost:** low.
+- **Important:** no.
+- **Chosen by:** agent
+
+### D2: `reviewer_unavailable` is a stop with the skipped list
+
+- **Choice:** with no route chosen and at least one unusable route, `_select` throws `ReviewStop('reviewer_unavailable', <message>, extra: {'skipped': [...]})`: exit 1, one JSON line `{ok: false, error, message, skipped}`. The message lists each unusable route as `<route>: <reason>` and says to fix the reviewer or change `review.order`. Exit 1 is already the skill's stop-and-show code (`skills/specwright-review/references/routes.md:5`).
+- **Rejected:** keep exit 0 with `route: null`, because every caller written for today's contract reads `route` and would dispatch something.
+- **Reversal cost:** medium (skill and eval contract).
+- **Important:** yes, binds the `select` contract.
+- **Chosen by:** agent (the coordinator handed decisions back)
+
+### D3: Fallback warning
+
+- **Choice:** when the chosen route comes after one or more unusable routes, the result's `warning` holds `<route> could not be used (<reason>); using <chosen>, the next route in review.order`, one clause per unusable route. An existing `agy` non-Gemini warning is appended after it with `; `, so `warning` stays one string.
+- **Rejected:** a separate `fallback` list field, because `select` already emits `warning` for the agy model check (`cli/lib/src/review/run.dart:425`, `:434`) and one field means one rule for the skill. The skill does not mention `warning` today (`skills/specwright-review/references/routes.md:3-10`); its routes step 1 gains "show `warning` to the user and in the receipt report".
+- **Reversal cost:** low.
+- **Important:** yes, changes what users see.
+- **Chosen by:** agent
+
+### D4: Two probe deadlines
+
+- **Choice:** `_versionProbeTimeout` 10 s for `--version`; `_modelProbeTimeout` 60 s for `omp config get modelRoles`, `omp models find` and `agy models`. One OMP route's probe deadlines sum to 70 s (it runs either the role or the selector probe, `cli/lib/src/review/run.dart` `_resolveOmpModel`). That is not a wall-clock bound: the launcher's stop and pipe-drain waits after a deadline (`cli/lib/src/process/bounded_run.dart:120-130`) and process start come on top, so a caller must not use 70 s as an outer deadline.
+- **Rejected:** one shared 60 s deadline, because a hung `--version` says nothing a catalog fetch needs time for; retry on timeout, because nothing shows a retry helps (A3 points the other way) and it doubles the worst case.
+- **Reversal cost:** low.
+- **Important:** yes, chosen on one measurement (11.4 s). Evidence that would change it: a catalog fetch over 30 s on a normal connection.
+- **Chosen by:** agent (S3)
+
+### D5: One probe-failure formatter
+
+- **Choice:** a single function builds every failure reason from the probe's label (`--version`, `omp models find`, ...), the resolved path and the `BoundedResult`: deadline → `took longer than <n>s`; start error (the helper's, or the target's per D7) → `could not start: <error>`; helper exit → `the launch helper ended before it reported an exit status`; output past the cap and held pipes keep today's wording; non-zero exit → `exited <code>` plus `: <last non-empty stderr line>`. Shape: `probe failed: <label> <cause> (<path>)`. Exit 0 is then read by each probe's expected shape: `omp config get modelRoles` needs a JSON object whose `value` is an object, else `printed no role map`; `omp models find` needs a JSON list, or an object whose `models` is a list, else `printed no model list` (today `{"models": {}}` falls through to "not found", `cli/lib/src/review/run.dart` `_resolveOmpModel`); `agy models` output is read as today (`parseAgyModelsOutput`, first token of each line) and keeps `returned no models`: its line format is not defined well enough to call an answer malformed, and this change does not take that on. A well-formed answer without the role or model stays `Model "<m>" not found`. The stderr line is cut to 200 characters with control characters replaced by spaces. An explicit `run` whose `--version` probe failed keeps its `omp_too_old`/`agy_too_old` error code and appends the probe reason to the message.
+- **Rejected:** copy all of stderr, because it reaches agent context and receipts without a bound; change the explicit run's error code to a new `probe_failed`, because `native-cli` pins `omp_too_old` for the long-line cases (`cli/test/review/routes_test.dart:645-665`).
+- **Reversal cost:** low.
+- **Important:** yes, changes what users see.
+- **Chosen by:** agent
+
+### D7: The launcher reports a target that never started
+
+- **Choice:** `BoundedResult` gains `targetStartError` (String?). `runBounded` sets it only when the helper exits 127 and the kept stderr is exactly one line beginning `bounded: cannot start ` (the helper's own text, one shared constant in `exec_helper.dart`); the value is the rest of that line. `exitCode` stays 127 and every other caller is unchanged. D5's formatter reads `targetStartError` as `could not start`. A program that exits 127 with any other stderr, or with no stderr, is `exited 127`.
+- **Rejected:** a new helper frame after the start, because it changes the helper protocol every launch shares for one diagnostic; reading any exit 127 as a failed start, because a reviewer CLI may exit 127 itself. A program that prints exactly the helper's line and exits 127 is read as not started, which is harmless: the route is unusable either way.
+- **Reversal cost:** low.
+- **Important:** no.
+- **Chosen by:** agent
+
+### D6: Test seam for probe results
+
+- **Choice:** `runReviewOperation` takes an optional `probeRunner` that receives the probe argv and `RunLimits` and returns a `BoundedResult`. Dart tests use it to assert each probe's deadline and to feed deadline, start-error and helper-exit results without real time (no sleeping fake, no elapsed-time assertion). D7 is tested through the real helper in `cli/test/bounded_run_test.dart`: a target path that does not exist gives `targetStartError`, a script that exits 127 with its own stderr does not. The Python evals use the fake `omp` for exit codes, stderr, the environment it receives and a missing binary.
+- **Rejected:** a 60 s sleeping fake in the evals, because a test whose outcome needs real time to pass fails on a slow runner and costs a minute per run.
+- **Reversal cost:** low.
+- **Important:** no.
+- **Chosen by:** agent
+
+### Decision summary
+
+| # | Decision | Choice | Rejected | Reversal cost | Important | Chosen by |
+|---|---|---|---|---|---|---|
+| S1 | No silent fallback to the subagent | Unusable ordered route with nothing after it stops selection | Warning only; stop on missing routes | low | yes | user |
+| S2 | Fallback to a later ordered route | Allowed, announced in `warning` | Stop on any failure | low | yes | user |
+| S3 | Model probe deadline | 60 s, `--version` 10 s | 30 s; retry | low | yes | agent |
+| S4 | Unresolvable configured model | Counts as unusable | Keep subagent fallback | low | yes | agent |
+| D1 | Absent vs unusable | Classified where skipped | String match; `kind` field | low | no | agent |
+| D2 | Stop shape | `ReviewStop` exit 1 with `skipped` | exit 0 with `route: null` | medium | yes | agent |
+| D3 | Fallback warning | One `warning` string | Separate field | low | yes | agent |
+| D4 | Deadlines | 10 s / 60 s, not a wall-clock bound | One shared; retry | low | yes | agent |
+| D5 | Failure reasons | One formatter, path, bounded stderr line; malformed answers named per probe | Whole stderr; new run error code | low | yes | agent |
+| D6 | Test seam | Injected probe runner | Sleeping fake | low | no | agent |
+| D7 | Target start failure | `targetStartError` from the helper's one-line 127 | New helper frame; any 127 | low | no | agent |
+
+## Assumptions
+
+- **A1:** A stale OMP catalog refresh finishes within 60 s on the machines that run reviews. Not checked because only one machine was measured (11.4 s forced fetch). Depends on it: D4.
+- **A2:** The failing probe was stopped at its 10 s deadline while OMP was refreshing its catalog. Not checked against OMP's code (third-party); inferred from OMP's log of that probe and the timing of the `select` call. Depends on it: D4.
+- **A3:** A catalog refresh stopped part-way leaves the catalog stale, so the next probe refreshes again. Not checked against OMP's code; observed as failures that persisted across retries until one run without a deadline. Depends on it: D4 (why a longer deadline, not a retry).
+- **A4:** Concurrent OMP probes from several agents do not corrupt OMP's catalog. Not checked; OMP owns its catalog and Specwright never writes it. Depends on it: none.
+
+## Carried constraints
+
+- **C1:** A route probe that ends without an exit status is never reported with an exit code; the reason names the cause and the resolved path. Kind: invariant. Destination: spec: specs/review-routes/spec.md → Requirement: Probe failures name their cause
+- **C2:** `subagent` is selected only when every ordered route is absent (not installed, not approved, current runtime) or cross-model review is off; an unusable route never hands the review to the subagent. Kind: invariant. Destination: ADR 0054
+- **C3:** The model probes are not retried on a timeout: no evidence shows a retry helps (A3), and it doubles selection's worst case. Kind: rejected alternative. Destination: doc comment: cli/lib/src/review/run.dart _modelProbeTimeout
+- **C5:** Windows length refusals keep their two outcomes: a line an older check refused stays `not_utf8` on an explicit run and `unrepresentable command line: <path>` in selection; a line only the newer checks refuse is a failed start (`omp_too_old` on an explicit run, `could not start` in selection). The shared formatter must not merge them. Kind: invariant. Destination: spec: specs/native-cli/spec.md → Requirement: Long Windows arguments reach native tools whole
+- **C4:** Probe stderr in a reason is one line, control characters replaced by spaces, at most 200 characters; it reaches agent context, receipts, `reviewer_unavailable` messages and warnings. Kind: invariant. Destination: spec: specs/review-routes/spec.md → Requirement: Stderr in a probe reason is bounded
+
+<!-- ===== LIGHT tier ends here. ===== -->
+
+## Diagrams (FULL)
+
+Selection (T3, T4):
+
+```mermaid
+flowchart TD
+  S[select] --> O{next route in review.order}
+  O -->|none left| E{any unusable?}
+  E -->|yes| U[exit 1 reviewer_unavailable + skipped]
+  E -->|no| SA[route subagent]
+  O --> R{runtime / installed / approved?}
+  R -->|no| A[skip: absent] --> O
+  R -->|yes| V[--version probe, 10 s]
+  V -->|fail| X[skip: unusable, reason names cause + path] --> O
+  V --> G{agy: Git top level, workspace config?}
+  G -->|config found| X
+  G --> M[model probe, 60 s]
+  M -->|fail / not found| X
+  M -->|ok| C[route chosen]
+  C --> W{unusable before it?}
+  W -->|yes| WW[ok + warning]
+  W -->|no| OK[ok]
+```
+
+Probe run (T3):
+
+```mermaid
+sequenceDiagram
+  participant S as sw select
+  participant H as launcher (job / session)
+  participant P as omp models find
+  S->>H: argv, deadline 60 s, 1 MiB cap
+  H->>P: start
+  alt answers in time
+    P-->>H: exit 0, JSON
+    H-->>S: exitCode 0
+  else past deadline
+    H->>P: stop process tree
+    H-->>S: limit deadlineExceeded, exitCode null
+    S->>S: reason "took longer than 60s (path)"
+  end
+```
+
+## State & Ownership (FULL)
+
+| State | Owner (sole writer) | Lifetime | Invalidation / rebuild | Authoritative copy |
+|---|---|---|---|---|
+| Selection result (stdout JSON, saved by the skill as `--selection`) | `sw review select` | One review | Re-run `select` | The file the skill saved |
+| OMP model catalog | OMP | OMP's own TTL | OMP refreshes it during `models find` when stale | OMP's `models.db` (not ours; never touched) |
+
+## Failure & Visibility (FULL)
+
+| Component | Fails / dies mid-operation → | Recovery | Retry safe? | Who finds out |
+|---|---|---|---|---|
+| `--version` probe | Route unusable with cause and path | Fix the CLI, re-run `select` | yes | User, through the warning or `reviewer_unavailable` |
+| Model probe | Same; a timeout leaves OMP's catalog stale | A run that lets the fetch finish; the 60 s deadline is that run | yes | User |
+| Selection with no usable route | Exit 1 `reviewer_unavailable` | User fixes the route or edits `review.order` | yes | User (the skill stops and shows the message) |
+| Explicit `run` whose `--version` probe failed | `omp_too_old`/`agy_too_old` with the probe reason | Same | yes | User |
+
+## Resource Bounds (FULL)
+
+| Queue / buffer / cache / transfer | Bound | At the bound | Timeout | At 10x / 100x |
+|---|---|---|---|---|
+| Probe stdout / stderr | 1 MiB each (unchanged) | `wrote too much to <stream>` | 10 s / 60 s | Routes are a handful; no growth |
+| Stderr line in a reason | 200 characters | Cut | n/a | n/a |
+| Selection time | Sum of probe deadlines per route tried, plus launcher stop and drain time, plus the agy route's `git rev-parse --show-toplevel` (no deadline of its own, `cli/lib/src/review/run.dart:383-395`, `:2437-2453`), unchanged here | Routes skipped in order | 70 s of deadlines per OMP route (D4); no total bound | n/a |
+
+## Flow & State Gaps (FULL)
+
+- **Partial completion:** a probe stopped at its deadline leaves OMP's catalog stale; the next `select` probes again with the same 60 s.
+- **Concurrent selections:** several agents may probe OMP at once; each probe is an independent process with its own deadline. How OMP handles concurrent catalog writes is OMP's (A4); a probe slowed by contention gets the same 60 s.
+- **Stale selection file:** `run --selection` reads the saved `skipped` list as today; a selection saved before this change has no `warning` and still loads.
+- **Restart mid-selection:** nothing is written until the JSON line; an interrupted `select` leaves no state.
+
+## Mechanism Ledger (FULL)
+
+| Mechanism | Built? | Why (harm nobody catches / expensive later) | Evidence that would change the call |
+|---|---|---|---|
+| Longer model-probe deadline | yes | Without it the stale catalog is never refreshed by a probe, so OMP stays unusable | none |
+| `reviewer_unavailable` stop | yes | Without it a same-family review passes the gate unseen | none |
+| Retry of a timed-out probe | no | No evidence it helps; doubles the worst case (C3) | A probe failure mode that a retry does clear |
+| Pre-warming the catalog (`omp models refresh`) | no | Runs an OMP subcommand whose behaviour is OMP's own; the deadline suffices | Catalog fetches that exceed 60 s |
+| Escape hatch flag to allow the subagent | no | `review.order` and `cross_model: false` already express the choice | A project needing a one-off override |
+
+## Risks / Trade-offs
+
+- [A project whose order lists a broken but installed CLI now stops where it used to get a subagent review] → the message names the route and both fixes (repair it, or remove it from `review.order`); release notes mark it **BREAKING**-adjacent under Changed.
+- [Selection can wait 70 s of probe deadlines per OMP route, plus stop time] → only when OMP is slow; a warm probe takes about a second.
+- [Stderr text in reasons reaches agent context] → one line, 200 characters, control characters replaced.
+
+## ADRs
+
+- **In force, constraining this change:** 0007 (route selection, fail closed), 0051 (subagent stays in the running harness).
+- **To record during apply:** 0054, "An unusable reviewer route stops selection", superseding the part of 0007's first Decision bullet that sends selection on to the subagent after a probe failure. Update the architecture index row for `specwright-review` + `sw review` to cite 0054.
