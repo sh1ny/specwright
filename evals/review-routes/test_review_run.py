@@ -456,7 +456,12 @@ class SelectTests(Base):
         reason = self.by_route(out)["omp"]
         prefix = f"probe failed: --version ({shown(str(path), 120)}): "
         self.assertTrue(os.path.normcase(reason).startswith(os.path.normcase(prefix)), reason)
-        self.assertRegex(reason[len(prefix):], r"^(exited 127: bounded: cannot start |could not start: )")
+        # every OS starts probes through the helper: it starts, cannot start the target, says so and exits 127
+        cause = reason[len(prefix):]
+        self.assertTrue(cause.startswith("exited 127: bounded: cannot start "), cause)
+        target, _, error = cause[len("exited 127: bounded: cannot start "):].rpartition(": ")
+        self.assertIn(path.name, target, "the helper's line names the target it could not start")
+        self.assertTrue(error.strip(), "the helper's line ends with the start error")
         self.assertIn("omp", out["warning"])
 
     def test_probes_receive_posix_tmpdir_unchanged(self):
