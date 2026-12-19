@@ -4,6 +4,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
 import 'package:specwright_cli/src/process/bounded_run.dart';
 import 'package:specwright_cli/src/process/limit_line.dart';
 import 'package:specwright_cli/src/process/limits.dart';
@@ -145,6 +146,75 @@ void main() {
         deadlines['config get modelRoles --json'],
         const Duration(seconds: 60),
       );
+    });
+  });
+
+  group('agy models (D4)', () {
+    /// `select` with an approved `agy` first in the order, its probes answered
+    /// by [models]; returns the route, agy's skip reason, each deadline and
+    /// the path the agy probes ran.
+    Future<(String?, String?, Map<String, Duration>, String?)> selectAgy(
+      BoundedResult models,
+    ) async {
+      final agy = File(p.join(work.path, 'agy'))..writeAsStringSync('');
+      final config = File('${work.path}/operator.yaml')
+        ..writeAsStringSync(
+          "review:\n  routes:\n    agy:\n      executable: '${agy.path}'\n",
+        );
+      final deadlines = <String, Duration>{};
+      String? ran;
+      Map<String, Object?> out;
+      try {
+        out = await runReviewOperation(
+          argv: [
+            'select',
+            '--runtime',
+            'claude',
+            '--settings',
+            settings('agy, codex'),
+          ],
+          environment: {
+            ...Platform.environment,
+            'SPECWRIGHT_REVIEW_CONFIG': config.path,
+          },
+          resolve: (name, environment, {workingDirectory}) =>
+              p.equals(name, agy.path) || name == 'codex' ? name : null,
+          probeRunner: (command, limits) async {
+            final args = command.sublist(1);
+            deadlines['${p.equals(command.first, agy.path) ? 'agy' : command.first} '
+                    '${args.join(' ')}'] =
+                limits.deadline!;
+            if (!p.equals(command.first, agy.path)) return ok('codex 1.0.0\n');
+            ran = command.first;
+            return args.first == '--version'
+                ? ok('agy/$agyMinVersion\n')
+                : models;
+          },
+        );
+      } on ReviewStop catch (e) {
+        out = e.extra;
+      }
+      final reason = [
+        for (final item in (out['skipped'] as List<Object?>? ?? const []))
+          if ((item! as Map)['route'] == 'agy')
+            (item as Map)['reason'] as String,
+      ].firstOrNull;
+      return (out['route'] as String?, reason, deadlines, ran);
+    }
+
+    test('agy models has the 60 s model deadline', () async {
+      final (route, _, deadlines, _) = await selectAgy(
+        ok('gemini-x\tGemini\n'),
+      );
+      expect(route, 'agy');
+      expect(deadlines['agy --version'], const Duration(seconds: 10));
+      expect(deadlines['agy models'], const Duration(seconds: 60));
+    });
+
+    test('an empty model list names the path', () async {
+      final (route, reason, _, ran) = await selectAgy(ok(''));
+      expect(route, 'codex');
+      expect(reason, '${prefix('agy models', ran!)}returned no models');
     });
   });
 

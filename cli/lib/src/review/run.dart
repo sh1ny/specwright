@@ -2699,7 +2699,8 @@ Future<String?> _resolveAgyModels(String executable, String? model) async {
   if (failure != null) return failure;
   final slugs = parseAgyModelsOutput(_decodeText(run.stdout));
   if (slugs.isEmpty) {
-    return 'probe failed: agy models returned no models';
+    return 'probe failed: agy models '
+        '(${_reasonField(executable, _maxReasonPath)}): returned no models';
   }
   if (model != null && model.isNotEmpty && !slugs.contains(model)) {
     return _modelNotFound(model);

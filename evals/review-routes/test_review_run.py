@@ -2399,7 +2399,9 @@ class AgyRouteTests(Base):
         self.set_settings("review:\n  order: [agy, claude]\n")
         sel = self.select("codex")
         self.assertEqual(sel["route"], "claude")
-        self.assertIn("no models", self.by_route(sel)["agy"])
+        reason = self.by_route(sel)["agy"]
+        self.assertTrue(reason.startswith("probe failed: agy models ("), reason)
+        self.assertTrue(reason.endswith("): returned no models"), reason)
 
     def test_agy_missing_model_skipped(self):
         self.install("claude")
