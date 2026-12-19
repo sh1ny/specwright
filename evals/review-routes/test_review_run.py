@@ -27,6 +27,16 @@ import swcall  # noqa: E402
 FAKE = ROOT / "evals" / "fakes" / "reviewcli.py"
 CHANGE = "demo-change"
 
+
+def shown(text, most):
+    """A field of a probe skip reason as `sw` shows it: control characters as spaces, and text over [most] characters
+    kept at its start and end around `...`."""
+    text = "".join(" " if ord(c) < 0x20 or 0x7F <= ord(c) < 0xA0 else c for c in text)
+    if len(text) <= most:
+        return text
+    head = most // 2
+    return text[:head] + "..." + text[len(text) - (most - head - 3):]
+
 FINDING = {"id": "F1", "priority": "P1", "category": "code", "file": "mathutil.py", "line": 3,
            "title": "clamp is wrong", "body": "returns the upper bound", "spec_class": None}
 MINOR = {**FINDING, "id": "F2", "priority": "P2", "title": "nit", "line": None}
@@ -322,12 +332,47 @@ class SelectTests(Base):
         self.assertFalse(out["ok"])
         self.assertIn("review.order", out["message"])
 
-    def test_select_failed_probe_moves_on(self):
+    def omp_path(self):
+        return str(self.bin / ("omp.exe" if os.name == "nt" else "omp"))
+
+    def probe_reason(self, probe, cause):
+        """The skip reason of a failed `omp` probe: `probe failed: <probe> (<resolved path>): <cause>`."""
+        return f"probe failed: {probe} ({shown(self.omp_path(), 120)}): {cause}"
+
+    def assert_reason(self, actual, expected):
+        norm = os.path.normcase if os.name == "nt" else (lambda s: s)
+        self.assertEqual(norm(actual), norm(expected))
+
+    def test_select_failed_probe_moves_on_with_warning(self):
         self.install("codex", "omp")
-        self.extra_env["FAKE_CODEX_VERSION_EXIT"] = "3"
+        self.set_settings("review:\n  order: [omp, codex]\n")
+        self.extra_env["FAKE_OMP_FIND_EXIT"] = "2"
         out = self.select("claude")
-        self.assertEqual(out["route"], "omp")
-        self.assertTrue(self.by_route(out)["codex"].startswith("probe failed"))
+        self.assertEqual(out["route"], "codex")
+        reason = self.by_route(out)["omp"]
+        self.assert_reason(reason, self.probe_reason("omp config get modelRoles", "exited 2: omp: lookup failed"))
+        self.assertEqual(out["warning"], f"omp could not be used ({reason}); using codex, the next route in review.order")
+
+    def test_select_only_other_route_failing_is_reviewer_unavailable(self):
+        self.install("omp")
+        self.set_settings("review:\n  order: [claude, omp]\n")
+        self.extra_env["FAKE_OMP_FIND_EXIT"] = "2"
+        out = self.select("claude", expect=1)
+        self.assertEqual(out["error"], "reviewer_unavailable")
+        self.assertNotIn("route", out)
+        reason = self.by_route(out)["omp"]
+        self.assert_reason(reason, self.probe_reason("omp config get modelRoles", "exited 2: omp: lookup failed"))
+        self.assertEqual([s["route"] for s in out["skipped"]], ["claude", "omp"])
+        self.assertEqual(self.by_route(out)["claude"], "current runtime")
+        self.assertIn(f"omp: {reason}", out["message"])
+
+    def test_nul_in_models_find_argument_is_not_utf8(self):
+        # a NUL no command line can carry stops selection with its own error; the later codex is never probed
+        self.install("omp", "codex")
+        self.set_settings('review:\n  order: [omp, codex]\n  models:\n    omp: "provider/a\\0b"\n')
+        out = self.select("claude", expect=1)
+        self.assertEqual(out["error"], "not_utf8")
+        self.assertEqual(self.calls("codex"), [])
 
     def test_omp_role_passed_as_model(self):
         self.install("omp")
@@ -354,10 +399,13 @@ class SelectTests(Base):
         self.extra_env["FAKE_OMP_MODELS"] = str(self.put("models.json", json.dumps(
             {"models": [{"id": "gpt-6.1-sol", "selector": "openai-codex/gpt-6.1-sol"}]})))
         self.assertEqual(self.select("claude")["route"], "omp")
+
+    def test_omp_unknown_model_alone_is_reviewer_unavailable(self):
+        self.install("omp")
         self.set_settings("review:\n  order: [omp]\n  models:\n    omp: \"nosuchprov/nosuch\"\n")
-        out = self.select("claude")
-        self.assertEqual(out["route"], "subagent")
-        self.assertIn('Model "nosuchprov/nosuch" not found', self.by_route(out)["omp"])
+        out = self.select("claude", expect=1)
+        self.assertEqual(out["error"], "reviewer_unavailable")
+        self.assertEqual(self.by_route(out)["omp"], 'Model "nosuchprov/nosuch" not found')
 
     def test_omp_probe_burst_names_the_stream(self):
         # a resolve probe that prints past its 1 MiB bound and exits at once names the stream, not "exited None"
@@ -367,8 +415,112 @@ class SelectTests(Base):
         self.extra_env["FAKE_OMP_MODELS"] = str(self.put("models.json", json.dumps({"models": [], "pad": pad})))
         for model, probe in (("@slow", "omp config get modelRoles"), ("openai-codex/gpt-6.1-sol", "omp models find")):
             self.set_settings(f"review:\n  order: [omp]\n  models:\n    omp: \"{model}\"\n")
-            reason = self.by_route(self.select("claude"))["omp"]
-            self.assertEqual(reason, f"probe failed: {probe} wrote too much to stdout")
+            out = self.select("claude", expect=1)
+            self.assertEqual(out["error"], "reviewer_unavailable")
+            self.assert_reason(self.by_route(out)["omp"], self.probe_reason(probe, "wrote too much to stdout"))
+
+    def test_omp_models_find_flood_alone_is_reviewer_unavailable(self):
+        self.install("omp")
+        self.set_settings("review:\n  order: [omp]\n  models:\n    omp: \"openai-codex/gpt-6.1-sol\"\n")
+        self.extra_env["FAKE_OMP_FIND_FLOOD_STDOUT"] = str(1536 * 1024)
+        out = self.select("claude", expect=1)
+        self.assertEqual(out["error"], "reviewer_unavailable")
+        self.assert_reason(self.by_route(out)["omp"], self.probe_reason("omp models find", "wrote too much to stdout"))
+
+    def test_omp_models_find_failure_names_stderr_and_path(self):
+        self.install("omp", "claude")
+        self.set_settings("review:\n  order: [omp, claude]\n  models:\n    omp: \"openai-codex/gpt-6.1-sol\"\n")
+        self.extra_env.update({"FAKE_OMP_FIND_EXIT": "3", "FAKE_OMP_FIND_STDERR": "catalog locked"})
+        out = self.select("codex")
+        self.assertEqual(out["route"], "claude")
+        self.assert_reason(self.by_route(out)["omp"], self.probe_reason("omp models find", "exited 3: catalog locked"))
+
+    def test_omp_probe_exiting_127_itself_names_its_stderr(self):
+        self.install("omp", "claude")
+        self.set_settings("review:\n  order: [omp, claude]\n  models:\n    omp: \"openai-codex/gpt-6.1-sol\"\n")
+        self.extra_env.update({"FAKE_OMP_FIND_EXIT": "127", "FAKE_OMP_FIND_STDERR": "omp: helper missing"})
+        out = self.select("codex")
+        self.assertEqual(out["route"], "claude")
+        self.assertTrue(self.by_route(out)["omp"].endswith("exited 127: omp: helper missing"), self.by_route(out))
+
+    def test_omp_target_the_helper_cannot_start_shows_the_start_error(self):
+        # an `omp` that resolves but is no program: the launch helper reports it cannot start it and exits 127
+        self.install("claude")
+        path = Path(self.omp_path())
+        # Windows: not a program image; elsewhere: an interpreter that does not exist (no shell fallback)
+        path.write_bytes(b"\x00not a program\n" if os.name == "nt" else b"#!/nonexistent/interpreter\n")
+        path.chmod(0o755)
+        self.set_settings("review:\n  order: [omp, claude]\n")
+        out = self.select("codex")
+        self.assertEqual(out["route"], "claude")
+        reason = self.by_route(out)["omp"]
+        prefix = f"probe failed: --version ({shown(str(path), 120)}): "
+        self.assertTrue(os.path.normcase(reason).startswith(os.path.normcase(prefix)), reason)
+        self.assertRegex(reason[len(prefix):], r"^(exited 127: bounded: cannot start |could not start: )")
+        self.assertIn("omp", out["warning"])
+
+    def test_probes_receive_posix_tmpdir_unchanged(self):
+        # the Git Bash form of a temp directory reaches every probe as it is, and omp is selected
+        self.install("omp")
+        self.set_settings("review:\n  order: [omp]\n")
+        value = "/f/Temp" if os.name == "nt" else str(self.tmp)
+        self.extra_env["TMPDIR"] = value
+        out = self.select("claude")
+        self.assertEqual(out["route"], "omp")
+        probes = self.calls("omp")
+        self.assertEqual([c["argv"][0] for c in probes], ["--version", "config"])
+        self.assertEqual({c["tmpdir"] for c in probes}, {value})
+
+    def test_long_role_matching_only_its_display_form_is_not_found(self):
+        self.install("omp", "codex")
+        role = "@" + "a" * 5000
+        display = shown(role, 200)
+        self.extra_env["FAKE_OMP_ROLES"] = str(self.put("roles.json", json.dumps({"value": {display[1:]: {}}})))
+        self.set_settings(f"review:\n  order: [omp, codex]\n  models:\n    omp: \"{role}\"\n")
+        out = self.select("claude")
+        self.assertEqual(out["route"], "codex")
+        reason = self.by_route(out)["omp"]
+        self.assertEqual(reason, f'Model "{display}" not found')
+        self.assertIn(f"omp could not be used ({reason})", out["warning"])
+
+    def test_long_role_present_in_the_role_map_is_selected(self):
+        self.install("omp", "codex")
+        role = "@" + "a" * 5000
+        self.extra_env["FAKE_OMP_ROLES"] = str(self.put("roles.json", json.dumps({"value": {role[1:]: {}}})))
+        self.set_settings(f"review:\n  order: [omp, codex]\n  models:\n    omp: \"{role}\"\n")
+        self.assertEqual(self.select("claude")["route"], "omp")
+
+    def test_omp_version_after_a_long_banner_names_the_version(self):
+        self.install("omp", "claude")
+        self.set_settings("review:\n  order: [omp, claude]\n")
+        self.extra_env["FAKE_OMP_VERSION"] = "b" * 4000 + " omp/18.18.0"
+        out = self.select("codex")
+        self.assertEqual(out["route"], "claude")
+        self.assertEqual(self.by_route(out)["omp"], "version 18.18.0 is below required 18.19.0")
+
+    def test_omp_models_find_object_answer_is_named(self):
+        self.install("omp", "claude")
+        self.set_settings("review:\n  order: [omp, claude]\n  models:\n    omp: \"openai-codex/gpt-6.1-sol\"\n")
+        self.extra_env["FAKE_OMP_MODELS"] = str(self.put("models.json", json.dumps({"models": {}})))
+        out = self.select("codex")
+        self.assert_reason(self.by_route(out)["omp"], self.probe_reason("omp models find", "printed no model list"))
+
+    def test_omp_role_answer_without_a_role_map_is_named(self):
+        self.install("omp", "claude")
+        self.set_settings("review:\n  order: [omp, claude]\n")
+        self.extra_env["FAKE_OMP_ROLES"] = str(self.put("roles.json", json.dumps({"value": "default"})))
+        out = self.select("codex")
+        self.assert_reason(self.by_route(out)["omp"], self.probe_reason("omp config get modelRoles", "printed no role map"))
+
+    def test_explicit_omp_version_flood_is_omp_too_old(self):
+        self.install("omp")
+        self.omp_events()
+        self.extra_env["FAKE_OMP_VERSION_FLOOD_STDOUT"] = str(1536 * 1024)
+        out = self.design("omp", expect=1)
+        self.assertEqual(out["error"], "omp_too_old")
+        self.assertIn("probe failed: --version (", out["message"])
+        self.assertTrue(out["message"].endswith("): wrote too much to stdout"), out["message"])
+        self.assertEqual(self.runs("omp"), [])
 
 
 class RunTests(Base):
@@ -2071,15 +2223,6 @@ class WindowsLineTests(Base):
         self.assertEqual(out["error"], "not-a-repo")
 
     # ---- route probes ---------------------------------------------------------------------------------------------
-    def test_omp_models_find_failure_reports_only_the_exit_status(self):
-        # a failing `omp models find` with stderr: the reason names the exit status and not the stderr text
-        self.install("omp", "claude")
-        self.set_settings("review:\n  order: [omp, claude]\n  models:\n    omp: \"openai-codex/gpt-6.1-sol\"\n")
-        self.extra_env["FAKE_OMP_FIND_EXIT"] = "3"
-        out = self.select("codex")
-        skipped = {item["route"]: item["reason"] for item in out["skipped"]}
-        self.assertEqual(skipped["omp"], "probe failed: omp models find exited 3")
-
     def test_unsafe_character_in_a_batch_probe_stays_internal_error(self):
         # `provider/a%b` reaches `omp models find a%b`: omp.cmd refuses `%` as an unsafe batch argument, which is an
         # internal_error, and the next route is never probed
@@ -2246,7 +2389,9 @@ class AgyRouteTests(Base):
         self.set_settings("review:\n  order: [agy, claude]\n")
         sel = self.select("codex")
         self.assertEqual(sel["route"], "claude")
-        self.assertIn("agy models exited 1", self.by_route(sel)["agy"])
+        reason = self.by_route(sel)["agy"]
+        self.assertTrue(reason.startswith("probe failed: agy models ("), reason)
+        self.assertTrue(reason.endswith("): exited 1: authentication required"), reason)
 
     def test_agy_models_empty_stdout_skipped(self):
         self.install("claude")
@@ -2269,6 +2414,38 @@ class AgyRouteTests(Base):
         self.assertEqual(sel["route"], "agy")
         self.assertEqual(sel["model"], "gemini-4-neon-medium")
         self.assertNotIn("warning", sel)
+
+    def test_select_warning_orders_failed_routes_before_agy_warning(self):
+        self.install("omp", "claude", "codex")
+        self.set_settings("review:\n  order: [omp, claude, codex, agy]\n  models:\n    agy: claude-opus-5-5-medium\n")
+        self.extra_env.update({"FAKE_OMP_FIND_EXIT": "2", "FAKE_CODEX_VERSION_EXIT": "2"})
+        sel = self.select("claude")
+        self.assertEqual(sel["route"], "agy")
+        reasons = self.by_route(sel)
+        self.assertEqual(reasons["claude"], "current runtime")
+        self.assertTrue(sel["warning"].startswith(
+            f"omp could not be used ({reasons['omp']}); codex could not be used ({reasons['codex']}); "
+            "using agy, the next route in review.order; "), sel["warning"])
+        self.assertTrue(sel["warning"].endswith('non-Gemini model "claude-opus-5-5-medium"; the review may not be cross-model'))
+        self.assertNotIn("claude could not be used", sel["warning"])
+
+    def test_saved_selection_warning_stays_out_of_run(self):
+        self.set_settings("review:\n  order: [omp, agy]\n  models:\n    agy: claude-opus-5-5-medium\n")
+        self.stdout_file("agy", VERDICT_OK)
+        omp_clause = "omp could not be used (probe failed: omp models find (/bin/omp): exited 2)"
+        gemini = 'review.models.agy names non-Gemini model "claude-opus-5-5-medium"; the review may not be cross-model'
+        saved = {"route": "agy", "skipped": [{"route": "omp", "reason": "probe failed"}],
+                 "warning": f"{omp_clause}; using agy, the next route in review.order; {gemini}"}
+        prompt = self.put("design-prompt.md", "Review the design.\n")
+        for name, selection in (("with-warning", saved), ("without-warning", {k: v for k, v in saved.items() if k != "warning"})):
+            with self.subTest(selection=name):
+                out = self.script("run", "--kind", "design", "--route", "agy", "--out", self.tmp / f"{name}.md",
+                                  "--change", CHANGE, "--prompt-file", prompt, "--settings", self.settings,
+                                  "--selection", self.put(f"{name}.json", json.dumps(selection)))
+                self.assertEqual(out["status"], "ok")
+                self.assertNotIn("warning", out["receipt"])
+                self.assertEqual(out["warning"], gemini)
+                self.assertNotIn("omp could not be used", json.dumps(out))
 
     def test_agy_non_gemini_model_warns_and_runs(self):
         self.set_settings("review:\n  order: [agy]\n  models:\n    agy: claude-opus-5-5-medium\n")

@@ -45,7 +45,24 @@ const int _maxEventLine = 16 * 1024 * 1024;
 const int _maxStdout = 64 * 1024 * 1024;
 const int _maxStderr = 8 * 1024 * 1024;
 const int _maxProbeStream = 1024 * 1024;
-const Duration _probeTimeout = Duration(seconds: 10);
+
+/// The `--version` probe's deadline.
+const Duration _versionProbeTimeout = Duration(seconds: 10);
+
+/// The deadline of the model probes (`omp config get modelRoles`,
+/// `omp models find`, `agy models`), which may refresh the CLI's model catalog
+/// before they answer. A model probe that passes its deadline is not retried
+/// (C3): no evidence shows a retry helps (a refresh stopped part-way leaves the
+/// catalog stale, so the retry refreshes again), and a retry doubles
+/// selection's worst case.
+const Duration _modelProbeTimeout = Duration(seconds: 60);
+
+/// The most characters of a path a skip or stop reason shows (C4).
+const int _maxReasonPath = 120;
+
+/// The most characters of probe text (a stderr line, a version), a start
+/// error or a configured model name a skip or stop reason shows (C4).
+const int _maxReasonText = 200;
 const String _heldMessage =
     'exited, but a process it started kept its output open';
 const List<String> _priorities = ['P0', 'P1', 'P2', 'P3'];
@@ -130,20 +147,46 @@ Future<Map<String, Object?>> runReviewOperation({
   Map<String, String>? environment,
   List<String>? helperCommand,
   CommandResolver? resolve,
+  ProbeRunner? probeRunner,
 }) async {
   final savedEnvironment = _environmentOverride;
   final savedHelper = _helperOverride;
   final savedResolve = _resolveOverride;
+  final savedProbeRunner = _probeRunnerOverride;
   _environmentOverride = environment ?? savedEnvironment;
   _helperOverride = helperCommand ?? savedHelper;
   _resolveOverride = resolve ?? savedResolve;
+  _probeRunnerOverride = probeRunner ?? savedProbeRunner;
   try {
     return await _ReviewOperations().dispatch(argv);
   } finally {
     _environmentOverride = savedEnvironment;
     _helperOverride = savedHelper;
     _resolveOverride = savedResolve;
+    _probeRunnerOverride = savedProbeRunner;
   }
+}
+
+/// Runs one route probe (`--version` or a model probe) under [limits]. A
+/// test's stand-in answers without starting anything, so deadlines, failed
+/// starts and held pipes are tested without waiting for them (D6).
+typedef ProbeRunner = Future<BoundedResult> Function(
+  List<String> command,
+  RunLimits limits,
+);
+
+ProbeRunner? _probeRunnerOverride;
+
+Future<BoundedResult> _runProbe(List<String> command, Duration deadline) async {
+  final limits = RunLimits(deadline: deadline, maxBytes: _maxProbeStream);
+  final override = _probeRunnerOverride;
+  if (override != null) return override(command, limits);
+  final run = await _runNative(
+    command,
+    cwd: Directory.current.path,
+    limits: limits,
+  );
+  return run.result;
 }
 
 /// Finds a command: `resolveCommand`, or a test's stand-in (a path too long
@@ -337,7 +380,11 @@ class _ReviewOperations {
       };
     }
 
+    // Each skipped route is absent (the current runtime, not installed, agy not
+    // approved or its approved executable missing) or unusable (every other
+    // reason); only unusable routes stop selection or warn (D1).
     final skipped = <Map<String, Object?>>[];
+    final unusable = <String, String>{};
     String? chosen;
     CodexReviewConfig? codex;
     for (final route in order) {
@@ -404,6 +451,7 @@ class _ReviewOperations {
       }
       if (reason != null) {
         skipped.add({'route': route, 'reason': reason});
+        unusable[route] = reason;
         continue;
       }
       chosen = route;
@@ -419,10 +467,33 @@ class _ReviewOperations {
         indices[b['route'] as String]!,
       ),
     );
+    if (chosen == null && unusable.isNotEmpty) {
+      // D2: no route is left and one could not be used; never the subagent
+      final named = [
+        for (final MapEntry(key: route, value: reason) in unusable.entries)
+          '$route: $reason',
+      ].join('; ');
+      throw ReviewStop(
+        'reviewer_unavailable',
+        'no reviewer route in review.order could be used ($named); '
+            'fix the reviewer or change review.order',
+        extra: {'skipped': skipped},
+      );
+    }
     final selectedModel = chosen == null
         ? null
         : cfg.model(chosen) ?? (chosen == 'codex' ? codex?.model : null);
-    final warning = chosen == 'agy' ? agyNonGeminiWarning(selectedModel) : null;
+    // D3: one clause per unusable route in review.order, ahead of the agy
+    // non-Gemini warning
+    final warnings = [
+      if (unusable.isNotEmpty) ...[
+        for (final MapEntry(key: route, value: reason) in unusable.entries)
+          '$route could not be used ($reason)',
+        'using $chosen, the next route in review.order',
+      ],
+      if (chosen == 'agy') ?agyNonGeminiWarning(selectedModel),
+    ];
+    final warning = warnings.isEmpty ? null : warnings.join('; ');
     return {
       'ok': true,
       'route': chosen ?? 'subagent',
@@ -684,11 +755,14 @@ class _ReviewOperations {
       }
       final codex = _codexConfig(route, local, trustedPaths);
       final probe = custom == null ? await _probe(exe) : null;
+      // A `--version` probe that returned a failed result (a failed start
+      // included) stops the run with the probe's own reason; a refusal the
+      // launcher throws has already left `_probe` with its own error.
       if (route == 'omp') {
-        final belowFloor = _ompFloorReason(probe!.version);
+        final belowFloor = probe!.reason ?? _ompFloorReason(probe.version);
         if (belowFloor != null) throw ReviewStop('omp_too_old', belowFloor);
       } else if (route == 'agy') {
-        final belowFloor = _agyFloorReason(probe!.version);
+        final belowFloor = probe!.reason ?? _agyFloorReason(probe.version);
         if (belowFloor != null) throw ReviewStop('agy_too_old', belowFloor);
       }
       final allowedDirs = <String>[
@@ -2487,16 +2561,9 @@ class _Probe {
 }
 
 Future<_Probe> _probe(String exe, {bool selection = false}) async {
-  final _NativeRun run;
+  final BoundedResult run;
   try {
-    run = await _runNative(
-      [exe, '--version'],
-      cwd: Directory.current.path,
-      limits: const RunLimits(
-        deadline: _probeTimeout,
-        maxBytes: _maxProbeStream,
-      ),
-    );
+    run = await _runProbe([exe, '--version'], _versionProbeTimeout);
   } on Object catch (e) {
     // Route selection falls through on an old-check length refusal; an
     // explicit run, and any other refusal, keep today's mapping.
@@ -2508,31 +2575,8 @@ Future<_Probe> _probe(String exe, {bool selection = false}) async {
       lengthRefused: true,
     );
   }
-  if (run.limit == BoundedLimit.responseTooLarge) {
-    return _Probe(
-      null,
-      null,
-      'probe failed: --version wrote too much to ${run.limitStream ?? 'stdout'}',
-    );
-  }
-  if (run.pipesHeld) {
-    return _Probe(null, null, 'probe failed: --version $_heldMessage');
-  }
-  if (run.limit == BoundedLimit.deadlineExceeded) {
-    return _Probe(
-      null,
-      null,
-      'probe failed: --version took longer than ${_probeTimeout.inSeconds}s',
-    );
-  }
-  final code = run.exitCode ?? 127;
-  if (run.startError != null || run.helperExited || code != 0) {
-    final detail = _universalLines(_decodeText(run.stderr))
-        .where((line) => line.isNotEmpty)
-        .toList();
-    final last = detail.isEmpty ? '' : ': ${detail.last}';
-    return _Probe(null, null, 'probe failed: --version exited $code$last');
-  }
+  final failure = _probeFailure('--version', exe, run, _versionProbeTimeout);
+  if (failure != null) return _Probe(null, null, failure);
   final versionText = _decodeText(run.stdout).trim();
   final lines = versionText.isEmpty
       ? const <String>[]
@@ -2540,16 +2584,83 @@ Future<_Probe> _probe(String exe, {bool selection = false}) async {
   return _Probe(exe, lines.isEmpty ? 'unknown' : lines.first, null);
 }
 
+/// The reason a probe failed, or null when it exited 0 with its output whole
+/// (C1): `probe failed: <probe> (<path>): <cause>`. A probe that ended without
+/// an exit status (a deadline, a failed start, a launch helper gone) is never
+/// reported with an exit code; a non-zero exit carries the last non-empty
+/// stderr line. The path and the probe's text are bounded on their own; the
+/// probe name and the cause are never cut (C4).
+String? _probeFailure(
+  String probe,
+  String path,
+  BoundedResult run,
+  Duration deadline,
+) {
+  String failed(String cause) =>
+      'probe failed: $probe (${_reasonField(path, _maxReasonPath)}): $cause';
+  if (run.limit == BoundedLimit.responseTooLarge) {
+    return failed('wrote too much to ${run.limitStream ?? 'stdout'}');
+  }
+  if (run.limit == BoundedLimit.deadlineExceeded) {
+    return failed('took longer than ${deadline.inSeconds}s');
+  }
+  if (run.startError != null) {
+    return failed(
+      'could not start: ${_reasonField(run.startError!, _maxReasonText)}',
+    );
+  }
+  if (run.helperExited || run.exitCode == null) {
+    return failed('the launch helper ended without the probe\'s exit status');
+  }
+  if (run.pipesHeld) return failed(_heldMessage);
+  final code = run.exitCode!;
+  if (code == 0) return null;
+  final detail = _universalLines(_decodeText(run.stderr))
+      .where((line) => line.trim().isNotEmpty)
+      .toList();
+  return failed(
+    detail.isEmpty
+        ? 'exited $code'
+        : 'exited $code: ${_reasonField(detail.last, _maxReasonText)}',
+  );
+}
+
+/// [text] as one field of a skip or stop reason (C4): control characters
+/// become spaces, and text over [max] characters keeps its start and its end
+/// around `...`.
+String _reasonField(String text, int max) {
+  final runes = text.runes
+      .map((r) => r < 0x20 || (r >= 0x7f && r < 0xa0) ? 0x20 : r)
+      .toList();
+  if (runes.length <= max) return String.fromCharCodes(runes);
+  final head = max ~/ 2;
+  final tail = max - head - 3;
+  return '${String.fromCharCodes(runes.take(head))}...'
+      '${String.fromCharCodes(runes.skip(runes.length - tail))}';
+}
+
+/// `Model "<model>" not found`, the model name bounded for display only.
+String _modelNotFound(String model) =>
+    'Model "${_reasonField(model, _maxReasonText)}" not found';
+
 String? _ompFloorReason(String? version) {
   final normalized = _extractVersion(version ?? '');
   if (normalized != null && ompVersionSupported(normalized)) return null;
-  return 'version ${version ?? 'unknown'} is below required $ompMinVersion';
+  return _floorReason(version, normalized, ompMinVersion);
 }
 
 String? _agyFloorReason(String? version) {
   final normalized = _extractVersion(version ?? '');
   if (normalized != null && agyVersionSupported(normalized)) return null;
-  return 'version ${version ?? 'unknown'} is below required $agyMinVersion';
+  return _floorReason(version, normalized, agyMinVersion);
+}
+
+/// A version-floor reason: the parsed version when one parses, else the
+/// version line, bounded as probe text (C4). The comparison has already read
+/// the whole version.
+String _floorReason(String? line, String? parsed, String floor) {
+  final shown = _reasonField(parsed ?? line ?? 'unknown', _maxReasonText);
+  return 'version $shown is below required $floor';
 }
 
 /// Parses `agy models` stdout lines (`<slug>\t<display name>`) into model slugs.
@@ -2578,23 +2689,20 @@ String? agyNonGeminiWarning(String? configuredModel) {
 /// credential files, or account internals; sign-in probing uses only the
 /// documented `agy models` subcommand (C1).
 Future<String?> _resolveAgyModels(String executable, String? model) async {
-  final run = await _probeCommand(executable, const ['models']);
-  if (run.$2 != null) {
-    return 'probe failed: agy models wrote too much to ${run.$2}';
-  }
-  if (run.$3) return 'probe failed: agy models $_heldMessage';
-  if (run.$4) {
-    return 'probe failed: agy models took longer than ${_probeTimeout.inSeconds}s';
-  }
-  if (run.$6 || run.$5 != 0) {
-    return 'probe failed: agy models exited ${run.$5}';
-  }
-  final slugs = parseAgyModelsOutput(_decodeText(run.$1));
+  final run = await _runProbe([executable, 'models'], _modelProbeTimeout);
+  final failure = _probeFailure(
+    'agy models',
+    executable,
+    run,
+    _modelProbeTimeout,
+  );
+  if (failure != null) return failure;
+  final slugs = parseAgyModelsOutput(_decodeText(run.stdout));
   if (slugs.isEmpty) {
     return 'probe failed: agy models returned no models';
   }
   if (model != null && model.isNotEmpty && !slugs.contains(model)) {
-    return 'Model "$model" not found';
+    return _modelNotFound(model);
   }
   return null;
 }
@@ -2608,26 +2716,25 @@ String? _extractVersion(String value) {
 }
 
 Future<String?> _resolveOmpModel(String executable, String model) async {
-  final missing = 'Model "$model" not found';
+  final missing = _modelNotFound(model);
   if (model.startsWith('@')) {
-    final run = await _probeCommand(executable, [
+    const probe = 'omp config get modelRoles';
+    final run = await _runProbe([
+      executable,
       'config',
       'get',
       'modelRoles',
       '--json',
-    ]);
-    if (run.$2 != null) {
-      return 'probe failed: omp config get modelRoles wrote too much to ${run.$2}';
+    ], _modelProbeTimeout);
+    final failure = _probeFailure(probe, executable, run, _modelProbeTimeout);
+    if (failure != null) return failure;
+    final value = _jsonValue(run.stdout);
+    final roles = value is Map ? value['value'] : null;
+    if (roles is! Map) {
+      return 'probe failed: $probe '
+          '(${_reasonField(executable, _maxReasonPath)}): printed no role map';
     }
-    if (run.$3) return 'probe failed: omp config get modelRoles $_heldMessage';
-    final value = _jsonValue(run.$1);
-    if (run.$4 || run.$6 || run.$5 != 0 || value is! Map) {
-      return 'probe failed: omp config get modelRoles exited ${run.$5}';
-    }
-    final roles = value['value'];
-    return roles is Map && roles.containsKey(model.substring(1))
-        ? null
-        : missing;
+    return roles.containsKey(model.substring(1)) ? null : missing;
   }
   var selector = model;
   final colon = model.lastIndexOf(':');
@@ -2638,47 +2745,26 @@ Future<String?> _resolveOmpModel(String executable, String model) async {
   }
   if (!selector.contains('/')) return missing;
   final slash = selector.indexOf('/');
-  final run = await _probeCommand(executable, [
+  const probe = 'omp models find';
+  final run = await _runProbe([
+    executable,
     'models',
     'find',
     selector.substring(slash + 1),
     '--json',
-  ]);
-  if (run.$2 != null) {
-    return 'probe failed: omp models find wrote too much to ${run.$2}';
-  }
-  if (run.$3) return 'probe failed: omp models find $_heldMessage';
-  final data = _jsonValue(run.$1);
-  if (run.$4 || run.$6 || run.$5 != 0 || data == null) {
-    return 'probe failed: omp models find exited ${run.$5}';
-  }
+  ], _modelProbeTimeout);
+  final failure = _probeFailure(probe, executable, run, _modelProbeTimeout);
+  if (failure != null) return failure;
+  final data = _jsonValue(run.stdout);
   final models = data is Map ? data['models'] : data;
-  if (models is List &&
-      models.any((item) => item is Map && item['selector'] == selector)) {
+  if (models is! List) {
+    return 'probe failed: $probe '
+        '(${_reasonField(executable, _maxReasonPath)}): printed no model list';
+  }
+  if (models.any((item) => item is Map && item['selector'] == selector)) {
     return null;
   }
   return missing;
-}
-
-Future<(List<int>, String?, bool, bool, int, bool)> _probeCommand(
-  String executable,
-  List<String> args,
-) async {
-  final result = await _runNative(
-    [executable, ...args],
-    cwd: Directory.current.path,
-    limits: const RunLimits(deadline: _probeTimeout, maxBytes: _maxProbeStream),
-  );
-  return (
-    result.stdout,
-    result.limit == BoundedLimit.responseTooLarge
-        ? result.limitStream ?? 'stdout'
-        : null,
-    result.pipesHeld,
-    result.limit == BoundedLimit.deadlineExceeded,
-    result.exitCode ?? 127,
-    result.startError != null || result.helperExited,
-  );
 }
 
 Object? _jsonValue(List<int> bytes) {
