@@ -7,11 +7,11 @@ Defines `sw`, the compiled Dart executable that will replace Specwright's shippe
 ## Requirements
 
 ### Requirement: sw reports its version and interface version
-`sw version --json` SHALL print exactly one JSON object on stdout with `version`, the Specwright version the binary was built from (the `VERSION` file at build time), and `interface`, a positive integer that changes whenever a command's arguments, JSON output or exit codes change incompatibly. It SHALL exit 0. This change sets `interface` to 3.
+`sw version --json` SHALL print exactly one JSON object on stdout with `version`, the Specwright version the binary was built from (the `VERSION` file at build time), and `interface`, a positive integer that changes whenever a command's arguments, JSON output or exit codes change incompatibly. It SHALL exit 0. This change sets `interface` to 4: `sw review select` now exits 1 with `reviewer_unavailable` where it returned `subagent`.
 
 #### Scenario: Version report of a CI build
 - **WHEN** `sw version --json` runs on a binary CI built from a tree whose `VERSION` reads `0.23.0`
-- **THEN** stdout is one JSON object with `"version": "0.23.0"` and `"interface": 3`, stderr is empty and the exit status is 0
+- **THEN** stdout is one JSON object with `"version": "0.23.0"` and `"interface": 4`, stderr is empty and the exit status is 0
 
 #### Scenario: Unknown command or flag
 - **WHEN** `sw` runs with no arguments, an unknown command such as `sw frobnicate`, or `sw version --bogus`
@@ -616,7 +616,7 @@ Before starting a tool, the launcher SHALL refuse an argument, environment value
 - **THEN** the caller's document has `"error": "not_utf8"`, the exit status is 1, and the tool did not start
 
 ### Requirement: Long Windows arguments reach native tools whole
-On Windows a native tool SHALL receive every argument whole up to the OS command-line limit of 32,767 UTF-16 units, the terminating NUL included, so the longest accepted line has 32,766 units before its NUL. A command line over that limit SHALL be refused before the tool or the helper that would carry it starts.
+On Windows a native tool SHALL receive every argument whole up to the OS command-line limit of 32,767 UTF-16 units, the terminating NUL included, so the longest accepted line has 32,766 units before its NUL. A command line over that limit SHALL be refused before the tool or the helper that would carry it starts. A line an older check refused and a line only the newer checks refuse SHALL keep their distinct outcomes, as the scenarios below give them.
 
 #### Scenario: A 20,000-character argument on Windows
 - **WHEN** on Windows a 20,000-character argument with spaces, quotes and trailing backslashes is passed to a native tool
@@ -660,7 +660,7 @@ On Windows a native tool SHALL receive every argument whole up to the OS command
 
 #### Scenario: An explicit omp run whose version probe is over the limit
 - **WHEN** on Windows `sw review run --route omp` runs and the `omp --version` probe's command line is more than 32,767 visible units as given, or once `omp` resolves to a native executable
-- **THEN** the review reports `not_utf8`, exit 1, with a message naming the command line, not `omp_too_old`, and the review invocation never starts
+- **THEN** the review reports `not_utf8`, exit 1, with `cannot start <resolved executable>: its command line cannot be represented`, holding the whole executable path without the probe formatter's display cut, not `omp_too_old`, and the review invocation never starts
 
 #### Scenario: An explicit omp run whose resolved version probe is exactly at the limit
 - **WHEN** on Windows `sw review run --route omp` runs and the resolved native `omp --version` probe line is exactly 32,767 visible units
@@ -692,11 +692,11 @@ On Windows a native tool SHALL receive every argument whole up to the OS command
 
 #### Scenario: A route probe through a batch shim over its limit
 - **WHEN** on Windows `omp` resolves to `omp.cmd` and the configured model puts the `omp models find` probe's batch line over 8,191 units
-- **THEN** `omp models find` never starts, `omp` is skipped with a reason naming the unrepresentable command line, and selection continues in `review.order` to the first eligible route, or `subagent` when none is, not `internal_error`
+- **THEN** `omp models find` never starts, `omp` is skipped with a reason naming the unrepresentable command line, and selection continues in `review.order` to the first eligible route, or stops with `reviewer_unavailable` when none is, not `internal_error`
 
 #### Scenario: A route probe behind the helper
 - **WHEN** on Windows the `omp` route's configured model makes the `omp models find` probe's line too long, either for a check that existed before this change (the line as given more than 32,767 visible units) or only for a check this change adds (a resolved native line of exactly 32,767 visible units, or a helper line over the limit)
-- **THEN** `omp models find` never starts, `omp` is skipped with the reason `unrepresentable command line: <resolved path>` for the older check and with the failed-probe reason it gives before this change (`probe failed: omp models find exited 127`) for a newly refused line, the exact 32,767 boundary included, and selection continues in `review.order` to the first eligible route, or `subagent` when none is
+- **THEN** `omp models find` never starts, `omp` is skipped with the reason `unrepresentable command line: <resolved path>` for the older check and with a failed-probe reason that names the refusal and the resolved path (`probe failed: omp models find (<resolved path>): could not start: <refusal>`) for a newly refused line, the exact 32,767 boundary included, and selection continues in `review.order` to the first eligible route, or stops with `reviewer_unavailable` when none is
 
 ### Requirement: Skills run sw directly
 Shipped skills, the schema and the agent definitions SHALL tell the agent to run `<sw> <command> [arguments]`, where `<sw>` is `<home>/.specwright/bin/<project VERSION>/sw` (`sw.exe` on Windows) and `<home>` is `SPECWRIGHT_HOME` when set, else the user's home. They SHALL name no shipped script, give no bash-only command, and never use an `sw` on `PATH`.
@@ -710,7 +710,7 @@ Shipped skills, the schema and the agent definitions SHALL tell the agent to run
 - **THEN** the skill tells the agent to stop the step and tell the user to rerun the install prompt, and never to try another version's binary or one on `PATH`
 
 ### Requirement: Skills check the project version before running sw
-Before building the `<sw>` path, a skill SHALL check that the project's `VERSION` is `x.y.z` with an optional pre-release or build suffix and stop otherwise. Before the first other command of a run it SHALL run `<sw> version --json` with a 10-second tool timeout, and stop unless it exits 0 in time with one JSON object naming the project's version and interface 3.
+Before building the `<sw>` path, a skill SHALL check that the project's `VERSION` is `x.y.z` with an optional pre-release or build suffix and stop otherwise. Before the first other command of a run it SHALL run `<sw> version --json` with a 10-second tool timeout, and stop unless it exits 0 in time with one JSON object naming the project's version and interface 4.
 
 #### Scenario: VERSION is not a version
 - **WHEN** a skill reads `VERSION` holding `../../planted/.specwright/bin/0.38.0`
@@ -721,7 +721,7 @@ Before building the `<sw>` path, a skill SHALL check that the project's `VERSION
 - **THEN** the skill tells the agent to stop the probe, run no other `sw` command, and tell the user to rerun the install prompt
 
 #### Scenario: An older project with newer skills
-- **WHEN** user-level skills of this version serve a project whose `VERSION` reads `0.38.0`, and `<sw> version --json` reports interface 2, or a project at `0.37.0` whose binary reports interface 1
+- **WHEN** user-level skills of this version serve a project whose binary reports interface 3 (a release before this change), a project at `0.38.0` whose binary reports interface 2, or a project at `0.37.0` whose binary reports interface 1
 - **THEN** the skill tells the agent to stop before any other `sw` command and to tell the user to update that project, and no command but `version --json` reaches the older binary
 
 ### Requirement: sw takes its arguments directly
