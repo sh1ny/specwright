@@ -4,7 +4,7 @@
 
 
 ### Requirement: Reviewer routes are tried in the configured order
-Selection SHALL walk `review.order` (default `[codex, claude, omp]`), skip the current runtime's route and take the first available route. Built-ins retain their probes. A route that is installed but cannot be used (its probe fails or times out, its version is below the floor, its configured model is not found, its probe line cannot be represented, or its workspace configuration is unsafe) SHALL be skipped with that reason. When selection passes over such a route to a later route in `review.order`, the result SHALL carry a `warning` naming each route passed over and its reason, and the workflow SHALL show it to the user. When no route is left and at least one ordered route was skipped as unusable, selection SHALL exit 1 with `error: reviewer_unavailable`, a message naming each unusable route and its reason, and the skipped list, and the workflow SHALL stop and tell the user without dispatching the `specwright-reviewer` subagent. When no route is left only because every ordered route is not installed, not approved or the current runtime, or `review.cross_model` is `false`, the `specwright-reviewer` subagent SHALL review when installed. Otherwise the workflow SHALL stop and tell the user. FULL change design, roadmap baseline and pre-ship SHALL use this selection.
+Selection SHALL walk `review.order` (default `[codex, claude, omp]`), skip the current runtime's route and take the first available route. Built-ins retain their probes. A route that is installed but cannot be used (its probe fails or times out, its version is below the floor, its configured model is not found, its probe line is too long to start, or its workspace configuration is unsafe) SHALL be skipped with that reason. A probe line refused for any other reason SHALL stop selection with `internal_error`, as before this change, and no later route SHALL be probed. When selection passes over such a route to a later route in `review.order`, the result SHALL carry a `warning` naming each route passed over and its reason, in `review.order`, ahead of any other selection warning; a route skipped as not installed, not approved or the current runtime adds no clause. The warning belongs to the `select` output: the workflow SHALL show it to the user and in its report, and `run` SHALL NOT carry it into its receipt. When no route is left and at least one ordered route was skipped as unusable, selection SHALL exit 1 with `error: reviewer_unavailable`, a message naming each unusable route and its reason, and the skipped list, and the workflow SHALL stop and tell the user without dispatching the `specwright-reviewer` subagent. When no route is left only because every ordered route is not installed, not approved or the current runtime, or `review.cross_model` is `false`, the `specwright-reviewer` subagent SHALL review when installed. Otherwise the workflow SHALL stop and tell the user. FULL change design, roadmap baseline and pre-ship SHALL use this selection.
 
 #### Scenario: Claude Code with Codex installed
 - **WHEN** the agent runs in Claude Code, `review.order` is unset, and `codex` is installed and its probe passes
@@ -41,6 +41,18 @@ Selection SHALL walk `review.order` (default `[codex, claude, omp]`), skip the c
 #### Scenario: A failed route falls back to a later ordered route
 - **WHEN** `review.order` is `[omp, codex]`, `omp` is installed but its model probe exits 2, and `codex` is installed and its probe passes
 - **THEN** the selected route is `codex`, `omp` is listed as skipped with the failure, and `warning` names `omp` and the failure
+
+#### Scenario: Several failed routes ahead of agy with a non-Gemini model
+- **WHEN** the agent runs in Claude Code, `review.order` is `[omp, claude, codex, agy]`, `omp`'s model probe times out, `codex`'s `--version` probe exits 2, and the approved `agy` passes its probes with a non-Gemini `review.models.agy`
+- **THEN** the selected route is `agy`, and `warning` holds the `omp` clause, then the `codex` clause, then the non-Gemini model warning, with no clause for `claude`
+
+#### Scenario: A probe line refused for another reason
+- **WHEN** on Windows `omp` resolves to `omp.cmd`, the configured model holds a character a batch line cannot carry safely, and `codex` follows in `review.order`
+- **THEN** selection stops with `internal_error`, and `codex` is never probed
+
+#### Scenario: A saved selection with a warning
+- **WHEN** `sw review run --selection <file>` reads a selection saved with a `warning`, and another saved without one
+- **THEN** both load as before this change, and neither run's receipt holds a `warning`
 
 ### Requirement: An OMP model that cannot be resolved makes OMP unavailable
 The OMP route SHALL pass `review.models.omp` (default `@default`, an OMP role or a `<provider>/<id>` selector) as its model. When OMP reports that the model is not found, OMP SHALL count as unusable: selection SHALL move to the next route in `review.order`, or stop with `reviewer_unavailable` when none is left.
@@ -123,9 +135,13 @@ A failed probe's reason SHALL read `probe failed: <probe> <cause> (<resolved pat
 - **WHEN** `omp models find` writes `catalog locked` to stderr and exits 3
 - **THEN** `omp` is skipped with a reason naming `omp models find`, the resolved path, `exited 3` and `catalog locked`
 
-#### Scenario: A probe that cannot start
-- **WHEN** the resolved `omp` cannot be started by the launch helper
+#### Scenario: A launch helper that cannot start
+- **WHEN** the launch helper for an `omp` probe cannot be started
 - **THEN** `omp` is skipped with a reason naming the resolved path and `could not start`, never an exit code
+
+#### Scenario: A probe target the launch helper cannot start
+- **WHEN** the launch helper starts but cannot start the resolved `omp`, writes `bounded: cannot start <path>: <error>` and exits 127
+- **THEN** `omp` is skipped with a reason ending `exited 127: bounded: cannot start <path>: <error> (<resolved path>)`, so the start error shows
 
 #### Scenario: A probe that exits 127 itself
 - **WHEN** `omp models find` starts, writes `omp: helper missing` to stderr and exits 127
@@ -142,8 +158,8 @@ A route probe SHALL bound its stdout and its stderr at 1 MiB each. A probe past 
 - **WHEN** `review.order` is `[omp]` and `omp models find` prints 1.5 MiB on stdout and exits 0
 - **THEN** selection exits 1 with `error: reviewer_unavailable`, and `omp` is listed as skipped with `probe failed: omp models find wrote too much to stdout (<resolved path>)`
 
-### Requirement: Stderr in a probe reason is bounded
-Stderr text in a probe reason SHALL be one line, with control characters replaced by spaces, cut to at most 200 characters.
+### Requirement: Probe text in a reason is bounded
+Text a probe printed (its last stderr line, or its version line in a version-floor reason) SHALL appear in a reason as one line, with control characters replaced by spaces, cut to at most 200 characters. The version comparison SHALL read the whole version line, not the cut text.
 
 #### Scenario: A short stderr line
 - **WHEN** `omp models find` exits 3 and its last stderr line is `catalog locked`
@@ -152,6 +168,10 @@ Stderr text in a probe reason SHALL be one line, with control characters replace
 #### Scenario: A long stderr line with control characters
 - **WHEN** `omp models find` exits 3 and its last stderr line is 5,000 characters holding an escape character and a tab
 - **THEN** the reason carries at most 200 characters of that line, with no control characters
+
+#### Scenario: An oversized version line
+- **WHEN** `omp --version` exits 0 and prints one 5,000-character line that holds no version
+- **THEN** `omp` is skipped with a version-floor reason that carries at most 200 characters of that line
 
 ### Requirement: Malformed model probe answers are named, not read as a missing model
 An OMP model probe that exits 0 with an answer not of its expected shape (`omp config get modelRoles`: an object whose `value` is a role object; `omp models find`: a model list, bare or as `models`) SHALL make the route unusable with a reason naming the probe, what it lacked and the resolved path. A well-formed answer without the configured role or model SHALL give `Model "<model>" not found`. `agy models` output is read as before this change.

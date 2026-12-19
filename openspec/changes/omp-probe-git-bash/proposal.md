@@ -56,10 +56,10 @@ DECISION_MAKING: important
 ### S3: Model probe deadline of 60 seconds
 
 - **Choice:** 60 s for the model probes, `--version` unchanged at 10 s.
-- **Rejected:** 30 s (under 3x the measured 11.4 s fetch, on one machine); retrying a timed-out probe (a retry is stopped at the same point and never completes the fetch).
+- **Rejected:** 30 s (under 3x the measured 11.4 s fetch, on one machine); retrying a timed-out probe (no evidence a retry helps, and it doubles the wait).
 - **Reversal cost:** low
 - **Important:** yes, chosen on one measurement.
-- **Chosen by:** agent (the coordinator handed the question back)
+- **Chosen by:** user ("Reviewer model checks may take up to 60 s; the version check stays at 10 s.")
 
 ### S4: An unresolvable configured model counts as unusable
 
@@ -67,7 +67,7 @@ DECISION_MAKING: important
 - **Rejected:** Keep the `subagent` fallback for it (the same silent same-family review for a typo in the model name).
 - **Reversal cost:** low
 - **Important:** yes, changes behaviour users see.
-- **Chosen by:** agent (the coordinator handed the question back)
+- **Chosen by:** user ("Configured reviewer model not found and nothing else allowed: stop loudly.")
 
 ## Release Notes
 
