@@ -2,6 +2,33 @@
 
 ## MODIFIED Requirements
 
+### Requirement: sw reports its version and interface version
+`sw version --json` SHALL print exactly one JSON object on stdout with `version`, the Specwright version the binary was built from (the `VERSION` file at build time), and `interface`, a positive integer that changes whenever a command's arguments, JSON output or exit codes change incompatibly. It SHALL exit 0. This change sets `interface` to 4: `sw review select` now exits 1 with `reviewer_unavailable` where it returned `subagent`.
+
+#### Scenario: Version report of a CI build
+- **WHEN** `sw version --json` runs on a binary CI built from a tree whose `VERSION` reads `0.23.0`
+- **THEN** stdout is one JSON object with `"version": "0.23.0"` and `"interface": 4`, stderr is empty and the exit status is 0
+
+#### Scenario: Unknown command or flag
+- **WHEN** `sw` runs with no arguments, an unknown command such as `sw frobnicate`, or `sw version --bogus`
+- **THEN** it prints a usage line naming the valid commands on stderr, prints nothing on stdout and exits 2
+
+### Requirement: Skills check the project version before running sw
+Before building the `<sw>` path, a skill SHALL check that the project's `VERSION` is `x.y.z` with an optional pre-release or build suffix and stop otherwise. Before the first other command of a run it SHALL run `<sw> version --json` with a 10-second tool timeout, and stop unless it exits 0 in time with one JSON object naming the project's version and interface 4.
+
+#### Scenario: VERSION is not a version
+- **WHEN** a skill reads `VERSION` holding `../../planted/.specwright/bin/0.38.0`
+- **THEN** the skill tells the agent to stop before building any path and to tell the user to rerun the install prompt, and no process is started from that value
+
+#### Scenario: The version probe hangs or floods
+- **WHEN** the binary at `<sw>` does not answer `version --json` within 10 seconds, prints something other than one JSON object, or exits non-zero even with a matching JSON object
+- **THEN** the skill tells the agent to stop the probe, run no other `sw` command, and tell the user to rerun the install prompt
+
+#### Scenario: An older project with newer skills
+- **WHEN** user-level skills of this version serve a project whose binary reports interface 3 (a release before this change), a project at `0.38.0` whose binary reports interface 2, or a project at `0.37.0` whose binary reports interface 1
+- **THEN** the skill tells the agent to stop before any other `sw` command and to tell the user to update that project, and no command but `version --json` reaches the older binary
+
+
 ### Requirement: Long Windows arguments reach native tools whole
 On Windows a native tool SHALL receive every argument whole up to the OS command-line limit of 32,767 UTF-16 units, the terminating NUL included, so the longest accepted line has 32,766 units before its NUL. A command line over that limit SHALL be refused before the tool or the helper that would carry it starts. A line an older check refused and a line only the newer checks refuse SHALL keep their distinct outcomes, as the scenarios below give them.
 

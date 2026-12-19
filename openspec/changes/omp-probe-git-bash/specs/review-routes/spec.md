@@ -4,7 +4,7 @@
 
 
 ### Requirement: Reviewer routes are tried in the configured order
-Selection SHALL walk `review.order` (default `[codex, claude, omp]`), skip the current runtime's route and take the first available route. Built-ins retain their probes. A route that is installed but cannot be used (its probe fails or times out, its version is below the floor, its configured model is not found, its probe line is too long to start, or its workspace configuration is unsafe) SHALL be skipped with that reason. A probe line refused for any other reason SHALL stop selection with `internal_error`, as before this change, and no later route SHALL be probed. When selection passes over such a route to a later route in `review.order`, the result SHALL carry a `warning` naming each route passed over and its reason, in `review.order`, ahead of any other selection warning; a route skipped as not installed, not approved or the current runtime adds no clause. The warning belongs to the `select` output: the workflow SHALL show it to the user and in its report, and `run` SHALL NOT carry it into its receipt. When no route is left and at least one ordered route was skipped as unusable, selection SHALL exit 1 with `error: reviewer_unavailable`, a message naming each unusable route and its reason, and the skipped list, and the workflow SHALL stop and tell the user without dispatching the `specwright-reviewer` subagent. When no route is left only because every ordered route is not installed, not approved or the current runtime, or `review.cross_model` is `false`, the `specwright-reviewer` subagent SHALL review when installed. Otherwise the workflow SHALL stop and tell the user. FULL change design, roadmap baseline and pre-ship SHALL use this selection.
+Selection SHALL walk `review.order` (default `[codex, claude, omp]`), skip the current runtime's route and take the first available route. Built-ins retain their probes. A route that is installed but cannot be used (its probe fails or times out, its version is below the floor, its configured model is not found, its probe line is too long to start, or its workspace configuration is unsafe) SHALL be skipped with that reason. A probe line refused for any other reason SHALL stop selection with its error as before this change (`not_utf8` for a character no command line can carry, `internal_error` for a character a batch line cannot carry safely), and no later route SHALL be probed. When selection passes over such a route to a later route in `review.order`, the result SHALL carry a `warning` naming each route passed over and its reason, in `review.order`, ahead of any other selection warning; a route skipped as not installed, not approved or the current runtime adds no clause. The warning belongs to the `select` output: the workflow SHALL show it to the user and in its report, and `run` SHALL NOT carry it into its receipt. When no route is left and at least one ordered route was skipped as unusable, selection SHALL exit 1 with `error: reviewer_unavailable`, a message naming each unusable route and its reason, and the skipped list, and the workflow SHALL stop and tell the user without dispatching the `specwright-reviewer` subagent. When no route is left only because every ordered route is not installed, not approved or the current runtime, or `review.cross_model` is `false`, the `specwright-reviewer` subagent SHALL review when installed. Otherwise the workflow SHALL stop and tell the user. FULL change design, roadmap baseline and pre-ship SHALL use this selection.
 
 #### Scenario: Claude Code with Codex installed
 - **WHEN** the agent runs in Claude Code, `review.order` is unset, and `codex` is installed and its probe passes
@@ -46,9 +46,13 @@ Selection SHALL walk `review.order` (default `[codex, claude, omp]`), skip the c
 - **WHEN** the agent runs in Claude Code, `review.order` is `[omp, claude, codex, agy]`, `omp`'s model probe times out, `codex`'s `--version` probe exits 2, and the approved `agy` passes its probes with a non-Gemini `review.models.agy`
 - **THEN** the selected route is `agy`, and `warning` holds the `omp` clause, then the `codex` clause, then the non-Gemini model warning, with no clause for `claude`
 
-#### Scenario: A probe line refused for another reason
-- **WHEN** on Windows `omp` resolves to `omp.cmd`, the configured model holds a character a batch line cannot carry safely, and `codex` follows in `review.order`
+#### Scenario: A probe line refused for an unsafe batch character
+- **WHEN** on Windows `omp` resolves to `omp.cmd`, the configured model holds `%`, and `codex` follows in `review.order`
 - **THEN** selection stops with `internal_error`, and `codex` is never probed
+
+#### Scenario: A probe line that cannot be represented
+- **WHEN** the configured OMP model holds a NUL character, and `codex` follows in `review.order`
+- **THEN** selection stops with `not_utf8`, and `codex` is never probed
 
 #### Scenario: A saved selection with a warning
 - **WHEN** `sw review run --selection <file>` reads a selection saved with a `warning`, and another saved without one
@@ -143,6 +147,10 @@ A failed probe's reason SHALL read `probe failed: <probe> <cause> (<resolved pat
 - **WHEN** the launch helper starts but cannot start the resolved `omp`, writes `bounded: cannot start <path>: <error>` and exits 127
 - **THEN** `omp` is skipped with a reason ending `exited 127: bounded: cannot start <path>: <error> (<resolved path>)`, so the start error shows
 
+#### Scenario: A launch diagnostic longer than the cut
+- **WHEN** the launch helper cannot start an `omp` whose resolved path is 300 characters long, and writes `bounded: cannot start <path>: access denied`
+- **THEN** the reason holds at most 200 characters of that line, cut in the middle, so it begins `bounded: cannot start` and ends `access denied`
+
 #### Scenario: A probe that exits 127 itself
 - **WHEN** `omp models find` starts, writes `omp: helper missing` to stderr and exits 127
 - **THEN** `omp` is skipped with a reason ending `exited 127: omp: helper missing (<resolved path>)`
@@ -159,7 +167,7 @@ A route probe SHALL bound its stdout and its stderr at 1 MiB each. A probe past 
 - **THEN** selection exits 1 with `error: reviewer_unavailable`, and `omp` is listed as skipped with `probe failed: omp models find wrote too much to stdout (<resolved path>)`
 
 ### Requirement: Probe text in a reason is bounded
-Text a probe printed (its last stderr line, or its version line in a version-floor reason) SHALL appear in a reason as one line, with control characters replaced by spaces, cut to at most 200 characters. The version comparison SHALL read the whole version line, not the cut text.
+Text a probe printed (its last stderr line, or its version line) SHALL appear in a reason as one line, with control characters replaced by spaces, at most 200 characters, cut in the middle so its start and its end both stay. A version-floor reason SHALL name the parsed version when one parses, and the cut line only when none does.
 
 #### Scenario: A short stderr line
 - **WHEN** `omp models find` exits 3 and its last stderr line is `catalog locked`
@@ -168,6 +176,10 @@ Text a probe printed (its last stderr line, or its version line in a version-flo
 #### Scenario: A long stderr line with control characters
 - **WHEN** `omp models find` exits 3 and its last stderr line is 5,000 characters holding an escape character and a tab
 - **THEN** the reason carries at most 200 characters of that line, with no control characters
+
+#### Scenario: A version past the cut
+- **WHEN** `omp --version` prints one line of 4,000 characters of banner followed by `omp/18.18.0`
+- **THEN** `omp` is skipped with a version-floor reason naming `18.18.0` and the required version
 
 #### Scenario: An oversized version line
 - **WHEN** `omp --version` exits 0 and prints one 5,000-character line that holds no version

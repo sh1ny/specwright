@@ -14,7 +14,8 @@ This is a bug fix outside the M11 scope; it serves no milestone exit criterion.
 - The model probes that may refresh a CLI's catalog (`omp config get modelRoles`, `omp models find`, `agy models`) get a 60-second deadline. The `--version` probe keeps 10 seconds.
 - Every failed probe names its real cause: `took longer than <n>s`, `could not start` with the start error, the launch helper ending without an exit status, or `exited <code>` with the last stderr line. Each reason names the resolved executable path.
 - **BREAKING:** When a route in `review.order` is installed but cannot be used (failed probe, too old, unresolvable model, unrepresentable probe line, unsafe workspace config) and no later route in the order is selected, `sw review select` exits 1 with `error: reviewer_unavailable`, the message and the skipped list, instead of returning `subagent`. `subagent` stays the result when every ordered route is only missing, unapproved or the current runtime, or `review.cross_model` is false.
-- When selection passes over an unusable route to a later route in the order, the result carries a `warning` naming the route passed over and its reason. The review skill shows it to the user and in the receipt.
+- **BREAKING:** `sw version --json` reports `interface` 4, and every skill that runs `sw` requires interface 4. A skill of this version stops on an older binary instead of receiving `subagent` where the new binary stops. This is not a release-version bump.
+- When selection passes over an unusable route to a later route in the order, the result carries a `warning` naming the route passed over and its reason. The review skill shows it to the user and in the skill's report; `run` keeps its own agy non-Gemini warning beside the receipt as today, and no warning goes into the receipt itself.
 - The review skill stops on `reviewer_unavailable`, shows the reasons and tells the user how to fix the route or change `review.order`; it never dispatches the subagent for it.
 
 ## Capabilities
@@ -26,11 +27,11 @@ None.
 ### Modified Capabilities
 
 - `review-routes`: selection stops instead of falling back to the subagent when an ordered route is installed but unusable; a fallback to a later ordered route is announced; probe failures name their cause and executable; model probes get a longer deadline.
-- `native-cli`: the long-line probe scenarios stop with `reviewer_unavailable` when no later route remains, and a newly refused probe line names the refusal instead of `exited 127`.
+- `native-cli`: `sw` reports interface 4 and skills require it; the long-line probe scenarios stop with `reviewer_unavailable` when no later route remains, and a newly refused probe line names the refusal instead of `exited 127`.
 
 ## Impact
 
-`cli/lib/src/review/run.dart` (`_select`, `_probe`, `_probeCommand`, `_resolveOmpModel`, `_resolveAgyModels`), the review-routes evals and Dart route tests, `skills/specwright-review/references/routes.md`, the reviewer settings docs. No new dependency, no settings key, no version bump.
+`cli/lib/src/review/run.dart` (`_select`, `_probe`, `_probeCommand`, `_resolveOmpModel`, `_resolveAgyModels`), the review-routes evals and Dart route tests, `skills/specwright-review/references/routes.md`, the reviewer settings docs; the `sw` interface number (`cli/lib/src/commands/version.dart`), the interface line of every skill that runs `sw`, the interface pin and version tests. No new dependency, no settings key, no release-version bump.
 
 ## Decision Making
 

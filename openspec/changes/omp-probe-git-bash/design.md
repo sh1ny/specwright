@@ -41,7 +41,7 @@ Constraints: ADR 0007 defines selection as "a probe failure ... means unavailabl
 
 ### D1: Classify each skipped route as absent or unusable at the point it is skipped
 
-- **Choice:** `_select` records, beside each skipped route, whether it is absent (`current runtime`, `not installed`, agy not approved or its approved executable missing) or unusable (every other reason: a failed or timed-out probe, version floor, model not found, a probe line refused for length, agy workspace config). A probe line refused for any other reason (`_isLengthRefusal` false, `cli/lib/src/review/run.dart:186-188`) keeps propagating as `internal_error` and no later route is probed, as `evals/review-routes/test_review_run.py:2083-2092` pins. Unusable routes drive D2 and D3. The skipped list's JSON shape stays `{route, reason}`. The rule holds for every runtime, Antigravity included: the review-routes delta narrows the Antigravity host's `subagent` scenario to absent routes (`openspec/specs/review-routes/spec.md:402-404`).
+- **Choice:** `_select` records, beside each skipped route, whether it is absent (`current runtime`, `not installed`, agy not approved or its approved executable missing) or unusable (every other reason: a failed or timed-out probe, version floor, model not found, a probe line refused for length, agy workspace config). A probe line refused for any other reason (`_isLengthRefusal` false, `cli/lib/src/review/run.dart:186-188`) keeps propagating with its own error and no later route is probed: an `Unrepresentable` line (a NUL or lone surrogate, `cli/lib/src/process/launch.dart:96-116`) maps to `not_utf8` through `VcsStop.refusal` (`cli/lib/src/commands/review.dart:20-35`, `cli/lib/src/vcs/stop.dart:20-35`), and an unsafe batch character stays `internal_error` (`evals/review-routes/test_review_run.py:2083-2092`). Unusable routes drive D2 and D3. The skipped list's JSON shape stays `{route, reason}`. The rule holds for every runtime, Antigravity included: the review-routes delta narrows the Antigravity host's `subagent` scenario to absent routes (`openspec/specs/review-routes/spec.md:402-404`).
 - **Rejected:** match reason strings after the loop, because a reason worded differently later would silently change which routes block; add a `kind` field to every skipped entry, because receipts and stored selections would change shape for no reader.
 - **Reversal cost:** low.
 - **Important:** no.
@@ -73,11 +73,19 @@ Constraints: ADR 0007 defines selection as "a probe failure ... means unavailabl
 
 ### D5: One probe-failure formatter
 
-- **Choice:** a single function builds every failure reason from the probe's label (`--version`, `omp models find`, ...), the resolved path and the `BoundedResult`: deadline → `took longer than <n>s`; the helper's start error → `could not start: <error>`; a target the helper could not start is the helper's exit 127 with its `bounded: cannot start` line, reported as such by the exit rule below, with no guess at who wrote the line; helper exit → `the launch helper ended before it reported an exit status`; output past the cap and held pipes keep today's wording; non-zero exit → `exited <code>` plus `: <last non-empty stderr line>`. Shape: `probe failed: <label> <cause> (<path>)`. Exit 0 is then read by each probe's expected shape: `omp config get modelRoles` needs a JSON object whose `value` is an object, else `printed no role map`; `omp models find` needs a JSON list, or an object whose `models` is a list, else `printed no model list` (today `{"models": {}}` falls through to "not found", `cli/lib/src/review/run.dart` `_resolveOmpModel`); `agy models` output is read as today (`parseAgyModelsOutput`, first token of each line) and keeps `returned no models`: its line format is not defined well enough to call an answer malformed, and this change does not take that on. A well-formed answer without the role or model stays `Model "<m>" not found`. Probe text in a reason (the stderr line, and the version line in `_ompFloorReason`/`_agyFloorReason`) is cut to 200 characters with control characters replaced by spaces; the version comparison reads the whole line. An explicit `run` whose `--version` probe failed keeps its `omp_too_old`/`agy_too_old` error code and appends the probe reason to the message.
+- **Choice:** a single function builds every failure reason from the probe's label (`--version`, `omp models find`, ...), the resolved path and the `BoundedResult`: deadline → `took longer than <n>s`; the helper's start error → `could not start: <error>`; a target the helper could not start is the helper's exit 127 with its `bounded: cannot start` line, reported as such by the exit rule below, with no guess at who wrote the line; helper exit → `the launch helper ended before it reported an exit status`; output past the cap and held pipes keep today's wording; non-zero exit → `exited <code>` plus `: <last non-empty stderr line>`. Shape: `probe failed: <label> <cause> (<path>)`. Exit 0 is then read by each probe's expected shape: `omp config get modelRoles` needs a JSON object whose `value` is an object, else `printed no role map`; `omp models find` needs a JSON list, or an object whose `models` is a list, else `printed no model list` (today `{"models": {}}` falls through to "not found", `cli/lib/src/review/run.dart` `_resolveOmpModel`); `agy models` output is read as today (`parseAgyModelsOutput`, first token of each line) and keeps `returned no models`: its line format is not defined well enough to call an answer malformed, and this change does not take that on. A well-formed answer without the role or model stays `Model "<m>" not found`. Probe text in a reason (the stderr line, and an unparseable version line) has control characters replaced by spaces and is cut to 200 characters in the middle (first 100, `...`, last 97), so a launcher line keeps both `bounded: cannot start` and its error, and a long line keeps its end. A version-floor reason names the version `_extractVersion` parsed from the whole line (`cli/lib/src/review/run.dart:2604-2610`) when there is one, and the cut line only when none parses. An explicit `run` whose `--version` probe failed keeps its `omp_too_old`/`agy_too_old` error code and appends the probe reason to the message.
 - **Rejected:** copy all of stderr, because it reaches agent context and receipts without a bound; change the explicit run's error code to a new `probe_failed`, because `native-cli` pins `omp_too_old` for the long-line cases (`cli/test/review/routes_test.dart:645-665`).
 - **Reversal cost:** low.
 - **Important:** yes, changes what users see.
 - **Chosen by:** agent
+
+### D8: `sw` interface 4
+
+- **Choice:** raise `interfaceVersion` from 3 to 4 (`cli/lib/src/commands/version.dart:22`), because `sw review select` now exits 1 with `reviewer_unavailable` where it returned `subagent`, an incompatible change to a command result; the file's own rule says such a change raises the number rather than listing exceptions (`:8-21`). Every skill that runs `sw` requires interface 4 and names 3, 2 or 1 as an older project; `skills/specwright-pr/SKILL.md`'s `interface 4` line and `evals/cli/test_sw_interface_pin.py` keep them equal. `updateInterface`, which the install prompt drives, is a separate number and stays 3. The release version is not bumped here.
+- **Rejected:** keep interface 3, because a skill of this version on an older interface-3 binary would get `subagent` after an unusable reviewer and dispatch the same-family review this change removes.
+- **Reversal cost:** medium (every skill's interface line).
+- **Important:** yes, binds the skill-to-binary contract.
+- **Chosen by:** user ("Owner chose A: one more scoped design pass with all five round-4 repairs, including the interface bump 3 to 4")
 
 ### D6: Test seam for probe results
 
@@ -101,6 +109,7 @@ Constraints: ADR 0007 defines selection as "a probe failure ... means unavailabl
 | D4 | Deadlines | 10 s / 60 s, not a wall-clock bound | One shared; retry | low | yes | agent |
 | D5 | Failure reasons | One formatter, path, bounded stderr line; malformed answers named per probe | Whole stderr; new run error code | low | yes | agent |
 | D6 | Test seam | Injected probe runner | Sleeping fake | low | no | agent |
+| D8 | `sw` interface | 4, skills require it | Keep 3 | medium | yes | user |
 
 ## Assumptions
 
@@ -116,7 +125,7 @@ Constraints: ADR 0007 defines selection as "a probe failure ... means unavailabl
 - **C3:** The model probes are not retried on a timeout: no evidence shows a retry helps (A3), and it doubles selection's worst case. Kind: rejected alternative. Destination: doc comment: cli/lib/src/review/run.dart _modelProbeTimeout
 - **C5:** Windows length refusals keep their two outcomes: a line an older check refused stays `not_utf8` on an explicit run and `unrepresentable command line: <path>` in selection; a line only the newer checks refuse is a failed start (`omp_too_old` on an explicit run, `could not start` in selection). The shared formatter must not merge them. Kind: invariant. Destination: spec: specs/native-cli/spec.md → Requirement: Long Windows arguments reach native tools whole
 - **C4:** Probe text in a reason (stderr line, version line) is one line, control characters replaced by spaces, at most 200 characters; it reaches agent context, receipts, `reviewer_unavailable` messages and warnings. Kind: invariant. Destination: spec: specs/review-routes/spec.md → Requirement: Probe text in a reason is bounded
-- **C6:** Only a probe line refused for length makes a route unusable; any other refusal stops selection with `internal_error` and probes no later route. Kind: invariant. Destination: spec: specs/review-routes/spec.md → Requirement: Reviewer routes are tried in the configured order
+- **C6:** Only a probe line refused for length makes a route unusable; any other refusal stops selection with its own error (`not_utf8` or `internal_error`) and probes no later route. Kind: invariant. Destination: spec: specs/review-routes/spec.md → Requirement: Reviewer routes are tried in the configured order
 
 <!-- ===== LIGHT tier ends here. ===== -->
 
@@ -184,7 +193,7 @@ sequenceDiagram
 | Queue / buffer / cache / transfer | Bound | At the bound | Timeout | At 10x / 100x |
 |---|---|---|---|---|
 | Probe stdout / stderr | 1 MiB each (unchanged) | `wrote too much to <stream>` | 10 s / 60 s | Routes are a handful; no growth |
-| Probe text (stderr line, version line) in a reason | 200 characters | Cut | n/a | n/a |
+| Probe text (stderr line, unparseable version line) in a reason | 200 characters | Cut in the middle | n/a | n/a |
 | Selection time | Sum of probe deadlines per route tried, plus launcher stop and drain time, plus the agy route's `git rev-parse --show-toplevel` (no deadline of its own, `cli/lib/src/review/run.dart:383-395`, `:2437-2453`), unchanged here | Routes skipped in order | 70 s of deadlines per OMP route (D4); no total bound | n/a |
 
 ## Flow & State Gaps (FULL)
@@ -212,5 +221,5 @@ sequenceDiagram
 
 ## ADRs
 
-- **In force, constraining this change:** 0007 (route selection, fail closed), 0051 (subagent stays in the running harness).
-- **To record during apply:** 0054, "An unusable reviewer route stops selection", superseding the part of 0007's first Decision bullet that sends selection on to the subagent after a probe failure. Update the architecture index row for `specwright-review` + `sw review` to cite 0054.
+- **In force, constraining this change:** 0007 (route selection, fail closed), 0051 (subagent stays in the running harness), 0042 (skills and `sw` at interface 3, raised on an incompatible result change).
+- **To record during apply:** 0054, "An unusable reviewer route stops selection", superseding the part of 0007's first Decision bullet that sends selection on to the subagent after a probe failure. It also records D8, interface 4, superseding 0042's interface number (not its mechanism). Update the architecture index rows for `specwright-review` + `sw review` and for the `sw` native CLI to cite 0054, and the 0042 index entry to name it superseded in part.
