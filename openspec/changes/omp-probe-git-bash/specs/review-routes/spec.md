@@ -133,7 +133,7 @@ The `--version` probe SHALL have a 10-second deadline. The model probes, which m
 - **THEN** it is stopped, and `omp` is skipped with a reason naming `omp models find`, the resolved path and `took longer than 60s`, never `exited 127`
 
 ### Requirement: Probe failures name their cause
-A failed probe's reason SHALL read `probe failed: <probe> (<resolved path>): <cause>`, where the cause is `took longer than <n>s`, `could not start: <start error>`, a launch helper that ended without the probe's exit status, `exited <code>` followed by `: <last non-empty stderr line>` when there is one, or a malformed answer. A probe that ends without an exit status SHALL NOT be reported with an exit code. Probes SHALL receive the environment `sw` received.
+A failed probe's reason SHALL read `probe failed: <probe> (<resolved path>): <cause>`, where the cause is `took longer than <n>s`, `could not start: <start error>`, a launch helper that ended without the probe's exit status, `exited, but a process it started kept its output open`, `exited <code>` followed by `: <last non-empty stderr line>` when there is one, or a malformed answer. A probe that ends without an exit status SHALL NOT be reported with an exit code.
 
 #### Scenario: A model probe that exits non-zero with stderr
 - **WHEN** `omp models find` writes `catalog locked` to stderr and exits 3
@@ -154,6 +154,13 @@ A failed probe's reason SHALL read `probe failed: <probe> (<resolved path>): <ca
 #### Scenario: A probe that exits 127 itself
 - **WHEN** `omp models find` starts, writes `omp: helper missing` to stderr and exits 127
 - **THEN** `omp` is skipped with a reason ending `exited 127: omp: helper missing`
+
+#### Scenario: A probe exits but a descendant holds its output open
+- **WHEN** `omp models find` exits 0 with a valid model list but a descendant keeps its output open past the launcher's reader grace period
+- **THEN** `omp` is skipped with `probe failed: omp models find (<resolved path>): exited, but a process it started kept its output open`, and the model list is not accepted
+
+### Requirement: Probes receive the environment sw received
+Route probes SHALL receive the environment `sw` received, unchanged.
 
 #### Scenario: Git Bash temp directory form
 - **WHEN** `sw review select` runs with `TMPDIR` set to a POSIX-form path such as `/f/Temp` and the `omp` probes pass
