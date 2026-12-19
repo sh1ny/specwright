@@ -167,14 +167,18 @@ A route probe SHALL bound its stdout and its stderr at 1 MiB each. A probe past 
 - **THEN** selection exits 1 with `error: reviewer_unavailable`, and `omp` is listed as skipped with `probe failed: omp models find (<resolved path>): wrote too much to stdout`
 
 ### Requirement: An explicit run keeps its version-floor stop on a failed probe
-An explicit `sw review run --route omp` or `--route agy` whose `--version` probe ran and failed SHALL stop with `omp_too_old` or `agy_too_old`, its message carrying the probe's bounded reason, start no reviewer and never move to another route. A probe line refused before it starts SHALL keep its error as before (`not_utf8` for the older Windows length check). Explicit `codex` and `claude` runs SHALL behave as before this change.
+An explicit `sw review run --route omp` or `--route agy` whose `--version` probe returns a failed result (start errors included) SHALL stop with `omp_too_old` or `agy_too_old`, its message carrying the probe's bounded reason, start no reviewer and never move to another route. A refusal the launcher throws instead of returning a result SHALL keep its error as before (`not_utf8` for the older Windows length check). Explicit `codex` and `claude` runs SHALL behave as before this change.
 
 #### Scenario: An explicit omp run whose version probe floods stdout
 - **WHEN** `sw review run --route omp` runs and `omp --version` prints 1.5 MiB on stdout
 - **THEN** the run exits 1 with `error: omp_too_old`, its message carries `probe failed: --version (<resolved path>): wrote too much to stdout`, and OMP is never started for the review
 
+#### Scenario: An explicit omp run whose launch helper cannot start
+- **WHEN** `sw review run --route omp` runs and the launch helper for `omp --version` returns a start error
+- **THEN** the run exits 1 with `error: omp_too_old`, its message carries `probe failed: --version (<resolved path>): could not start: <bounded error>`, not `version unknown`, and no reviewer starts
+
 ### Requirement: Every variable field of a skip reason is bounded
-Each variable field of a skip or stop reason SHALL be bounded on its own, with control characters replaced by spaces and a middle cut (`...`) that keeps its start and its end: a path at most 120 characters, and probe text (stderr, version) or a start error at most 200. The probe name and the cause class (such as `exited <code>` or `is below required <floor>`) SHALL never be cut.
+Each variable field of a skip or stop reason SHALL be bounded on its own, with control characters replaced by spaces and a middle cut (`...`) that keeps its start and its end: a path at most 120 characters; probe text (stderr, version), a start error or a configured model name at most 200, for display only. The probe name and the cause class (such as `exited <code>` or `is below required <floor>`) SHALL never be cut. A refusal the launcher throws keeps its existing message, outside this bound.
 
 #### Scenario: A short stderr line
 - **WHEN** `omp models find` exits 3 and its last stderr line is `catalog locked`
@@ -183,6 +187,14 @@ Each variable field of a skip or stop reason SHALL be bounded on its own, with c
 #### Scenario: A long stderr line with control characters
 - **WHEN** `omp models find` exits 3 and its last stderr line is 5,000 characters holding an escape character and a tab
 - **THEN** the reason holds `exited 3:`, at most 200 characters of that line ending with its end, and no control characters
+
+#### Scenario: A long configured role that is not found
+- **WHEN** `review.models.omp` is `@` followed by 5,000 `a` characters, `omp config get modelRoles --json` answers a valid role map holding the role's 200-character display form but not the whole role, and `codex` follows in `review.order`
+- **THEN** `omp` is skipped and `codex` selected, and `omp`'s reason in `skipped` and in the `warning` begins `Model "@`, holds at most 200 characters of the name and ends `" not found`
+
+#### Scenario: A long configured role that exists
+- **WHEN** `review.models.omp` is `@` followed by 5,000 `a` characters and the role map holds that whole role
+- **THEN** the selected route is `omp`
 
 #### Scenario: A long path and a long stderr line
 - **WHEN** `omp models find` at a 300-character resolved path exits 3 and its last stderr line is 5,000 characters

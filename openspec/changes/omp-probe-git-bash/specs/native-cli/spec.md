@@ -74,7 +74,7 @@ On Windows a native tool SHALL receive every argument whole up to the OS command
 
 #### Scenario: An explicit omp run whose version probe is over the limit
 - **WHEN** on Windows `sw review run --route omp` runs and the `omp --version` probe's command line is more than 32,767 visible units as given, or once `omp` resolves to a native executable
-- **THEN** the review reports `not_utf8`, exit 1, with a message naming the command line, not `omp_too_old`, and the review invocation never starts
+- **THEN** the review reports `not_utf8`, exit 1, with its existing message naming the command line in full (the probe-reason bounds do not apply to a thrown refusal), not `omp_too_old`, and the review invocation never starts
 
 #### Scenario: An explicit omp run whose resolved version probe is exactly at the limit
 - **WHEN** on Windows `sw review run --route omp` runs and the resolved native `omp --version` probe line is exactly 32,767 visible units
