@@ -76,8 +76,9 @@ Reviewer selection no longer swaps a configured reviewer for a same-family subag
 
 ### Fixed
 
-- The OMP model probe waits up to 60 seconds, so a stale model catalog no longer makes every OMP review fall back; a failed probe names its cause (timeout, start failure, exit status with the last stderr line) and the executable (#PR).
+- The OMP model probe waits up to 60 seconds, so a stale model catalog no longer makes every OMP review fall back; a failed probe names its cause (timeout, start failure, exit status with the last stderr line) and the executable (#384).
 
 ### Changed
 
-- `sw review select` exits 1 with `reviewer_unavailable` when a reviewer in `review.order` is installed but unusable and no later reviewer in the order can run, instead of selecting the `specwright-reviewer` subagent; passing over such a reviewer to a later one adds a `warning` (#PR).
+- `sw review select` exits 1 with `reviewer_unavailable` when a reviewer in `review.order` is installed but unusable and no later reviewer in the order can run, instead of selecting the `specwright-reviewer` subagent; passing over such a reviewer to a later one adds a `warning` (#384).
+- `sw version --json` reports interface 4, and every skill that runs `sw` requires it; a project whose `sw` reports interface 3 or older is told to update (#384).

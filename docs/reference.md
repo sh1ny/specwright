@@ -33,6 +33,8 @@ The workflow skills keep shared rules and settings in `SKILL.md`. Use its routin
 
 `review.routes` is validated before any CLI probe: malformed controls stop with `bad_route_setting`, known unsafe tools/flags with `route_setting_unsafe`. Unsupported YAML stops with `bad_settings`, naming its line. Extra `args` never override fixed isolation. Receipts expose effective `tools`, `disabled`, `extra_args` and `overlay`; OMP adds `policy_id` and `policy_sha256`.
 
+`sw review select` walks `review.order` and probes each installed reviewer: its `--version`, then for `omp` and `agy` its model list. Each probe failure names the probe, the resolved path and the cause (`exited 3: <last stderr line>`, `took longer than 60s`, `could not start: <error>`); a long path or message keeps its start and end around `...`. Model probes wait up to 60 seconds, because a CLI may refresh its model catalog before it answers. A route that is installed but fails its probe, its version floor or its model check is passed over. When a later route in `review.order` passes, `select` uses it and adds a `warning` naming each route passed over and why. When none passes, `select` stops with `reviewer_unavailable` and the reasons, and the review does not fall back to the `specwright-reviewer` agent. That agent reviews only when every route is the current harness, not installed or not approved, or when `review.cross_model` is `false`. To change the outcome, fix the reviewer it names or change `review.order`.
+
 Antigravity passes `--runtime agy` to `sw review select`. It skips `agy` with reason `current runtime` when `agy` is in `review.order`, and can use any other configured CLI reviewer below.
 
 | Route | Fixed/default controls | Optional settings |

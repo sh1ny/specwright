@@ -107,9 +107,9 @@
 
 ## 5. Documentation and release notes
 
-- [ ] 5.1 Update the reviewer-route how-to docs: a configured route that fails its check now stops selection with each reason unless a later ordered route passes, which then runs with a warning; model probes wait up to 60 s. Generic how-to only. Verify: `evals/cli/test_documents.py` passes in PR CI.
-- [ ] 5.2 Replace the `(#PR)` placeholders in the proposal's `## Release Notes` with the pull request number once it exists. Verify: `<sw> release notes --proposal openspec/changes/omp-probe-git-bash/proposal.md` exits 0.
-- [ ] 5.3 Run `python -m unittest evals/runner/test_suite_map.py` after the new test file is tracked, adding `cli/test/review/route_probe_test.dart` to `evals/suites.json` if no rule covers it. Verify: it passes.
+- [x] 5.1 Update the reviewer-route how-to docs: a configured route that fails its check now stops selection with each reason unless a later ordered route passes, which then runs with a warning; model probes wait up to 60 s. Generic how-to only. Verify: `evals/cli/test_documents.py` passes in PR CI.
+- [x] 5.2 Replace the `(#PR)` placeholders in the proposal's `## Release Notes` with the pull request number once it exists. Verify: `<sw> release notes --proposal openspec/changes/omp-probe-git-bash/proposal.md` exits 0.
+- [x] 5.3 Run `python -m unittest evals/runner/test_suite_map.py` after the new test file is tracked, adding `cli/test/review/route_probe_test.dart` to `evals/suites.json` if no rule covers it. Verify: it passes.
 
 ## Workflow follow-up
 
