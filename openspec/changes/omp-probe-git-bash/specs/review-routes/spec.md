@@ -47,11 +47,11 @@ Selection SHALL walk `review.order` (default `[codex, claude, omp]`), skip the c
 - **THEN** the selected route is `agy`, and `warning` holds the `omp` clause, then the `codex` clause, then the non-Gemini model warning, with no clause for `claude`
 
 #### Scenario: A probe line refused for an unsafe batch character
-- **WHEN** on Windows `omp` resolves to `omp.cmd`, the configured model holds `%`, and `codex` follows in `review.order`
+- **WHEN** on Windows `omp` resolves to `omp.cmd` whose `--version` passes, `review.models.omp` is `provider/a%b` so `omp models find a%b` would run, and an installed `codex` follows in `review.order`
 - **THEN** selection stops with `internal_error`, and `codex` is never probed
 
 #### Scenario: A probe line that cannot be represented
-- **WHEN** the configured OMP model holds a NUL character, and `codex` follows in `review.order`
+- **WHEN** `omp --version` passes, `review.models.omp` is `provider/a` + NUL + `b` so the `omp models find` argument holds the NUL, and an installed `codex` follows in `review.order`
 - **THEN** selection stops with `not_utf8`, and `codex` is never probed
 
 #### Scenario: A saved selection with a warning
@@ -133,7 +133,7 @@ The `--version` probe SHALL have a 10-second deadline. The model probes, which m
 - **THEN** it is stopped, and `omp` is skipped with a reason naming `omp models find`, the resolved path and `took longer than 60s`, never `exited 127`
 
 ### Requirement: Probe failures name their cause
-A failed probe's reason SHALL read `probe failed: <probe> <cause> (<resolved path>)`, where the cause is `took longer than <n>s`, `could not start: <start error>`, a launch helper that ended without the probe's exit status, `exited <code>` followed by `: <last non-empty stderr line>` when there is one, or a malformed answer. A probe that ends without an exit status SHALL NOT be reported with an exit code. Probes SHALL receive the environment `sw` received.
+A failed probe's reason SHALL read `probe failed: <probe> (<resolved path>): <cause>`, where the cause is `took longer than <n>s`, `could not start: <start error>`, a launch helper that ended without the probe's exit status, `exited <code>` followed by `: <last non-empty stderr line>` when there is one, or a malformed answer. A probe that ends without an exit status SHALL NOT be reported with an exit code. Probes SHALL receive the environment `sw` received.
 
 #### Scenario: A model probe that exits non-zero with stderr
 - **WHEN** `omp models find` writes `catalog locked` to stderr and exits 3
@@ -145,37 +145,44 @@ A failed probe's reason SHALL read `probe failed: <probe> <cause> (<resolved pat
 
 #### Scenario: A probe target the launch helper cannot start
 - **WHEN** the launch helper starts but cannot start the resolved `omp`, writes `bounded: cannot start <path>: <error>` and exits 127
-- **THEN** `omp` is skipped with a reason ending `exited 127: bounded: cannot start <path>: <error> (<resolved path>)`, so the start error shows
+- **THEN** `omp` is skipped with a reason ending `exited 127: bounded: cannot start <path>: <error>`, so the start error shows
 
 #### Scenario: A launch diagnostic longer than the cut
-- **WHEN** the launch helper cannot start an `omp` whose resolved path is 300 characters long, and writes `bounded: cannot start <path>: access denied`
-- **THEN** the reason holds at most 200 characters of that line, cut in the middle, so it begins `bounded: cannot start` and ends `access denied`
+- **WHEN** the launch helper cannot start an `omp` whose resolved path is 1,000 characters long, and writes `bounded: cannot start <path>: access denied`
+- **THEN** the reason is at most 500 characters, begins `probe failed: omp models find (` and ends `access denied`
 
 #### Scenario: A probe that exits 127 itself
 - **WHEN** `omp models find` starts, writes `omp: helper missing` to stderr and exits 127
-- **THEN** `omp` is skipped with a reason ending `exited 127: omp: helper missing (<resolved path>)`
+- **THEN** `omp` is skipped with a reason ending `exited 127: omp: helper missing`
 
 #### Scenario: Git Bash temp directory form
 - **WHEN** `sw review select` runs with `TMPDIR` set to a POSIX-form path such as `/f/Temp` and the `omp` probes pass
 - **THEN** the probes receive that `TMPDIR` value unchanged and the selected route is `omp`
 
 ### Requirement: Route probe output is bounded
-A route probe SHALL bound its stdout and its stderr at 1 MiB each. A probe past a bound SHALL be stopped and make its route unusable with reason `probe failed: <probe> wrote too much to <stream> (<resolved path>)`; selection then moves on in `review.order` or stops with `reviewer_unavailable`. A probe never fails a review run with `status: invalid`.
+A route probe SHALL bound its stdout and its stderr at 1 MiB each. A probe past a bound SHALL be stopped and make its route unusable with reason `probe failed: <probe> (<resolved path>): wrote too much to <stream>`. In `select`, the route is then passed over or selection stops with `reviewer_unavailable`. A probe never fails a review run with `status: invalid`.
 
 #### Scenario: A model probe floods stdout with no later route
 - **WHEN** `review.order` is `[omp]` and `omp models find` prints 1.5 MiB on stdout and exits 0
-- **THEN** selection exits 1 with `error: reviewer_unavailable`, and `omp` is listed as skipped with `probe failed: omp models find wrote too much to stdout (<resolved path>)`
+- **THEN** selection exits 1 with `error: reviewer_unavailable`, and `omp` is listed as skipped with `probe failed: omp models find (<resolved path>): wrote too much to stdout`
 
-### Requirement: Probe text in a reason is bounded
-Text a probe printed (its last stderr line, or its version line) SHALL appear in a reason as one line, with control characters replaced by spaces, at most 200 characters, cut in the middle so its start and its end both stay. A version-floor reason SHALL name the parsed version when one parses, and the cut line only when none does.
+### Requirement: An explicit run keeps its version-floor stop on a failed probe
+An explicit `sw review run --route omp` or `--route agy` whose `--version` probe fails SHALL stop with `omp_too_old` or `agy_too_old`, its message carrying the probe's bounded reason, start no reviewer and never move to another route. Explicit `codex` and `claude` runs SHALL behave as before this change.
+
+#### Scenario: An explicit omp run whose version probe floods stdout
+- **WHEN** `sw review run --route omp` runs and `omp --version` prints 1.5 MiB on stdout
+- **THEN** the run exits 1 with `error: omp_too_old`, its message carries `probe failed: --version (<resolved path>): wrote too much to stdout`, and OMP is never started for the review
+
+### Requirement: Every skip reason is bounded
+Every reason a route is skipped or stopped with SHALL be bounded once, where it is recorded: control characters replaced by spaces, then at most 500 characters, cut in the middle (`...`) so its start and its end both stay. The same bounded reason SHALL appear in `skipped`, warnings, `reviewer_unavailable` messages and explicit-run messages. A version-floor reason SHALL name the parsed version when one parses, else the version line; the version comparison SHALL read the whole version.
 
 #### Scenario: A short stderr line
 - **WHEN** `omp models find` exits 3 and its last stderr line is `catalog locked`
-- **THEN** the reason ends `exited 3: catalog locked (<resolved path>)`
+- **THEN** the reason ends `exited 3: catalog locked`
 
 #### Scenario: A long stderr line with control characters
 - **WHEN** `omp models find` exits 3 and its last stderr line is 5,000 characters holding an escape character and a tab
-- **THEN** the reason carries at most 200 characters of that line, with no control characters
+- **THEN** the reason is at most 500 characters, holds no control characters, begins `probe failed: omp models find` and ends with the end of that line
 
 #### Scenario: A version past the cut
 - **WHEN** `omp --version` prints one line of 4,000 characters of banner followed by `omp/18.18.0`
@@ -183,14 +190,18 @@ Text a probe printed (its last stderr line, or its version line) SHALL appear in
 
 #### Scenario: An oversized version line
 - **WHEN** `omp --version` exits 0 and prints one 5,000-character line that holds no version
-- **THEN** `omp` is skipped with a version-floor reason that carries at most 200 characters of that line
+- **THEN** `omp` is skipped with a version-floor reason of at most 500 characters that ends `is below required 18.19.0`
+
+#### Scenario: An oversized parsed version
+- **WHEN** `omp --version` prints `omp/18.18.0+` followed by 5,000 `a` characters
+- **THEN** `omp` is skipped with a reason of at most 500 characters that begins `version 18.18.0+` and ends `is below required 18.19.0`
 
 ### Requirement: Malformed model probe answers are named, not read as a missing model
 An OMP model probe that exits 0 with an answer not of its expected shape (`omp config get modelRoles`: an object whose `value` is a role object; `omp models find`: a model list, bare or as `models`) SHALL make the route unusable with a reason naming the probe, what it lacked and the resolved path. A well-formed answer without the configured role or model SHALL give `Model "<model>" not found`. `agy models` output is read as before this change.
 
 #### Scenario: models find answers with an object instead of a list
 - **WHEN** `omp models find` exits 0 and prints `{"models": {}}`
-- **THEN** `omp` is skipped with `probe failed: omp models find printed no model list (<resolved path>)`, not `Model "<model>" not found`
+- **THEN** `omp` is skipped with `probe failed: omp models find (<resolved path>): printed no model list`, not `Model "<model>" not found`
 
 #### Scenario: A well-formed role map without the role
 - **WHEN** `omp config get modelRoles --json` exits 0 with roles `default` and `slow` and `review.models.omp` is `@nosuchrole`
@@ -198,5 +209,5 @@ An OMP model probe that exits 0 with an answer not of its expected shape (`omp c
 
 #### Scenario: A role answer that is not a role map
 - **WHEN** `omp config get modelRoles --json` exits 0 and prints `{"value": "default"}`
-- **THEN** `omp` is skipped with `probe failed: omp config get modelRoles printed no role map (<resolved path>)`
+- **THEN** `omp` is skipped with `probe failed: omp config get modelRoles (<resolved path>): printed no role map`
 
