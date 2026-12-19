@@ -4,7 +4,7 @@
 
 
 ### Requirement: Reviewer routes are tried in the configured order
-Selection SHALL walk `review.order` (default `[codex, claude, omp]`), skip the current runtime's route and take the first available route. Built-ins retain their probes. A route that is installed but cannot be used (its probe fails or times out, its version is below the floor, its configured model is not found, its probe line is too long to start, or its workspace configuration is unsafe) SHALL be skipped with that reason. A probe line refused for any other reason SHALL stop selection with its error as before this change (`not_utf8` for a character no command line can carry, `internal_error` for a character a batch line cannot carry safely), and no later route SHALL be probed. When selection passes over such a route to a later route in `review.order`, the result SHALL carry a `warning` naming each route passed over and its reason, in `review.order`, ahead of any other selection warning; a route skipped as not installed, not approved or the current runtime adds no clause. The warning belongs to the `select` output: the workflow SHALL show it to the user and in its report, and `run` SHALL NOT carry it into its receipt. When no route is left and at least one ordered route was skipped as unusable, selection SHALL exit 1 with `error: reviewer_unavailable`, a message naming each unusable route and its reason, and the skipped list, and the workflow SHALL stop and tell the user without dispatching the `specwright-reviewer` subagent. When no route is left only because every ordered route is not installed, not approved or the current runtime, or `review.cross_model` is `false`, the `specwright-reviewer` subagent SHALL review when installed. Otherwise the workflow SHALL stop and tell the user. FULL change design, roadmap baseline and pre-ship SHALL use this selection.
+Selection SHALL walk `review.order` (default `[codex, claude, omp]`), skip the current runtime's route and take the first available route. Built-ins retain their probes. A route that is installed but cannot be used (its probe fails or times out, its version is below the floor, its configured model is not found, its probe line is too long to start, or its workspace configuration is unsafe) SHALL be skipped with that reason. A probe line refused for any other reason SHALL stop selection with its error as before this change (`not_utf8` for a character no command line can carry, `internal_error` for a character a batch line cannot carry safely), and no later route SHALL be probed. When selection passes over such a route to a later route in `review.order`, the result SHALL carry a `warning` naming each route passed over and its reason, in `review.order`, ahead of any other selection warning; a route skipped as not installed, not approved or the current runtime adds no clause. The warning belongs to the `select` output: the workflow SHALL show it to the user and in its report, and `run` SHALL NOT carry it into its receipt or its own output. `run` SHALL make its own agy non-Gemini warning beside the receipt, from its own settings, as before this change. When no route is left and at least one ordered route was skipped as unusable, selection SHALL exit 1 with `error: reviewer_unavailable`, a message naming each unusable route and its reason, and the skipped list, and the workflow SHALL stop and tell the user without dispatching the `specwright-reviewer` subagent. When no route is left only because every ordered route is not installed, not approved or the current runtime, or `review.cross_model` is `false`, the `specwright-reviewer` subagent SHALL review when installed. Otherwise the workflow SHALL stop and tell the user. FULL change design, roadmap baseline and pre-ship SHALL use this selection.
 
 #### Scenario: Claude Code with Codex installed
 - **WHEN** the agent runs in Claude Code, `review.order` is unset, and `codex` is installed and its probe passes
@@ -55,8 +55,8 @@ Selection SHALL walk `review.order` (default `[codex, claude, omp]`), skip the c
 - **THEN** selection stops with `not_utf8`, and `codex` is never probed
 
 #### Scenario: A saved selection with a warning
-- **WHEN** `sw review run --selection <file>` reads a selection saved with a `warning`, and another saved without one
-- **THEN** both load as before this change, and neither run's receipt holds a `warning`
+- **WHEN** `sw review run --route agy --selection <file>` reads a selection saved with a `warning` holding an `omp` fallback clause and the non-Gemini warning, `review.models.agy` is non-Gemini, and another run reads a selection saved without a `warning`
+- **THEN** both load as before this change, neither receipt holds a `warning`, and the first run's own top-level `warning` holds the non-Gemini warning it makes itself and no `omp` clause
 
 ### Requirement: An OMP model that cannot be resolved makes OMP unavailable
 The OMP route SHALL pass `review.models.omp` (default `@default`, an OMP role or a `<provider>/<id>` selector) as its model. When OMP reports that the model is not found, OMP SHALL count as unusable: selection SHALL move to the next route in `review.order`, or stop with `reviewer_unavailable` when none is left.
@@ -149,7 +149,7 @@ A failed probe's reason SHALL read `probe failed: <probe> (<resolved path>): <ca
 
 #### Scenario: A launch diagnostic longer than the cut
 - **WHEN** the launch helper cannot start an `omp` whose resolved path is 1,000 characters long, and writes `bounded: cannot start <path>: access denied`
-- **THEN** the reason is at most 500 characters, begins `probe failed: omp models find (` and ends `access denied`
+- **THEN** the reason holds at most 120 characters of the path in its parentheses, then `exited 127: `, then at most 200 characters of the helper's line that begin `bounded: cannot start` and end `access denied`
 
 #### Scenario: A probe that exits 127 itself
 - **WHEN** `omp models find` starts, writes `omp: helper missing` to stderr and exits 127
@@ -167,14 +167,14 @@ A route probe SHALL bound its stdout and its stderr at 1 MiB each. A probe past 
 - **THEN** selection exits 1 with `error: reviewer_unavailable`, and `omp` is listed as skipped with `probe failed: omp models find (<resolved path>): wrote too much to stdout`
 
 ### Requirement: An explicit run keeps its version-floor stop on a failed probe
-An explicit `sw review run --route omp` or `--route agy` whose `--version` probe fails SHALL stop with `omp_too_old` or `agy_too_old`, its message carrying the probe's bounded reason, start no reviewer and never move to another route. Explicit `codex` and `claude` runs SHALL behave as before this change.
+An explicit `sw review run --route omp` or `--route agy` whose `--version` probe ran and failed SHALL stop with `omp_too_old` or `agy_too_old`, its message carrying the probe's bounded reason, start no reviewer and never move to another route. A probe line refused before it starts SHALL keep its error as before (`not_utf8` for the older Windows length check). Explicit `codex` and `claude` runs SHALL behave as before this change.
 
 #### Scenario: An explicit omp run whose version probe floods stdout
 - **WHEN** `sw review run --route omp` runs and `omp --version` prints 1.5 MiB on stdout
 - **THEN** the run exits 1 with `error: omp_too_old`, its message carries `probe failed: --version (<resolved path>): wrote too much to stdout`, and OMP is never started for the review
 
-### Requirement: Every skip reason is bounded
-Every reason a route is skipped or stopped with SHALL be bounded once, where it is recorded: control characters replaced by spaces, then at most 500 characters, cut in the middle (`...`) so its start and its end both stay. The same bounded reason SHALL appear in `skipped`, warnings, `reviewer_unavailable` messages and explicit-run messages. A version-floor reason SHALL name the parsed version when one parses, else the version line; the version comparison SHALL read the whole version.
+### Requirement: Every variable field of a skip reason is bounded
+Each variable field of a skip or stop reason SHALL be bounded on its own, with control characters replaced by spaces and a middle cut (`...`) that keeps its start and its end: a path at most 120 characters, and probe text (stderr, version) or a start error at most 200. The probe name and the cause class (such as `exited <code>` or `is below required <floor>`) SHALL never be cut.
 
 #### Scenario: A short stderr line
 - **WHEN** `omp models find` exits 3 and its last stderr line is `catalog locked`
@@ -182,7 +182,14 @@ Every reason a route is skipped or stopped with SHALL be bounded once, where it 
 
 #### Scenario: A long stderr line with control characters
 - **WHEN** `omp models find` exits 3 and its last stderr line is 5,000 characters holding an escape character and a tab
-- **THEN** the reason is at most 500 characters, holds no control characters, begins `probe failed: omp models find` and ends with the end of that line
+- **THEN** the reason holds `exited 3:`, at most 200 characters of that line ending with its end, and no control characters
+
+#### Scenario: A long path and a long stderr line
+- **WHEN** `omp models find` at a 300-character resolved path exits 3 and its last stderr line is 5,000 characters
+- **THEN** the reason begins `probe failed: omp models find (`, holds at most 120 characters of the path, then `): exited 3: `, then at most 200 characters of the stderr line ending with its end
+
+### Requirement: A version-floor reason names the parsed version
+A version-floor reason SHALL name the parsed version when one parses, else the version line, each bounded as a probe-text field; the comparison SHALL read the whole version.
 
 #### Scenario: A version past the cut
 - **WHEN** `omp --version` prints one line of 4,000 characters of banner followed by `omp/18.18.0`
@@ -190,11 +197,11 @@ Every reason a route is skipped or stopped with SHALL be bounded once, where it 
 
 #### Scenario: An oversized version line
 - **WHEN** `omp --version` exits 0 and prints one 5,000-character line that holds no version
-- **THEN** `omp` is skipped with a version-floor reason of at most 500 characters that ends `is below required 18.19.0`
+- **THEN** `omp` is skipped with a reason holding at most 200 characters of that line and ending `is below required 18.19.0`
 
 #### Scenario: An oversized parsed version
 - **WHEN** `omp --version` prints `omp/18.18.0+` followed by 5,000 `a` characters
-- **THEN** `omp` is skipped with a reason of at most 500 characters that begins `version 18.18.0+` and ends `is below required 18.19.0`
+- **THEN** `omp` is skipped with a reason that begins `version 18.18.0+`, holds at most 200 characters of the parsed version, and ends `is below required 18.19.0`
 
 ### Requirement: Malformed model probe answers are named, not read as a missing model
 An OMP model probe that exits 0 with an answer not of its expected shape (`omp config get modelRoles`: an object whose `value` is a role object; `omp models find`: a model list, bare or as `models`) SHALL make the route unusable with a reason naming the probe, what it lacked and the resolved path. A well-formed answer without the configured role or model SHALL give `Model "<model>" not found`. `agy models` output is read as before this change.
