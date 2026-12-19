@@ -36,6 +36,7 @@ import swharness  # noqa: E402
 SKILL = ROOT / "skills" / "specwright-pr" / "SKILL.md"
 OLDER = "0.37.0"
 PREVIOUS = "0.38.1"  # a 0.38.x release: it reports interface 2, older than the skills' interface 4
+LAST = "0.45.0"  # a release on interface 3, the one before the skills' interface 4
 LOG = "SW_PROBE_LOG"
 
 # An older release's stand-in: it answers `version --json` with its own version and interface and refuses every other
@@ -74,8 +75,10 @@ class SkillProbe(unittest.TestCase):
         self.assertNotEqual(self.version, OLDER, "the tree is past 0.37.0 (the cutover bumps VERSION): the two binaries "
                                                   "need two version directories")
         self.assertNotEqual(self.version, PREVIOUS, "the tree is past 0.38.x: the stand-in needs its own version directory")
+        self.assertNotEqual(self.version, LAST, "the tree is at 0.45.0: the stand-in needs its own version directory")
         self.older_sw = self.install(OLDER, older_source(OLDER, 1))
         self.previous_sw = self.install(PREVIOUS, older_source(PREVIOUS, 2))
+        self.last_sw = self.install(LAST, older_source(LAST, 3))
         self.newer_sw = self.install(self.version, Path(self.built))
 
     def install(self, version, binary):
@@ -124,7 +127,7 @@ class SkillProbe(unittest.TestCase):
         return self.log.read_text(encoding="utf-8").splitlines() if self.log.exists() else []
 
     def test_older_project_with_newer_skills_stops(self):
-        for name, version, interface in (("older", OLDER, 1), ("previous", PREVIOUS, 2)):
+        for name, version, interface in (("older", OLDER, 1), ("previous", PREVIOUS, 2), ("last", LAST, 3)):
             with self.subTest(project=version):
                 if self.log.exists():
                     self.log.unlink()

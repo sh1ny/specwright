@@ -163,6 +163,24 @@ void main() {
       );
     });
 
+    test(
+      'a helper ending without an exit status names it, no exit code',
+      () async {
+        final (_, reasons, _) = await select(
+          runner(
+            (args, _) => args.first == 'models'
+                ? const BoundedResult(exitCode: 127, helperExited: true)
+                : null,
+          ),
+        );
+        expect(
+          reasons['omp'],
+          '${prefix('omp models find', '/bin/omp')}'
+          "the launch helper ended without the probe's exit status",
+        );
+      },
+    );
+
     test('a short stderr line ends the reason', () async {
       final (_, reasons, _) = await select(
         runner(

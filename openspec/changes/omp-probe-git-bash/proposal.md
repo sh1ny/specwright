@@ -76,7 +76,7 @@ Reviewer selection no longer swaps a configured reviewer for a same-family subag
 
 ### Fixed
 
-- The OMP model probe waits up to 60 seconds, so a stale model catalog no longer makes every OMP review fall back; a failed probe names its cause (timeout, start failure, exit status with the last stderr line) and the executable (#384).
+- The OMP model probes and the `agy models` probe wait up to 60 seconds, so a stale model catalog no longer makes every OMP review fall back; a failed probe names its cause (timeout, start failure, exit status with the last stderr line) and the executable (#384).
 
 ### Changed
 
