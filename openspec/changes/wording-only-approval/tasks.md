@@ -54,8 +54,8 @@ Process-spawning evals run on CI, not locally: each red step is one `evals.yml` 
 
 ## 5. Integration
 
-- [ ] 5.1 Run `python -m unittest evals/runner/test_suite_map.py` and `openspec validate wording-only-approval --strict`; verify both pass
-- [ ] 5.2 Push the branch and verify the PR CI runs `evals.yml` and `cli.yml` green on Linux, Windows and macOS
+- [x] 5.1 Run `python -m unittest evals/runner/test_suite_map.py` and `openspec validate wording-only-approval --strict`; verify both pass
+- [x] 5.2 Push the branch and verify the PR CI runs `evals.yml` and `cli.yml` green on Linux, Windows and macOS
 
 ## Workflow follow-up
 
