@@ -32,6 +32,8 @@ VERDICT: <VALUE>
 <!-- yes (applied, and re-checked by the reviewer - only the reviewer sets it) | no (outstanding) | n/a (any other verdict) -->
 CHANGES_APPLIED: <VALUE>
 
+<!-- APPROVE_WITH_CHANGES only: add one line `CHANGES_KIND: wording` when every Required Change only rewords proposal, specs or design (no requirement, scenario outcome, decision, state, interface, test or task changes) and no Critical finding is open, else `CHANGES_KIND: design`. A missing line counts as design. Never add the line with another verdict. -->
+
 ## Rebuttals
 
 <!-- Author: fixed (cite) or rebutted (reason) per finding. A Critical/Moderate rebuttal counts only once marked "accepted by reviewer". -->
