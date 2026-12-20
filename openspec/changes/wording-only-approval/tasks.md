@@ -43,7 +43,7 @@ Process-spawning evals run on CI, not locally: each red step is one `evals.yml` 
 
 ## 3. Test reliability in the design-output tests
 
-- [ ] 3.1 In `evals/review-routes/test_review_run.py` `OutputBound.assert_stopped`, drop the elapsed-time assertion and its `started` argument, and wait for the reviewer process to end under a generous hang guard that fails loudly; in `test_fake_flood_writes_past_size_and_stays_alive_until_killed` drop the 0.5 s sleep. Leave every other test in the file as it is. Verify the module green in the draft PR's CI
+- [x] 3.1 In `evals/review-routes/test_review_run.py` `OutputBound.assert_stopped`, drop the elapsed-time assertion and its `started` argument, and wait for the reviewer process to end under a generous hang guard that fails loudly; in `test_fake_flood_writes_past_size_and_stays_alive_until_killed` drop the 0.5 s sleep. Leave every other test in the file as it is. Verify the module green in the draft PR's CI
 
 ## 4. Reviewer instruction, agents and docs
 

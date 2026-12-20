@@ -1194,16 +1194,19 @@ class OutputBound(Base):
         for k, v in sizes.items():
             self.extra_env[f"FAKE_{cli.upper()}_FLOOD_{k.upper()}"] = str(v)
 
-    def assert_stopped(self, out, stream, started):
+    HANG_GUARD = 300  # seconds; a hang guard only, never an expected duration
+
+    def assert_stopped(self, out, stream):
+        # "invalid" with "output too large" shows the bound, not the 30 s deadline, stopped the run.
         self.assertEqual(out["status"], "invalid", out)
         self.assertIn("output too large", out["message"])
         self.assertIn(stream, out["message"])
-        self.assertLess(time.time() - started, 60, "the run waited for the deadline instead of the bound")
         pid = int(self.pid_file.read_text(encoding="utf-8"))
-        deadline = time.time() + 5
-        while pid_alive(pid) and time.time() < deadline:
+        guard = time.monotonic() + self.HANG_GUARD
+        while pid_alive(pid):
+            if time.monotonic() > guard:
+                self.fail(f"the reviewer process {pid} survived the bound past the {self.HANG_GUARD} s hang guard")
             time.sleep(0.2)
-        self.assertFalse(pid_alive(pid), "the reviewer process survived the bound")
 
     def test_fake_flood_writes_past_size_and_stays_alive_until_killed(self):
         out, err, pid_file = self.tmp / "o", self.tmp / "e", self.tmp / "p"
@@ -1212,12 +1215,11 @@ class OutputBound(Base):
         with open(out, "wb") as fo, open(err, "wb") as fe:
             p = subprocess.Popen([sys.executable, str(FAKE), "claude", "-p"], stdin=subprocess.DEVNULL, stdout=fo, stderr=fe, env=env)
             try:
-                deadline = time.time() + 20
-                while (out.stat().st_size < 3 * self.MIB or err.stat().st_size < self.MIB) and time.time() < deadline:
+                guard = time.monotonic() + self.HANG_GUARD
+                while (out.stat().st_size < 3 * self.MIB or err.stat().st_size < self.MIB) and time.monotonic() < guard:
                     time.sleep(0.1)
                 self.assertGreaterEqual(out.stat().st_size, 3 * self.MIB)
                 self.assertGreaterEqual(err.stat().st_size, self.MIB)
-                time.sleep(0.5)
                 self.assertIsNone(p.poll(), "the flooding fake exited on its own")
                 pid = int(pid_file.read_text(encoding="utf-8"))
                 self.assertEqual(pid, p.pid)
@@ -1239,9 +1241,8 @@ class OutputBound(Base):
     def test_claude_stdout_flood_stopped_nothing_written(self):
         self.install("codex", "claude")
         self.flood_env("claude", stdout=3 * self.MIB)
-        started = time.time()
         out = self.preship("claude", expect=3)
-        self.assert_stopped(out, "stdout", started)
+        self.assert_stopped(out, "stdout")
         self.assertFalse((self.tmp / "findings.json").exists())
         self.assertFalse(self.state_dir.exists() and list(self.state_dir.rglob("*.json")))
         self.assertEqual(self.runs("codex"), [])
@@ -1252,9 +1253,8 @@ class OutputBound(Base):
         review = self.tmp / "review.md"
         review.write_bytes(b"# Earlier review\n\nVERDICT: APPROVE\nCHANGES_APPLIED: n/a\n")
         before = review.read_bytes()
-        started = time.time()
         out = self.design("codex", expect=3)
-        self.assert_stopped(out, "stderr", started)
+        self.assert_stopped(out, "stderr")
         self.assertEqual(review.read_bytes(), before)
 
     def test_codex_stderr_burst_then_exit_is_still_stopped(self):
@@ -1265,9 +1265,8 @@ class OutputBound(Base):
         review = self.tmp / "review.md"
         review.write_bytes(b"# Earlier review\n\nVERDICT: APPROVE\nCHANGES_APPLIED: n/a\n")
         before = review.read_bytes()
-        started = time.time()
         out = self.design("codex", expect=3)
-        self.assert_stopped(out, "stderr", started)
+        self.assert_stopped(out, "stderr")
         self.assertEqual(review.read_bytes(), before)
 
     def test_reviewer_capture_stays_in_memory(self):
@@ -1337,9 +1336,8 @@ class OutputBound(Base):
     def test_codex_event_stream_flood_stopped(self):
         self.install("codex")
         self.flood_env("codex", stdout=65 * self.MIB)
-        started = time.time()
         out = self.preship("codex", expect=3)
-        self.assert_stopped(out, "stdout", started)
+        self.assert_stopped(out, "stdout")
         self.assertFalse((self.tmp / "findings.json").exists())
         self.assertFalse(self.state_dir.exists() and list(self.state_dir.rglob("*.json")))
 
