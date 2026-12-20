@@ -60,3 +60,10 @@ Process-spawning evals run on CI, not locally: each red step is one `evals.yml` 
 ## Workflow follow-up
 
 - Pre-ship review on OMP, PR, review feedback, archive on the branch; the owner merges. The release is prepared in batch mode by `sw release prepare`, so no bump here.
+
+## Open follow-ups
+
+These non-blocking review findings were left open, because only blocking findings were fixed in this period.
+
+- Release notes (pre-ship P2 and KintsugiReview on PR #385): name the new `CHANGES_KIND` validation failures (a repeated line, an unknown value, the line on a verdict other than `APPROVE_WITH_CHANGES`), and say that an older `sw` cannot read a `review.md` whose progress footer has `"confirming": true`.
+- `evals/review-routes/test_review_run.py` `OutputBound.assert_stopped` (KintsugiReview on PR #385): with the 5 s process-exit check gone, a slow kill passes for up to the 300 s hang guard. Bring back a bounded exit check that a slow runner cannot fail, with the other timeout tests in `fix-ci-test-reliability`.
