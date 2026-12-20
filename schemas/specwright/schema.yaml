@@ -591,7 +591,9 @@ artifacts:
       Use `scoped-pass --detail <scope>` to limit the author's repairs, not
       the reviewer's coverage. Ask for a full review of the entire current
       design, including all still-applicable open findings, before any
-      passing verdict; if unresolved, hand off again. Use `scope-change
+      passing verdict; hand off again when `design-step` reports
+      `owner_checkpoint`, and confirm a wording-only result when it reports
+      `confirmation: true`. Use `scope-change
       --detail <owner reason>` and apply the revised scope before starting
       a full review with a new round budget. A confirmation of Required
       Changes from the old scope never passes the revised design. Use
