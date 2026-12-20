@@ -18,7 +18,7 @@ FULL change-design review SHALL pause at `review.design_max_rounds` validated ro
 
 ### Requirement: A wording-only conditional approval gets one confirmation run
 
-A result of `APPROVE_WITH_CHANGES` with `CHANGES_APPLIED: no` and `CHANGES_KIND: wording` SHALL NOT stop at the owner checkpoint unless the run that wrote it followed such a result. That run SHALL count as a round and inherit the scoped-pass handoff of the run it confirms. `design-step` SHALL report `confirmation: true` while review continues from such a result, except right after an owner choice. Edits beyond the Required Changes SHALL still void the verdict.
+A result of `APPROVE_WITH_CHANGES` with `CHANGES_APPLIED: no` and `CHANGES_KIND: wording` SHALL NOT stop at the owner checkpoint unless the run that wrote it confirmed such a result. A run after a recorded owner choice is a full review, never a confirmation. A confirmation SHALL count as a round and inherit the scoped-pass handoff of the run it confirms. `design-step` SHALL report `confirmation: true` while one is due. Edits beyond the Required Changes SHALL still void the verdict.
 
 #### Scenario: Wording-only Required Changes at the limit
 - **WHEN** the default limit applies, the first two validated rounds are `REVISE`, and the third is a wording-only result
@@ -50,7 +50,7 @@ A result of `APPROVE_WITH_CHANGES` with `CHANGES_APPLIED: no` and `CHANGES_KIND:
 
 #### Scenario: Run right after an owner choice
 - **WHEN** the owner recorded `scoped-pass` or `scope-change` at a checkpoint and the next result sets `CHANGES_APPLIED: yes`
-- **THEN** the result is refused as before: the run after a recorded choice is a full review, and `design-step` does not report `confirmation` before it
+- **THEN** the result is refused as before: the run after a recorded choice is a full review, `design-step` does not report `confirmation` before it, and when that full review returns a wording-only result it is not recorded as a confirmation, so `design-step` then reports `review` with `confirmation: true`
 
 #### Scenario: Design edited beyond the Required Changes
 - **WHEN** `design-step` reports `confirmation: true` at round 3 under the default limit, the author edits the design outside the Required Changes and the proposal's `## Release Notes`, and the full review of round 4 returns a wording-only result
