@@ -17,11 +17,11 @@
 | design-review-gate → A wording-only conditional approval gets one confirmation run | Design edited beyond the Required Changes | evals/review-routes/test_design_review.py | test_full_review_after_edits_still_counts_as_the_confirmation | red |
 | design-review-gate → A wording-only conditional approval gets one confirmation run | Review written before this change | evals/review-routes/test_design_review.py | test_review_without_kind_keeps_the_checkpoint | red |
 | design-review-gate → A wording-only conditional approval gets one confirmation run | Progress record without the confirmation field | evals/review-routes/test_design_review.py | test_record_without_confirming_reads_as_unset | red |
-| review-routes → Design review output may mark the kind of Required Changes | Wording-only conditional approval | evals/review-routes/test_design_review.py | test_wording_kind_validates_on_both_routes | red |
-| review-routes → Design review output may mark the kind of Required Changes | Conditional approval without the line | evals/review-routes/test_design_review.py | test_wording_kind_validates_on_both_routes | red |
-| review-routes → Design review output may mark the kind of Required Changes | Kind on another verdict | evals/review-routes/test_design_review.py | test_kind_on_another_verdict_is_invalid | red |
-| review-routes → Design review output may mark the kind of Required Changes | Unknown or repeated kind | evals/review-routes/test_design_review.py | test_unknown_or_repeated_kind_is_invalid | red |
-| review-routes → Design review output may mark the kind of Required Changes | Baseline review with the line | evals/review-routes/test_design_review.py | test_baseline_review_accepts_the_kind_line | red |
+| review-routes → Design review output may mark the kind of Required Changes | Wording-only conditional approval | evals/review-routes/test_design_review.py | test_wording_kind_validates_on_both_routes | green |
+| review-routes → Design review output may mark the kind of Required Changes | Conditional approval without the line | evals/review-routes/test_design_review.py | test_wording_kind_validates_on_both_routes | green |
+| review-routes → Design review output may mark the kind of Required Changes | Kind on another verdict | evals/review-routes/test_design_review.py | test_kind_on_another_verdict_is_invalid | green |
+| review-routes → Design review output may mark the kind of Required Changes | Unknown or repeated kind | evals/review-routes/test_design_review.py | test_unknown_or_repeated_kind_is_invalid | green |
+| review-routes → Design review output may mark the kind of Required Changes | Baseline review with the line | evals/review-routes/test_design_review.py | test_baseline_review_accepts_the_kind_line | green |
 
 Extra tests, no row: `test_failed_confirmation_attempt_keeps_the_report` (a failed or invalid confirmation attempt leaves `review.md` byte for byte unchanged and the retry still reports `confirmation: true`, on both routes) and `test_bad_confirming_value_is_bad_design_progress` (a stored `confirming: false` or a non-boolean value fails with `bad_design_progress` and leaves the report unchanged), both in `evals/review-routes/test_design_review.py`.
 
@@ -29,9 +29,9 @@ Process-spawning evals run on CI, not locally: each red step is one `evals.yml` 
 
 ## 1. Validate the `CHANGES_KIND` line
 
-- [ ] 1.0 Verify A1 (D1 depends on it): reviewer behaviour cannot be checked in code, so confirm the fail-safe instead: a review without `CHANGES_KIND`, or with `design`, keeps today's checkpoint (`test_unmarked_or_design_kind_stops_at_the_limit`, `test_review_without_kind_keeps_the_checkpoint` green in PR CI) and every confirmation is still a reviewer run
-- [ ] 1.1 Write `test_wording_kind_validates_on_both_routes`, `test_kind_on_another_verdict_is_invalid`, `test_unknown_or_repeated_kind_is_invalid` and `test_baseline_review_accepts_the_kind_line` in `evals/review-routes/test_design_review.py`; verify on the red CI run that the three refusal tests fail because the line is not checked
-- [ ] 1.2 Extend `_validateDesign` in `cli/lib/src/review/run.dart` to refuse a second `CHANGES_KIND:` line, a value other than `wording` or `design`, and the line with any verdict but `APPROVE_WITH_CHANGES`, each message naming `CHANGES_KIND`; verify `dart analyze` locally and the four tests green in the draft PR's CI; flip their rows green
+- [x] 1.0 Verify A1 (D1 depends on it): reviewer behaviour cannot be checked in code, so confirm the fail-safe instead: a review without `CHANGES_KIND`, or with `design`, keeps today's checkpoint (`test_unmarked_or_design_kind_stops_at_the_limit`, `test_review_without_kind_keeps_the_checkpoint` green in PR CI) and every confirmation is still a reviewer run
+- [x] 1.1 Write `test_wording_kind_validates_on_both_routes`, `test_kind_on_another_verdict_is_invalid`, `test_unknown_or_repeated_kind_is_invalid` and `test_baseline_review_accepts_the_kind_line` in `evals/review-routes/test_design_review.py`; verify on the red CI run that the three refusal tests fail because the line is not checked
+- [x] 1.2 Extend `_validateDesign` in `cli/lib/src/review/run.dart` to refuse a second `CHANGES_KIND:` line, a value other than `wording` or `design`, and the line with any verdict but `APPROVE_WITH_CHANGES`, each message naming `CHANGES_KIND`; verify `dart analyze` locally and the four tests green in the draft PR's CI; flip their rows green
 
 ## 2. One counted confirmation in the checkpoint
 
