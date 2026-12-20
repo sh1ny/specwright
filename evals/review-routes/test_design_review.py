@@ -1,4 +1,5 @@
 """Exercise the FULL change-design rules and owner checkpoint through sw."""
+import base64
 import json
 import sys
 import unittest
@@ -11,6 +12,11 @@ from test_review_run import Base, CHANGE, VERDICT_OK
 BRANCH = 'feat/demo'
 REVISE = '# Review\n\n## Findings\n- The lock outlives the host.\n\nVERDICT: REVISE\nCHANGES_APPLIED: n/a\n'
 CONDITIONAL = '# Review\n\nVERDICT: APPROVE_WITH_CHANGES\nCHANGES_APPLIED: no\n\n## Required Changes\nWait for exit.\n'
+WORDING = CONDITIONAL.replace('CHANGES_APPLIED: no\n', 'CHANGES_APPLIED: no\nCHANGES_KIND: wording\n')
+DESIGN_KIND = CONDITIONAL.replace('CHANGES_APPLIED: no\n', 'CHANGES_APPLIED: no\nCHANGES_KIND: design\n')
+CONFIRMED = WORDING.replace('CHANGES_APPLIED: no', 'CHANGES_APPLIED: yes')
+MARKER = b'<!-- specwright-design-progress -->'
+ROUTES = ('subagent', 'claude')
 
 
 class TestDesignReview(Base):
@@ -48,6 +54,33 @@ class TestDesignReview(Base):
     def run_full(self, answer, expect=0):
         self.stdout_file('claude', json.dumps({'type': 'result', 'result': answer}))
         return self.script('run', *self.full_args(), '--route', 'claude', '--prompt-file', self.prompt, expect=expect)
+
+    def submit(self, route, answer, expect=0):
+        if route == 'subagent':
+            return self.complete(self.scratch(), answer, expect=expect)
+        return self.run_full(answer, expect=expect)
+
+    def submit_all(self, route, *answers):
+        for answer in answers:
+            self.submit(route, answer)
+
+    def fresh(self, limit=3):
+        self.settings_for(limit=f'  design_max_rounds: {limit}\n')
+        self.review.unlink(missing_ok=True)
+
+    def summary(self):
+        state = self.step()
+        return state['status'], state['round'], state.get('confirmation', False)
+
+    def payload(self):
+        footer = self.review.read_bytes().split(MARKER + b'\n')[1].split(b'\n')[0]
+        return json.loads(base64.urlsafe_b64decode(footer[5:-4]))
+
+    def assert_refused(self, error='owner_checkpoint'):
+        before = self.review.read_bytes()
+        self.assertEqual(self.scratch(expect=1)['error'], error)
+        self.assertEqual(self.run_full(REVISE, expect=1)['error'], error)
+        self.assertEqual(self.review.read_bytes(), before)
 
     def test_full_rules_use_branch_blobs_on_both_routes(self):
         self.settings_for(rules='  standing_rules: [rules/windows.md, rules/order.md]\n')
@@ -214,6 +247,218 @@ class TestDesignReview(Base):
         self.assertEqual(self.step(expect=1)['error'], 'bad_design_progress')
         self.assertEqual(self.scratch(expect=1)['error'], 'bad_design_progress')
         self.assertEqual(self.review.read_bytes(), damaged)
+
+
+    def test_wording_kind_validates_on_both_routes(self):
+        for route in ROUTES:
+            for answer in (WORDING, CONDITIONAL):
+                with self.subTest(route=route, kind='wording' if answer == WORDING else 'none'):
+                    self.fresh()
+                    self.submit(route, answer)
+                    self.assertTrue(self.review.read_text(encoding='utf-8').startswith(answer))
+                    self.assertEqual(self.step()['verdict'], 'APPROVE_WITH_CHANGES')
+
+    def test_kind_on_another_verdict_is_invalid(self):
+        self.fresh()
+        self.complete(self.scratch(), REVISE)
+        before = self.review.read_bytes()
+        for answer in (REVISE + 'CHANGES_KIND: wording\n', VERDICT_OK + 'CHANGES_KIND: design\n'):
+            with self.subTest(answer=answer):
+                out = self.complete(self.scratch(), answer, expect=3)
+                self.assertEqual(out['error'], 'invalid_output')
+                self.assertIn('CHANGES_KIND', out['message'])
+                self.assertEqual(self.review.read_bytes(), before)
+
+    def test_unknown_or_repeated_kind_is_invalid(self):
+        self.fresh()
+        self.run_full(REVISE)
+        before = self.review.read_bytes()
+        for answer in (CONDITIONAL + 'CHANGES_KIND: minor\n', WORDING + 'CHANGES_KIND: wording\n'):
+            with self.subTest(answer=answer):
+                out = self.run_full(answer, expect=3)
+                self.assertEqual(out['status'], 'invalid')
+                self.assertIn('CHANGES_KIND', out['message'])
+                self.assertEqual(self.review.read_bytes(), before)
+
+    def test_baseline_review_accepts_the_kind_line(self):
+        self.fresh()
+        baseline = self.code / 'openspec' / 'architecture-review.md'
+        self.stdout_file('claude', json.dumps({'type': 'result', 'result': WORDING}))
+        self.script('run', '--kind', 'design', '--route', 'claude', '--out', baseline, '--change', 'baseline',
+                    '--prompt-file', self.prompt)
+        written = baseline.read_bytes()
+        self.assertEqual(written, WORDING.encode('utf-8'))
+        self.assertIn(b'CHANGES_APPLIED: no', written)
+        self.assertNotIn(MARKER, written)
+
+    def test_unmarked_or_design_kind_stops_at_the_limit(self):
+        for route in ROUTES:
+            for third in (CONDITIONAL, DESIGN_KIND):
+                with self.subTest(route=route, kind='design' if third == DESIGN_KIND else 'none'):
+                    self.fresh()
+                    self.submit_all(route, REVISE, REVISE, third)
+                    self.assertEqual(self.summary(), ('owner_checkpoint', 3, False))
+                    self.assert_refused()
+
+    def test_wording_only_at_the_limit_gets_one_confirmation(self):
+        for route in ROUTES:
+            with self.subTest(route=route):
+                self.fresh()
+                self.submit_all(route, REVISE, REVISE, WORDING)
+                self.assertEqual(self.summary(), ('review', 3, True))
+                self.assertNotIn('confirming', self.payload())
+                self.submit(route, CONFIRMED)
+                state = self.step()
+                self.assertEqual((state['status'], state['round'], state['verdict']),
+                                 ('review', 4, 'APPROVE_WITH_CHANGES'))
+                self.assertNotIn('confirmation', state)
+                self.assertIn('CHANGES_APPLIED: yes', self.review.read_text(encoding='utf-8'))
+                self.assertIs(self.payload()['confirming'], True)
+                self.assertIn(b'- Validated round: 4 (scope round 4, confirmation)\n', self.review.read_bytes())
+
+    def test_failed_confirmation_stops_at_the_checkpoint(self):
+        for route in ROUTES:
+            for second in (WORDING, REVISE):
+                with self.subTest(route=route, second=second[:40]):
+                    self.fresh()
+                    self.submit_all(route, REVISE, REVISE, WORDING, second)
+                    state = self.step()
+                    self.assertEqual((state['status'], state['round']), ('owner_checkpoint', 4))
+                    self.assertNotIn('confirmation', state)
+                    self.assertEqual(state['verdict'], 'REVISE' if second == REVISE else 'APPROVE_WITH_CHANGES')
+                    self.assert_refused()
+
+    def test_raising_the_limit_after_a_failed_confirmation(self):
+        self.fresh()
+        self.submit_all('subagent', REVISE, REVISE, WORDING, WORDING)
+        self.assertEqual(self.summary()[:2], ('owner_checkpoint', 4))
+        self.settings_for(limit='  design_max_rounds: 4\n')
+        state = self.step()
+        self.assertEqual((state['status'], state['limit']), ('owner_checkpoint', 4))
+        self.settings_for(limit='  design_max_rounds: 5\n')
+        state = self.step()
+        self.assertEqual((state['status'], state['limit']), ('review', 5))
+
+    def test_wording_only_result_of_a_scoped_pass(self):
+        for route in ROUTES:
+            for second, status in ((CONFIRMED, 'review'), (WORDING, 'owner_checkpoint')):
+                with self.subTest(route=route, status=status):
+                    self.fresh(limit=1)
+                    self.submit(route, REVISE)
+                    self.choose(1, 'scoped-pass', 'Repair only the lock lifetime.')
+                    self.submit(route, WORDING)
+                    self.assertEqual(self.summary(), ('review', 2, True))
+                    self.submit(route, second)
+                    self.assertEqual(self.summary(), (status, 3, False))
+
+    def test_scoped_pass_obligation_survives_a_raised_limit(self):
+        for when in ('before', 'between'):
+            with self.subTest(when=when):
+                self.fresh()
+                self.submit_all('subagent', REVISE, REVISE, REVISE)
+                self.choose(3, 'scoped-pass', 'Repair only the lock lifetime.')
+                if when == 'before':
+                    self.settings_for(limit='  design_max_rounds: 6\n')
+                self.submit('subagent', WORDING)
+                self.assertEqual(self.summary(), ('review', 4, True))
+                if when == 'between':
+                    self.settings_for(limit='  design_max_rounds: 6\n')
+                self.submit('subagent', REVISE)
+                self.assertEqual(self.summary(), ('owner_checkpoint', 5, False))
+                self.assert_refused()
+
+    def test_confirmation_landing_on_the_limit(self):
+        self.fresh()
+        self.submit_all('subagent', REVISE, WORDING)
+        self.assertEqual(self.summary(), ('review', 2, True))
+        self.submit('subagent', WORDING)
+        self.assertEqual(self.summary(), ('owner_checkpoint', 3, False))
+        self.assert_refused()
+
+    def test_run_after_an_owner_choice_is_not_a_confirmation(self):
+        for route in ROUTES:
+            for choice in ('scoped-pass', 'scope-change'):
+                with self.subTest(route=route, choice=choice):
+                    self.fresh(limit=1)
+                    self.submit_all(route, WORDING, WORDING)
+                    self.assertEqual(self.summary(), ('owner_checkpoint', 2, False))
+                    self.choose(2, choice, 'Repair only the lock lifetime.')
+                    state = self.step()
+                    self.assertEqual((state['status'], state['choice']), ('review', choice))
+                    self.assertNotIn('confirmation', state)
+                    before = self.review.read_bytes()
+                    self.assertEqual(self.submit(route, CONFIRMED, expect=3)['error'], 'invalid_output')
+                    self.assertEqual(self.review.read_bytes(), before)
+                    self.submit(route, WORDING)
+                    self.assertNotIn('confirming', self.payload())
+                    self.assertEqual(self.summary(), ('review', 3, True))
+
+    def test_full_review_after_edits_still_counts_as_the_confirmation(self):
+        design = self.review.with_name('design.md')
+        design.write_text('TIER: FULL\n\nOriginal design.\n', encoding='utf-8')
+        self.fresh()
+        self.submit_all('subagent', REVISE, REVISE, WORDING)
+        self.assertEqual(self.summary(), ('review', 3, True))
+        design.write_text('TIER: FULL\n\nChanged lock lifecycle beyond the Required Changes.\n', encoding='utf-8')
+        self.submit('subagent', WORDING)
+        self.assertEqual(self.summary(), ('owner_checkpoint', 4, False))
+        self.assertIs(self.payload()['confirming'], True)
+        self.assert_refused()
+
+    def test_review_without_kind_keeps_the_checkpoint(self):
+        self.fresh()
+        self.review.write_text(CONDITIONAL.replace('# Review\n', '# Review\n\n- **Round:** 3\n'), encoding='utf-8')
+        self.assertEqual(self.summary(), ('owner_checkpoint', 3, False))
+        self.assert_refused()
+
+    def test_record_without_confirming_reads_as_unset(self):
+        self.fresh()
+        self.submit_all('subagent', REVISE, REVISE, WORDING)
+        self.assertNotIn('confirming', self.payload())
+        self.assertIn(b'- Validated round: 3 (scope round 3)\n', self.review.read_bytes())
+        self.assertEqual(self.summary(), ('review', 3, True))
+
+    def test_failed_confirmation_attempt_keeps_the_report(self):
+        for route in ROUTES:
+            with self.subTest(route=route, case='limit'):
+                self.fresh()
+                self.submit_all(route, REVISE, REVISE, WORDING)
+                before = self.review.read_bytes()
+                self.submit(route, 'Not a verdict.', expect=3)
+                self.assertEqual(self.review.read_bytes(), before)
+                self.assertEqual(self.summary(), ('review', 3, True))
+                self.submit(route, CONFIRMED)
+                self.assertEqual(self.summary()[:2], ('review', 4))
+            with self.subTest(route=route, case='scoped pass'):
+                self.fresh(limit=1)
+                self.submit(route, REVISE)
+                self.choose(1, 'scoped-pass', 'Repair only the lock lifetime.')
+                self.submit(route, WORDING)
+                before = self.review.read_bytes()
+                self.submit(route, WORDING + 'CHANGES_KIND: design\n', expect=3)
+                self.assertEqual(self.review.read_bytes(), before)
+                self.assertEqual(self.summary(), ('review', 2, True))
+                self.submit(route, REVISE)
+                self.assertEqual(self.summary(), ('owner_checkpoint', 3, False))
+
+    def test_bad_confirming_value_is_bad_design_progress(self):
+        self.fresh()
+        self.submit_all('subagent', REVISE, REVISE, WORDING, CONFIRMED)
+        good = self.review.read_bytes()
+        self.assertIs(self.payload()['confirming'], True)
+        body, footer = good.split(MARKER + b'\n')
+        old = footer.split(b'\n')[0]
+        for value in (False, 'yes'):
+            with self.subTest(value=value):
+                data = self.payload()
+                data['confirming'] = value
+                encoded = base64.urlsafe_b64encode(json.dumps(data, separators=(',', ':')).encode('utf-8'))
+                damaged = body + MARKER + b'\n' + footer.replace(old, b'<!-- ' + encoded + b' -->', 1)
+                self.review.write_bytes(damaged)
+                self.assertEqual(self.step(expect=1)['error'], 'bad_design_progress')
+                self.assertEqual(self.scratch(expect=1)['error'], 'bad_design_progress')
+                self.assertEqual(self.review.read_bytes(), damaged)
+                self.review.write_bytes(good)
 
 
 if __name__ == '__main__':

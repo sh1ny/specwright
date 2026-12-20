@@ -2903,8 +2903,23 @@ String? _validateDesign(String text) {
   if (!accepted.contains(applied.single)) {
     return 'CHANGES_APPLIED: ${_pyRepr(applied.single)} does not fit VERDICT: $verdict; accepted: ${accepted.join(', ')}';
   }
+  final kinds = values('CHANGES_KIND');
+  if (kinds.length > 1) {
+    return 'expected at most one CHANGES_KIND: line, found ${kinds.length}';
+  }
+  if (kinds.isNotEmpty) {
+    if (verdict != 'APPROVE_WITH_CHANGES') {
+      return 'CHANGES_KIND: goes only with VERDICT: APPROVE_WITH_CHANGES, not $verdict';
+    }
+    if (!_changesKinds.contains(kinds.single)) {
+      return 'CHANGES_KIND: ${_pyRepr(kinds.single)} is not accepted; accepted: ${_changesKinds.join(', ')}';
+    }
+  }
   return null;
 }
+
+/// The values of the optional `CHANGES_KIND:` line of a design review.
+const List<String> _changesKinds = ['wording', 'design'];
 
 String? _lineValue(String line, String key) {
   final trimmed = line.trimRight();

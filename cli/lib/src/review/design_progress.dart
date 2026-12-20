@@ -83,6 +83,7 @@ class _DesignCheckpoint {
       'limit': limit,
       'verdict': ?state.verdict,
       'choice': ?state.choice,
+      if (state.confirmation(limit)) 'confirmation': true,
     };
   }
 
@@ -102,6 +103,14 @@ class _DesignCheckpoint {
     }
   }
 
+  /// Validates the next run against the current progress and returns the
+  /// report with its new progress footer.
+  ///
+  /// Every validated run counts as a round. The run that replaces a
+  /// wording-only result with no owner choice for its round is its
+  /// confirmation: it is stored as `confirming` and inherits `extended` from
+  /// the run it confirms, so a scoped-pass handoff survives a raised limit.
+  /// Otherwise `extended` is set only by a recorded `scoped-pass`.
   String record(String text, String? repairs, Never Function(String) invalid) {
     if (_hasProgressMarker(text)) {
       invalid('review reply contains the reserved owner progress marker');
@@ -115,9 +124,11 @@ class _DesignCheckpoint {
       );
     }
     final choice = state.choice;
+    final confirming = state.wordingOnly && choice == null;
     state.scopeRound = choice == 'scope-change' ? 1 : state.scopeRound + 1;
     state.round++;
-    state.extended = choice == 'scoped-pass';
+    state.extended = choice == 'scoped-pass' || (confirming && state.extended);
+    state.confirming = confirming;
     if (repairs != null && repairs.isNotEmpty) {
       state.log.add({'round': state.round, 'repairs': repairs});
     }
@@ -126,15 +137,27 @@ class _DesignCheckpoint {
 }
 
 class _DesignProgress {
-  _DesignProgress(this.body, this.verdict, this.unresolved);
+  _DesignProgress(this.body, this.verdict, this.unresolved, this.kind);
 
   final String body;
   final String? verdict;
   final bool unresolved;
+
+  /// The reviewer's `CHANGES_KIND:` value, or null when the line is missing.
+  final String? kind;
   int round = 0;
   int scopeRound = 0;
   bool extended = false;
+
+  /// Whether the run that wrote [body] confirmed a wording-only result.
+  bool confirming = false;
   List<Map<String, Object?>> log = [];
+
+  /// An unresolved conditional approval the reviewer marked
+  /// `CHANGES_KIND: wording`. A missing line counts as `design`: Specwright
+  /// never infers the kind from the finding sections.
+  bool get wordingOnly =>
+      unresolved && verdict == 'APPROVE_WITH_CHANGES' && kind == 'wording';
 
   String? get choice {
     if (log.isEmpty || log.last['round'] != round) return null;
@@ -146,12 +169,24 @@ class _DesignProgress {
 
   String status(int limit) {
     if (choice == 'stop') return 'stopped';
-    if (unresolved && choice == null && (scopeRound >= limit || extended)) {
+    if (unresolved &&
+        choice == null &&
+        (scopeRound >= limit || extended) &&
+        !(wordingOnly && !confirming)) {
       return 'owner_checkpoint';
     }
     return 'review';
   }
 
+  /// Whether the next run may confirm the listed Required Changes.
+  bool confirmation(int limit) =>
+      status(limit) == 'review' && wordingOnly && !requiresFullReview;
+
+  /// Appends the progress footer to [text].
+  ///
+  /// `confirming` is written only when true, so a record without it keeps
+  /// re-serializing byte for byte; an older `sw` cannot read a record that
+  /// has it.
   String withProgress(String text) {
     final payload = base64Url.encode(
       utf8.encode(
@@ -160,13 +195,15 @@ class _DesignProgress {
           'round': round,
           'scope_round': scopeRound,
           'extended': extended,
+          if (confirming) 'confirming': true,
           'log': log,
         }),
       ),
     );
+    final note = confirming ? ', confirmation' : '';
     final footer = StringBuffer(
       '$_progressStart<!-- $payload -->\n\n## Review progress\n\n',
-    )..writeln('- Validated round: $round (scope round $scopeRound)');
+    )..writeln('- Validated round: $round (scope round $scopeRound$note)');
     for (final entry in log) {
       final which = entry['round'];
       final action = entry['choice'];
@@ -193,7 +230,7 @@ class _DesignProgress {
 
   static _DesignProgress read(String out) {
     final bytes = readRegularFile(out, limit: 2 * _maxAnswer + 1);
-    if (bytes == null) return _DesignProgress('', null, false);
+    if (bytes == null) return _DesignProgress('', null, false, null);
     if (bytes.length > 2 * _maxAnswer) {
       throw ReviewStop(
         'bad_design_progress',
@@ -216,6 +253,7 @@ class _DesignProgress {
       verdict == 'REVISE' ||
           (verdict == 'APPROVE_WITH_CHANGES' &&
               _designLine(body, 'CHANGES_APPLIED') == 'no'),
+      _designLine(body, 'CHANGES_KIND'),
     );
     if (boundary == null) {
       if (result.unresolved) {
@@ -240,6 +278,8 @@ class _DesignProgress {
       result.round = data['round'] as int;
       result.scopeRound = data['scope_round'] as int;
       result.extended = data['extended'] as bool;
+      // Any stored value but `true` fails the re-serialization check below.
+      result.confirming = data['confirming'] == true;
       result.log = (data['log'] as List).cast<Map<String, Object?>>();
       if (result.scopeRound < 1 ||
           result.scopeRound > result.round ||

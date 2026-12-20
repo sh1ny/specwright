@@ -68,7 +68,7 @@ No trigger → **LIGHT** (triage, context, decisions). Any trigger → **FULL**:
 |---|---|
 | `SKIPPED_LIGHT` | LIGHT tier; triage re-checked, no review needed |
 | `APPROVE` | Tasks may be written |
-| `APPROVE_WITH_CHANGES` | Apply the listed changes; tasks wait for `CHANGES_APPLIED: yes` |
+| `APPROVE_WITH_CHANGES` | Apply the listed changes; tasks wait for `CHANGES_APPLIED: yes`. The reviewer adds `CHANGES_KIND: wording` when the changes only reword the artifacts, otherwise `CHANGES_KIND: design` |
 | `REVISE` | Fix and re-review until the configured owner checkpoint; the verdict stays in force there |
 | `USER_OVERRIDE` | Historical change-design override or a separate roadmap baseline disposition; not issued by the change-design checkpoint |
 | `DEFERRED` | The user declared a FULL-tier change a parking change that is never applied; `Deferred to:` names where its parts get reviewed. Tasks may be written; apply refuses it |
@@ -92,7 +92,9 @@ review:
 
 Rules must be UTF-8 text in regular Git blobs, not links. Paths use `/` and are relative to the code repo root. The FULL brief includes the whole text in declaration order (up to 32 paths and 256 KiB total; it stops rather than truncating), including instructions to check existing tests the design preserves. These files are sent to the selected reviewer; do not list secrets or unrelated policy. Empty or omitted `standing_rules` adds no criteria to the brief. LIGHT, roadmap baseline and pre-ship do not use this section.
 
-`review.design_max_rounds` defaults to **3** for projects that set nothing, replacing the old two-consecutive-`REVISE` change-design escalation. At the limit, the report shows open findings and repairs, then waits for the owner to authorize one scoped pass, record a scope change with a reason, or stop. None of those choices grants approval. `pr.max_fix_rounds` and `pr.after_limit` still govern PR feedback only; their defaults and project values are unchanged.
+`review.design_max_rounds` defaults to **3** for projects that set nothing, replacing the old two-consecutive-`REVISE` change-design escalation. At the limit, the report shows open findings and repairs, then waits for the owner to authorize one scoped pass, record a scope change with a reason, or stop. None of those choices grants approval.
+
+A conditional approval marked `CHANGES_KIND: wording` does not wait for the owner. At the limit, or after a scoped pass, it gets one confirmation run instead. That run counts as a round. If it does not resolve the review, the owner checkpoint applies as before, and raising the limit only to the current round does not reopen it. `design-step` reports `confirmation: true` while that run is due. A result without `CHANGES_KIND`, or marked `design`, stops at the limit as before. `pr.max_fix_rounds` and `pr.after_limit` still govern PR feedback only; their defaults and project values are unchanged.
 
 `review.max_preship_rounds` and `review.max_revise_rounds` default to **2**. The first counts completed pre-ship fix rounds for the change. Below the cap, ordinary blocking findings go straight to fixes. If a round needs a decision about changing the spec's behaviour, Specwright asks before it commits any of that round's fixes. At the cap it asks whether to continue, waive a finding or stop.
 

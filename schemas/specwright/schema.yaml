@@ -563,14 +563,24 @@ artifacts:
       then the reviewer re-checks only those items in a new run, except
       when an owner checkpoint requires a full review as described below.
       Only the confirmation run may change it to `yes` - never the author.
+      With APPROVE_WITH_CHANGES the reviewer adds one `CHANGES_KIND:` line:
+      `wording` when every Required Change only rewords the artifacts and
+      changes no requirement, scenario outcome, decision, state, interface,
+      test or task, and no Critical finding is open; `design` otherwise. A
+      missing line counts as `design`; never add it with another verdict.
       Other verdicts use `CHANGES_APPLIED: n/a`. A verdict covers only the contents reviewed:
       editing proposal, specs or design for any other reason voids it; an
       edit confined to the proposal's `## Release Notes` section does not,
       one that also touches a line outside that section does.
 
       Owner checkpoint: after each validated FULL result, read `design-step`.
-      `REVISE` and `APPROVE_WITH_CHANGES`/`no` stay unresolved. At the configured
-      `review.design_max_rounds` (default 3) without approval, stop. Show the
+      `REVISE` and `APPROVE_WITH_CHANGES`/`no` stay unresolved. Every run
+      counts toward the configured `review.design_max_rounds` (default 3).
+      When `design-step` reports `confirmation: true`, the result is a
+      wording-only conditional approval: apply the Required Changes and ask
+      for a confirmation of only those items, unless you edited the design
+      beyond them, which voids the verdict and needs a full review. When it
+      reports `owner_checkpoint`, stop, whatever the round. Show the
       open findings or Required Changes and the repairs to date in `review.md`.
       Ask the owner to choose one more scoped pass, a scope change with a
       reason, or stop. Record their actual answer with `<sw> review design-step
@@ -581,7 +591,9 @@ artifacts:
       Use `scoped-pass --detail <scope>` to limit the author's repairs, not
       the reviewer's coverage. Ask for a full review of the entire current
       design, including all still-applicable open findings, before any
-      passing verdict; if unresolved, hand off again. Use `scope-change
+      passing verdict; hand off again when `design-step` reports
+      `owner_checkpoint`, and confirm a wording-only result when it reports
+      `confirmation: true`. Use `scope-change
       --detail <owner reason>` and apply the revised scope before starting
       a full review with a new round budget. A confirmation of Required
       Changes from the old scope never passes the revised design. Use
