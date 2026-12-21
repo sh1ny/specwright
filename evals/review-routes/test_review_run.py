@@ -1924,6 +1924,9 @@ class RecordGateTests(Base):
 
     def test_archive_only_rejects_missing_archive_trailer(self):
         base = self.head(self.code)
+        # A record for the prior head only: when archive-only rejects the
+        # commit, the gate must not carry that record over to the new head.
+        self.record({"summary": "ok", "findings": []})
         self.archive(self.code)
         for marker in ("Specwright-Change", "Specwright-Merge"):
             with self.subTest(marker=marker):
@@ -1931,6 +1934,7 @@ class RecordGateTests(Base):
                 out = self.archive_only(base, self.head(self.code))
                 self.assertFalse(out["archive_only"], out)
                 self.assertIn(f"Specwright-Archive: {CHANGE}", out["reason"])
+                self.assertEqual(self.gate()["status"], "missing")
 
     def test_gate_accepts_archive_trailer(self):
         reviewed = self.head(self.code)
