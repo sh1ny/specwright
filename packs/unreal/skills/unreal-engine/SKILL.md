@@ -37,17 +37,17 @@ Use a finite project or CI deadline that stops the process tree. If there is no 
 
 ### Build without opening the editor
 
-For native changes, compile the project's Development Editor target before running editor tests. Use the target declared by its `*.Target.cs`, the host platform and the build launcher from the associated engine. On Windows that is `Build.bat` under `Engine/Build/BatchFiles/`; find the matching platform `Build.sh` on Linux or macOS. A Blueprint-only project may not have a native Editor target; don't invent one.
+For native changes, compile the project's Development Editor target before running editor tests. Use the exact Editor target name declared by `*.Target.cs` (for example, pass `MyGameEditor` unchanged), the host platform and the build launcher from the associated engine. On Windows that is `Build.bat` under `Engine/Build/BatchFiles/`; find the matching platform `Build.sh` on Linux or macOS. A Blueprint-only project may not have a native Editor target; don't invent one.
 
 ```json unreal-build
-["{build-launcher}", "{target-stem}Editor", "{host-platform}", "Development", "-Project={project.uproject}"]
+["{build-launcher}", "{editor-target}", "{host-platform}", "Development", "-Project={project.uproject}"]
 ```
 
 When the check needs cooked content or a packaged build, use the project's Automation Tool `BuildCookRun` command and target platform instead. A cook commandlet (`-run=cook`) checks cooking, not compilation or packaging; do not add `-NullRHI` indiscriminately to a cooker or rendering check. Keep its process output and the build/cook log. Fail on timeout, nonzero exit, or compiler, linker, cook or asset-load errors in the log. Report the first relevant error with the target and configuration.
 
 ### Run non-rendering Automation tests
 
-Use the matched command-line editor, `UnrealEditor-Cmd.exe` on Windows or the editor executable for the host. Select one known test filter in that runtime, without engine command separators or line breaks. Make sure required project test modules and plugins are already enabled. `-Unattended` prevents prompts; `-NullRHI` disables rendering. Do not use this route for viewport, screenshot or rendering tests.
+Use the command-line editor from the matched installation. On Windows, use `UE4Editor-Cmd.exe` for UE 4.27 and `UnrealEditor-Cmd.exe` for UE 5.x. On other hosts, use the corresponding editor executable. Select one known test filter in that runtime, without engine command separators or line breaks. Make sure required project test modules and plugins are already enabled. `-Unattended` prevents prompts; `-NullRHI` disables rendering. Do not use this route for viewport, screenshot or rendering tests.
 
 ```json unreal-automation
 [
