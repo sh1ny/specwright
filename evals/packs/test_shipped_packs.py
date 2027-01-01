@@ -279,7 +279,7 @@ def unreal_command_errors(text):
         first = args[0] if args else ""
         flags = {arg.lower() for arg in args}
         if route == "build":
-            if first.startswith("-") or not first.endswith("Editor"):
+            if first != "{editor-target}":
                 out.append("build: missing positional Editor target")
             if not project(one_value(args, "-project")):
                 out.append("build: missing -Project descriptor")
@@ -565,7 +565,7 @@ class SkillStatic(Tree):
         self.assertEqual(epic_doc_errors(text), [])
 
     def test_unreal_template_errors_name_the_route(self):
-        build = ["{build}", "{target-stem}Editor", "{platform}", "Development", "-Project={project.uproject}"]
+        build = ["{build}", "{editor-target}", "{platform}", "Development", "-Project={project.uproject}"]
         automation = ["{editor}", "{project.uproject}", "-Unattended", "-NullRHI",
                       "-ExecCmds=Automation RunTest {filter};Quit", "-ReportExportPath={report dir}"]
         render = ["{editor}", "{project.uproject}", "{map}", "-game"]
@@ -583,6 +583,7 @@ class SkillStatic(Tree):
             (examples(b=["", *build[1:]]), ("build", "launcher")),
             (examples().replace(json.dumps(build), "["), ("build", "invalid JSON")),
             (examples(b=[build[0], *build[2:]]), ("build", "target")),
+            (examples(b=[build[0], "{target-stem}Editor", *build[2:]]), ("build", "target")),
             (examples(b=[*build[:-1], "-ProjectFiles={project.uproject}"]), ("build", "-Project")),
             (examples(a=[automation[0], *automation[2:]]), ("automation", "descriptor")),
             (examples(r=[render[0], *render[2:]]), ("render", "descriptor")),
